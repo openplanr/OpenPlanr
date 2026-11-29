@@ -5,7 +5,7 @@ import {
   type CanvasChromeSnapshot,
   evaluateCanvasTrace,
 } from '@openplanr/canvas/testing';
-import { expect, type Page, test } from '@playwright/test';
+import { type Browser, expect, type Page, test } from '@playwright/test';
 import { installDashboardLayoutShifts } from '../../dashboard/fixtures/dashboard-layout-shifts.js';
 import {
   aggregateDashboardLayoutShifts,
@@ -26,6 +26,7 @@ import {
   fixtureHash,
 } from '../../dashboard/fixtures/premium-dashboard-fixtures.js';
 import { graphCamera, graphLensControl, settleGraph } from './dashboard-graph-canvas.js';
+import type { GraphHitTestSample } from './graph-hit-test-probe.js';
 import { productionManifest } from './premium-dashboard-server.js';
 
 type BrowserMetrics = {
@@ -309,6 +310,55 @@ async function interactionTrace(
   };
 }
 
+async function graphHitTests(
+  browser: Browser,
+  origin: string,
+  dataset: 'representative' | 'scaling',
+  count: 708 | 5000,
+) {
+  const page = await browser.newPage({
+    viewport: { width: 1440, height: 900 },
+    deviceScaleFactor: 1,
+    reducedMotion: 'reduce',
+  });
+  try {
+    const response = await page.goto(
+      `${origin}/__production/graph-probe/?dataset=${dataset}#/graph`,
+    );
+    if (!response?.ok())
+      throw new Error(
+        `Cannot load Graph probe for ${dataset}: ${response?.status()} ${await response?.text()}`,
+      );
+    await expect(page.locator('.pc-graph')).toBeVisible();
+    await (await graphLensControl(page, 'Whole project')).click();
+    await settleGraph(page);
+    const sample: GraphHitTestSample = await page.evaluate(() => {
+      if (!window.__dashboardGraphHitTests)
+        throw new Error('Missing live dashboard Graph hit-test probe.');
+      return window.__dashboardGraphHitTests();
+    });
+    expect(sample.count, 'mounted Graph tier').toBe(count);
+    expect(sample.camera.zoom, 'card-scale query workload').toBe(1);
+    const entry = await page.locator('script[type="module"][src]').getAttribute('src');
+    if (!entry) throw new Error('Graph probe build has no module entry.');
+
+    expect(sample.hitTestProbe.hitCount, 'queries hitting a Graph node').toBeGreaterThan(0);
+    return {
+      count,
+      fixture: `premium-${dataset}`,
+      renderer: 'react',
+      world: 'html',
+      dpr: 1,
+      probeAsset: new URL(entry, page.url()).pathname,
+      anchor: sample.anchor,
+      camera: sample.camera,
+      hitTestProbe: sample.hitTestProbe,
+    } as const;
+  } finally {
+    await page.close();
+  }
+}
+
 const CHROME_TOGGLES = 16;
 
 /**
@@ -394,6 +444,34 @@ export function registerDashboardPerformanceTraceTests() {
       throw new Error(`${testInfo.title} ran out of time during "${phase}".`);
   });
   for (const dataset of ['representative', 'scaling'] as const) {
+    test(`samples dashboard Graph hit tests on the ${dataset} tier`, async ({
+      browser,
+      baseURL,
+      request,
+    }, testInfo) => {
+      if (!baseURL) throw new Error('Dashboard fixture URL is missing.');
+      const reset = await request.post(`/__fixture/reset?dataset=${dataset}`);
+      expect(reset.ok(), await reset.text()).toBe(true);
+      const count = dataset === 'representative' ? 708 : 5000;
+      const sample = await graphHitTests(browser, baseURL, dataset, count);
+      const evaluation = evaluateCanvasTrace(
+        {
+          browser: { name: 'chromium', version: browser.version() },
+          budgetSet: traceBudgetPolicy().budgetSet,
+          hitTests: [sample],
+        },
+        count,
+      );
+      await testInfo.attach('graph-hit-tests.json', {
+        contentType: 'application/json',
+        body: Buffer.from(JSON.stringify({ sample, evaluation })),
+      });
+      process.stdout.write(
+        `Graph hit tests: ${JSON.stringify({ sample, exceeded: evaluation.exceeded })}\n`,
+      );
+      expect(evaluation.failures).toEqual([]);
+      expect(evaluation.pending).not.toContain(`hitTests: absent for tier ${count}`);
+    });
     test(`records production dashboard ${dataset} performance`, async ({
       page,
       browser,
@@ -603,25 +681,6 @@ export function registerDashboardPerformanceTraceTests() {
         world: 'html',
         dpr: 1,
       });
-      const canvasEvaluation = evaluateCanvasTrace(
-        {
-          browser: { name: 'chromium', version: browser.version() },
-          budgetSet: traceBudgetPolicy().budgetSet,
-          chrome: [chrome],
-        },
-        chrome.count,
-      );
-      await testInfo.attach('graph-canvas-trace.json', {
-        body: Buffer.from(JSON.stringify({ chrome, canvasEvaluation }, null, 2)),
-        contentType: 'application/json',
-      });
-      process.stdout.write(
-        `graph canvas ${dataset}: ${JSON.stringify({
-          passed: canvasEvaluation.passed,
-          failures: canvasEvaluation.failures,
-          pending: canvasEvaluation.pending,
-        })}\n`,
-      );
       const stateResponse = await page.request.get(`/__fixture/state?dataset=${dataset}`);
       expect(stateResponse.ok()).toBe(true);
       const state = await stateResponse.json();
@@ -661,6 +720,35 @@ export function registerDashboardPerformanceTraceTests() {
         browserErrors: errors,
       };
       const evaluation = evaluateDashboardTrace(dataset, metrics);
+      expect(await page.evaluate(() => typeof window.__dashboardGraphHitTests)).toBe('undefined');
+      const hitTests = await graphHitTests(
+        browser,
+        new URL(page.url()).origin,
+        dataset,
+        chrome.count,
+      );
+      const canvasEvaluation = evaluateCanvasTrace(
+        {
+          browser: { name: 'chromium', version: browser.version() },
+          budgetSet: traceBudgetPolicy().budgetSet,
+          chrome: [chrome],
+          hitTests: [hitTests],
+        },
+        chrome.count,
+      );
+      await testInfo.attach('graph-canvas-trace.json', {
+        body: Buffer.from(JSON.stringify({ chrome, hitTests, canvasEvaluation }, null, 2)),
+        contentType: 'application/json',
+      });
+      process.stdout.write(
+        `graph canvas ${dataset}: ${JSON.stringify({
+          hitTestProbe: hitTests.hitTestProbe,
+          passed: canvasEvaluation.passed,
+          failures: canvasEvaluation.failures,
+          exceeded: canvasEvaluation.exceeded,
+          pending: canvasEvaluation.pending,
+        })}\n`,
+      );
       const metadata = {
         node: process.version,
         os: {
@@ -721,11 +809,9 @@ export function registerDashboardPerformanceTraceTests() {
       expect(evaluation.failures).toEqual([]);
       expect(evaluation.pending).toEqual([]);
       expect(canvasEvaluation.failures).toEqual([]);
-      // The dashboard records chrome toggles only; a new gap or a newly measured section must
-      // update this list.
       expect(canvasEvaluation.pending).toEqual([
         'dropped frames at fit: compositor trace is not measured',
-        ...['measurements', 'hitTests', 'lod', 'pins'].map(
+        ...['measurements', 'lod', 'pins'].map(
           (section) => `${section}: absent for tier ${chrome.count}`,
         ),
       ]);
