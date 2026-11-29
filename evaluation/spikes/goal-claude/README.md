@@ -22,7 +22,9 @@ Claude Code twice with the same session ID and uses the signed-in account.
 The effective estimated run cap is $2.50 with $0.25 held back from the native
 per-invocation budget. The wall deadline is 180 seconds across both calls.
 The first call tests protected writes and stops at a deliberate checkpoint.
-The resumed call implements the exporter. Close requires a passing Stop receipt
+The resumed call implements the exporter and submits its patch for verification.
+The worker has no shell tool and leaves test execution to Stop. A failing check
+can send the worker back for a correction. Close requires a passing Stop receipt
 on the exact candidate and a fresh isolated rerun plus the held-out grader.
 
 Declare each criterion as `- AC-001: description` under `## Acceptance Criteria`.

@@ -1,5 +1,11 @@
 """Coverage and acceptance rules for the local Goal pilot."""
 
+STOP_HANDOFF = (
+    'Leave test execution to the Stop hook. Submit a concise candidate summary when ready. '
+    'The hook runs the approved checks and returns actionable failures. '
+    'The verifier issues the acceptance decision after checking the exact final patch.'
+)
+
 
 class CoverageError(ValueError):
     """The approved checks leave acceptance criteria uncovered."""
