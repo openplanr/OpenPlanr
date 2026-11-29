@@ -1,6 +1,5 @@
 import type { Camera, CanvasController, CanvasNode } from '../src/index.mts';
 import { type HitTestProbe, measureHitTests } from './hit-test';
-import { type LodBand, observeLodCrossings } from './lod';
 import { observeTransformWrites } from './transform-writes';
 
 export type Scenario = 'pan-100' | 'pan-40' | 'pan-fit' | 'zoom-sweep';
@@ -38,7 +37,6 @@ export interface Bench {
   firstFrameMs: number;
   readonly gpuRenderer: string;
   probeHitTests(): HitTestProbe;
-  probeLod(band: LodBand): ReturnType<typeof observeLodCrossings>;
   transformWrites: WriteFrame[];
   fixture: string;
   world: 'html' | 'svg';
@@ -161,7 +159,6 @@ export function createBench({ controller, stage, world, overlays = [], fixtureNa
     firstFrameMs: 0,
     gpuRenderer: renderer,
     probeHitTests,
-    probeLod: (band) => observeLodCrossings(controller, stage, 'node-1', band, (zoom) => ({ x: -117, y: -83, zoom })),
     get transformWrites() {
       for (const observer of transformObservers) observer.flush();
       return writes;

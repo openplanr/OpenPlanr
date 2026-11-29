@@ -14,18 +14,16 @@ export async function observeLodCrossings(
   anchor: string,
   band: LodBand,
   cameraAt: (zoom: number) => Camera,
-  screenAnchor?: Point,
+  screenAnchor: Point,
 ) {
   const next = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
   const [high, low] = band === 'full-compact' ? [0.64, 0.56] : [0.44, 0.36];
   const selector = `[data-canvas-node-id="${CSS.escape(anchor)}"]`;
-  const overview = stage.querySelector('[data-canvas-overview]');
   const pixel = document.createElement('canvas');
   pixel.width = 1;
   pixel.height = 1;
   const context = pixel.getContext('2d', { willReadFrequently: true });
-  function renderedLevel(card: Element | null, domVisible: boolean, overviewVisible: boolean) {
-    if (!screenAnchor) return null;
+  function renderedLevel(card: Element | null, overview: Element | null, domVisible: boolean, overviewVisible: boolean) {
     const stageBox = stage.getBoundingClientRect();
     const x = stageBox.left + screenAnchor.x;
     const y = stageBox.top + screenAnchor.y;
@@ -47,6 +45,7 @@ export async function observeLodCrossings(
   const levels: string[] = [];
   const renderedLevels: (string | null)[] = [];
   let blank = 0;
+  const blankObservations: { crossing: number; frame: number; level: string }[] = [];
   let both = 0;
   let frameCount = 0;
 
@@ -59,16 +58,20 @@ export async function observeLodCrossings(
       for (let frame = 0; frame < 15; frame += 1) {
         await next();
         const card = stage.querySelector(selector);
+        const overview = stage.querySelector('[data-canvas-overview]');
         const domVisible = visible(card);
         const overviewVisible = visible(overview);
         frameCount += 1;
-        if (!domVisible && !overviewVisible) blank += 1;
+        if (!domVisible && !overviewVisible) {
+          blank += 1;
+          blankObservations.push({ crossing, frame, level: controller.getLevel() });
+        }
         if (domVisible && overviewVisible) both += 1;
         if (frame === 14)
-          renderedLevels.push(renderedLevel(card, domVisible, overviewVisible));
+          renderedLevels.push(renderedLevel(card, overview, domVisible, overviewVisible));
       }
     }
-    return { band, switches: levels.length, levels, blank, both, frameCount, renderedLevels };
+    return { band, switches: levels.length, levels, blank, both, frameCount, renderedLevels, blankObservations };
   } finally {
     off();
   }

@@ -1,7 +1,6 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { expect, type Page, test } from '@playwright/test';
-import type { LodBand } from '../../bench/lod';
 import type {} from '../../bench/react-main';
 import {
   aggregateLayoutShifts,
@@ -160,8 +159,47 @@ async function chromeToggles(page: Page, requireLayoutShift: boolean) {
   }, requireLayoutShift);
 }
 
-async function lodCrossings(page: Page, band: LodBand) {
-  return page.evaluate(async (band) => window.bench.probeLod(band), band);
+async function lodCrossings(page: Page, band: 'full-compact' | 'compact-overview') {
+  return page.evaluate(async (band) => {
+    const next = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    const high = band === 'full-compact' ? 0.64 : 0.44;
+    const low = band === 'full-compact' ? 0.56 : 0.36;
+    window.canvas.setCamera({ x: -117, y: -83, zoom: high });
+    for (let frame = 0; frame < 15; frame += 1) await next();
+    let switches = 0;
+    let blank = 0;
+    let both = 0;
+    const levels: string[] = [];
+    const off = window.canvas.on('level', (level) => {
+      switches += 1;
+      levels.push(level);
+    });
+    try {
+      for (let crossing = 0; crossing < 20; crossing += 1) {
+        window.canvas.setCamera({ x: -117, y: -83, zoom: crossing % 2 === 0 ? low : high });
+        for (let frame = 0; frame < 15; frame += 1) {
+          await next();
+          const ordinary = document.querySelector('[data-canvas-node-id="node-1"]');
+          const domVisible = Boolean(
+            ordinary &&
+              getComputedStyle(ordinary).visibility !== 'hidden' &&
+              getComputedStyle(ordinary).display !== 'none',
+          );
+          const overview = document.querySelector('[data-canvas-overview]');
+          const overviewVisible = Boolean(
+            overview &&
+              getComputedStyle(overview).visibility !== 'hidden' &&
+              getComputedStyle(overview).display !== 'none',
+          );
+          if (!domVisible && !overviewVisible) blank += 1;
+          if (domVisible && overviewVisible) both += 1;
+        }
+      }
+      return { band, switches, levels, blank, both };
+    } finally {
+      off();
+    }
+  }, band);
 }
 
 async function pinSample(page: Page, count: 708 | 5000, pinCount: 50 | 500) {
