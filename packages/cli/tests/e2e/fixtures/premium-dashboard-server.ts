@@ -42,8 +42,8 @@ export function premiumRequestState(request: IncomingMessage, binding: PlanningB
   return state;
 }
 
-export function productionManifest() {
-  return JSON.parse(readFileSync(resolve(PRODUCTION_ROOT, 'dashboard-manifest.json'), 'utf8')) as {
+export function productionManifest(root = PRODUCTION_ROOT) {
+  return JSON.parse(readFileSync(resolve(root, 'dashboard-manifest.json'), 'utf8')) as {
     buildId: string;
     assets: string[];
     assetDigests: Record<string, { sha256: string }>;
@@ -93,11 +93,16 @@ export function servePremiumFixture(
   }
   if (!url.pathname.startsWith('/__production/')) return false;
   if (request.method !== 'GET') throw new TypeError('Production fixture assets are GET-only.');
-  const asset = url.pathname.slice('/__production/'.length) || 'index.html';
-  const manifest = productionManifest();
+  const probe = url.pathname.startsWith('/__production/graph-probe/');
+  const root = probe ? process.env.OPENPLANR_GRAPH_PROBE_ROOT : PRODUCTION_ROOT;
+  if (!root) throw new Error('Graph probe assets were not built by the packed browser runner.');
+  const asset =
+    url.pathname.slice((probe ? '/__production/graph-probe/' : '/__production/').length) ||
+    'index.html';
+  const manifest = productionManifest(root);
   if (asset !== 'index.html' && !manifest.assets.includes(asset))
     throw new TypeError('Unknown production asset.');
-  const bytes = readFileSync(resolve(PRODUCTION_ROOT, asset));
+  const bytes = readFileSync(resolve(root, asset));
   const expected = manifest.assetDigests[asset]?.sha256;
   if (!expected) throw new Error('Production asset has no build digest.');
   if (`sha256:${createHash('sha256').update(bytes).digest('hex')}` !== expected)

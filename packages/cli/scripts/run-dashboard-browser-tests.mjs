@@ -152,6 +152,7 @@ function writePackedTypecheckConfig(temporaryRoot, packageRoot) {
         extends: join(workspaceRoot, 'apps/dashboard/tsconfig.json'),
         compilerOptions: {
           rootDir: workspaceRoot,
+          allowImportingTsExtensions: true,
           typeRoots: [
             join(repositoryRoot, 'node_modules', '@types'),
             join(repositoryRoot, 'node_modules'),
@@ -275,6 +276,30 @@ function reserveFixturePort() {
   });
 }
 
+async function buildGraphProbe(outDir) {
+  const { build, normalizePath } = await import('vite');
+  const dashboard = join(workspaceRoot, 'apps/dashboard');
+  await build({
+    configFile: join(dashboard, 'vite.config.ts'),
+    build: { outDir },
+    plugins: [
+      {
+        name: 'dashboard-graph-hit-test-probe',
+        enforce: 'pre',
+        resolveId(id, importer) {
+          if (
+            id === './graph-canvas.js' &&
+            importer === normalizePath(join(dashboard, 'src/features/planning/GraphPage.tsx'))
+          )
+            return normalizePath(
+              join(repositoryRoot, 'tests/e2e/fixtures/graph-hit-test-probe.tsx'),
+            );
+        },
+      },
+    ],
+  });
+}
+
 let temporaryRoot;
 try {
   const typecheckOnly = process.argv.includes('--typecheck-only');
@@ -306,6 +331,7 @@ try {
       .join(' ');
     environment.OPENPLANR_DASHBOARD_FIXTURE_PORT = String(await reserveFixturePort());
     environment.OPENPLANR_DASHBOARD_FIXTURE_REQUIRE_ISOLATION = '1';
+    environment.OPENPLANR_GRAPH_PROBE_ROOT = join(temporaryRoot, 'graph-probe');
   }
   const packedTypecheck = writePackedTypecheckConfig(temporaryRoot, packed.packageRoot);
   runChecked(
@@ -319,6 +345,7 @@ try {
   if (!typecheckOnly)
     runChecked('npm', ['run', 'build:dashboard'], environment, 'Packed-candidate dashboard build');
   if (!compileOnly) {
+    await buildGraphProbe(environment.OPENPLANR_GRAPH_PROBE_ROOT);
     const args = [
       playwrightCliPath,
       'test',
