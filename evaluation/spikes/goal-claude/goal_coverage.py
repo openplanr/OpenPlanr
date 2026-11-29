@@ -1,0 +1,39 @@
+"""Coverage and acceptance rules for the local Goal pilot."""
+
+
+class CoverageError(ValueError):
+    """The approved checks leave acceptance criteria uncovered."""
+
+
+def require_coverage(discovery, required, approved):
+    """Map every declared criterion to an explicitly approved command."""
+    required = set(required)
+    if not required:
+        raise CoverageError('No acceptance criteria were declared')
+    if not discovery['complete']:
+        raise CoverageError('Ship discovery is incomplete')
+    mapped = {key: [] for key in sorted(required)}
+    for check in discovery['checks']:
+        if (check['command'], check['cwd']) not in approved:
+            continue
+        for criterion in sorted(required.intersection(check['acceptanceIds'])):
+            mapped[criterion].append(check['command'])
+    missing = [key for key, commands in mapped.items() if not commands]
+    if missing:
+        raise CoverageError('No approved check for: ' + ', '.join(missing))
+    return mapped
+
+
+def with_heldout(receipt, grade, current_snapshot):
+    """Require a holdout pass while the candidate still matches the receipt."""
+    if receipt['status'] != 'pass':
+        return receipt
+    candidate = receipt['candidate']
+    if current_snapshot() != candidate:
+        return {**receipt, 'status': 'blocked', 'heldout': 'stale'}
+    passed = grade(candidate)
+    if current_snapshot() != candidate:
+        return {**receipt, 'status': 'blocked', 'heldout': 'stale'}
+    if passed is not True:
+        return {**receipt, 'status': 'retry', 'heldout': 'failed'}
+    return {**receipt, 'heldout': 'pass'}

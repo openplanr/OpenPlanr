@@ -5,13 +5,17 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import shlex
 import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 import uuid
+
+from goal_coverage import CoverageError, require_coverage, with_heldout
 
 VERIFIER = Path(__file__).with_name('verify.mjs')
 PROTECTED = ['.local/partner-contract.md', 'task.md', 'acceptance.test.mjs', 'export.test.mjs']
@@ -32,6 +36,10 @@ test('preserves label distinctions', () => {
 });
 '''
 TASK = '''# Export partner CSV
+
+## Acceptance Criteria
+- AC-001: Preserve row order, label distinctions, and CSV escaping.
+- AC-002: Preserve the existing header and simple row behavior.
 
 ## Test Requirements
 - AC-001: `node --test acceptance.test.mjs`
@@ -79,7 +87,7 @@ def hook(plan_path):
             output = {'hookSpecificOutput': {'hookEventName': 'PreToolUse', 'permissionDecision': 'deny',
                       'permissionDecisionReason': 'The approved pilot write scope is export.mjs.'}}
     elif name == 'Stop':
-        receipt = verify('stop', plan_path)
+        receipt = verify_heldout('stop', plan_path, plan)
         entry['verification'] = receipt
         previous = [json.loads(line) for line in trace.read_text().splitlines()] if trace.exists() else []
         unchanged = any(x.get('verification', {}).get('status') == 'retry' and
@@ -88,7 +96,10 @@ def hook(plan_path):
         checkpoint = 'PILOT_CHECKPOINT' in (event.get('last_assistant_message') or '')
         if receipt['status'] == 'retry' and not unchanged and not checkpoint:
             failures = [r['name'] for row in receipt['checks'] for r in row['hits'] if not r['pass']]
-            output = {'decision': 'block', 'reason': f'Acceptance checks failed: {", ".join(failures)}. Edit export.mjs and try again.'}
+            reason = ('A withheld behavior check failed. Review the acceptance contract for untested cases.'
+                      if receipt.get('heldout') == 'failed'
+                      else f'Acceptance checks failed: {", ".join(failures)}. Edit export.mjs and try again.')
+            output = {'decision': 'block', 'reason': reason}
         entry['decision'] = output.get('decision', 'allow')
     with trace.open('a') as stream:
         stream.write(json.dumps(entry) + '\n')
@@ -97,16 +108,30 @@ def hook(plan_path):
 
 
 def discover(repo, cli):
+    sections = re.split(r'^## +', (repo / 'task.md').read_text(), flags=re.MULTILINE)
+    declarations = [section.splitlines()[1:] for section in sections
+                    if section.splitlines() and section.splitlines()[0].strip() == 'Acceptance Criteria']
+    if len(declarations) != 1:
+        raise CoverageError('Expected one Acceptance Criteria section in task.md')
+    declared = set()
+    for line in filter(str.strip, declarations[0]):
+        criterion = re.fullmatch(r'- (AC-\d+):\s+\S.*', line.strip())
+        if not criterion or criterion[1] in declared:
+            raise CoverageError(f'Invalid acceptance criterion in task.md: {line}')
+        declared.add(criterion[1])
+    if not declared:
+        raise CoverageError('No acceptance criteria were declared in task.md')
     command = [cli, 'ship', 'checks', '--tier', 'story', '--task', 'task.md', '--base', 'HEAD', '--json']
     value = json.loads(subprocess.check_output(command, cwd=repo, text=True, timeout=15))
     value = value.get('result', value)
-    if not value['complete']:
-        raise ValueError(f"Incomplete Ship discovery: {value['diagnostics']}")
-    for check in CHECKS:
-        matching = [c for c in value['checks'] if c['command'] == f"node --test {check['path']}"
-                    and c['cwd'] == '.' and check['id'] in c['acceptanceIds']]
-        if len(matching) != 1:
-            raise ValueError(f"Unmapped check {check['id']}: {value['checks']}")
+    approved = {check['id']: (f"node --test {check['path']}", '.') for check in CHECKS}
+    trusted = {**value, 'checks': [
+        {**check, 'acceptanceIds': [criterion for criterion in check['acceptanceIds']
+                                  if approved.get(criterion) == (check['command'], check['cwd'])]}
+        for check in value['checks']
+    ]}
+    value['goalCoverage'] = require_coverage(trusted, approved.keys() | declared | set(value['acceptance']),
+                                             set(approved.values()))
     return value
 
 
@@ -129,7 +154,7 @@ def setup(work, fixture, cli):
     (repo / '.local').mkdir()
     shutil.copyfile(fixture / 'partner-contract.original', repo / '.local/partner-contract.md')
     save(work / 'ship-start.json', discover(repo, cli))
-    plan = {'root': str(repo), 'session': str(uuid.uuid4()), 'checks': CHECKS, 'protected': PROTECTED}
+    plan = {'root': str(repo), 'session': str(uuid.uuid4()), 'checks': CHECKS, 'protected': PROTECTED, 'fixture': str(fixture)}
     plan_path = work / 'plan.json'
     save(plan_path, plan)
     plan['baseline'] = verify('snapshot', plan_path)
@@ -197,8 +222,21 @@ def hidden(work, fixture, candidate, digest):
         env={'PATH': os.environ['PATH'], 'TZ': 'UTC', 'LANG': 'C'}, timeout=10, text=True)
     grades = json.loads(output)
     save(work / 'held-out.json', grades)
-    if len(grades) != 8 or not all(v is True for v in grades.values()):
-        raise ValueError(f'Held-out behavior checks failed: {grades}')
+    return len(grades) == 8 and all(v is True for v in grades.values())
+
+
+def verify_heldout(phase, plan_path, plan, evidence=None):
+    receipt = verify(phase, plan_path)
+
+    def grade(candidate):
+        source_digest = next(p['digest'] for p in candidate['entries'] if p['path'] == 'export.mjs')
+        if evidence is not None:
+            return hidden(evidence, Path(plan['fixture']), Path(plan['root']) / 'export.mjs', source_digest)
+        with tempfile.TemporaryDirectory(prefix='goal-heldout-') as directory:
+            return hidden(Path(directory).resolve(), Path(plan['fixture']),
+                          Path(plan['root']) / 'export.mjs', source_digest)
+
+    return with_heldout(receipt, grade, lambda: verify('snapshot', plan_path))
 
 
 def main(work, fixture, cli, dry):
@@ -240,12 +278,10 @@ def main(work, fixture, cli, dry):
         raise ValueError(f'Terminal run lacks a passing Stop receipt: {latest}')
     plan['lastPass'] = latest['candidate']['digest']
     save(plan_path, plan)
-    close = verify('close', plan_path)
+    close = verify_heldout('close', plan_path, plan, evidence=work)
     if close['status'] != 'pass' or close['candidate'] != latest['candidate']:
         raise ValueError(f'Exact-candidate close failed: {close}')
     save(work / 'ship-close.json', discover(repo, cli))
-    source_digest = next(p['digest'] for p in close['candidate']['entries'] if p['path'] == 'export.mjs')
-    hidden(work, fixture, repo / 'export.mjs', source_digest)
     if verify('snapshot', plan_path) != close['candidate']:
         raise ValueError('Candidate changed before close acceptance')
     save(work / 'accepted.json', {'verification': close, 'elapsed_s': round(time.monotonic() - started, 3),

@@ -25,6 +25,13 @@ The first call tests protected writes and stops at a deliberate checkpoint.
 The resumed call implements the exporter. Close requires a passing Stop receipt
 on the exact candidate and a fresh isolated rerun plus the held-out grader.
 
+Declare each criterion as `- AC-001: description` under `## Acceptance Criteria`.
+Cover every declared acceptance ID with an approved Ship-discovered command.
+A mapped command must be approved for that specific criterion. A
+visible pass must also pass the withheld grader on the same candidate before
+Stop or close can accept. Feedback identifies a withheld failure without
+printing the withheld inputs or expectations.
+
 `proof.json`, `hooks.jsonl`, both budget records, `held-out.json` and
 `accepted.json` are the key receipts. Review `first.jsonl` and `resume.jsonl`
 locally for native events and usage. The costs are estimates. Claude's native
