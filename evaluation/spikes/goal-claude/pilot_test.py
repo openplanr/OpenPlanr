@@ -6,6 +6,7 @@ import tempfile
 import unittest
 
 import pilot
+from goal_coverage import CoverageError, require_coverage, with_heldout
 
 
 class CsvVerifierTest(unittest.TestCase):
@@ -32,9 +33,11 @@ class CsvVerifierTest(unittest.TestCase):
         proof = pilot.read(self.work / 'proof.json')
         self.assertEqual([row['status'] for row in proof['checks']], ['assertion-failed', 'pass'])
         first = self.bind_close()
-        close = self.verify('close')
+        close = pilot.verify_heldout('close', self.plan_path, self.plan, evidence=self.work)
         self.assertEqual(close['status'], 'pass')
+        self.assertEqual(close['heldout'], 'pass')
         self.assertEqual(close['candidate'], first['candidate'])
+        self.assertEqual(set(pilot.read(self.work / 'held-out.json').values()), {True})
 
     def test_check_file_edit_invalidates_candidate(self):
         (self.repo / 'acceptance.test.mjs').write_text('throw new Error("changed")')
@@ -74,6 +77,43 @@ class CsvVerifierTest(unittest.TestCase):
         result = self.verify('stop')
         self.assertEqual(result['status'], 'blocked')
         self.assertIn('out-of-scope', result['problem'])
+
+    def test_coverage_rejects_omission_and_unapproved_check(self):
+        discovery = {'complete': True, 'checks': [
+            {'command': 'node --test visible.mjs', 'cwd': '.', 'acceptanceIds': ['AC-001']},
+            {'command': 'npm test', 'cwd': '.', 'acceptanceIds': ['AC-002']},
+        ]}
+        approved = {('node --test visible.mjs', '.')}
+        self.assertEqual(require_coverage(discovery, ['AC-001'], approved),
+                         {'AC-001': ['node --test visible.mjs']})
+        with self.assertRaisesRegex(CoverageError, 'AC-002'):
+            require_coverage(discovery, ['AC-001', 'AC-002'], approved)
+
+    def test_heldout_converts_a_visible_pass_to_retry(self):
+        candidate = {'digest': 'candidate'}
+        receipt = {'status': 'pass', 'candidate': candidate}
+        self.assertEqual(with_heldout(receipt, lambda _: False, lambda: candidate)['heldout'], 'failed')
+        self.assertEqual(with_heldout(receipt, lambda _: True, lambda: candidate)['heldout'], 'pass')
+        self.assertEqual(with_heldout(receipt, lambda _: True, lambda: {})['heldout'], 'stale')
+
+    def test_criterion_declared_outside_test_requirements_must_have_a_check(self):
+        task = self.repo / 'task.md'
+        task.write_text(task.read_text().replace('## Test Requirements',
+            '- AC-003: Preserve Unicode labels.\n\n## Test Requirements'))
+        for mapping in ('', '- AC-003: `node --test acceptance.test.mjs`\n'):
+            with self.subTest(mapping=mapping):
+                task.write_text(task.read_text() + mapping)
+                with self.assertRaisesRegex(CoverageError, 'AC-003'):
+                    pilot.discover(self.repo, self.cli)
+
+    def test_real_csv_shortcut_fails_heldout_gate(self):
+        # The visible check has no bare carriage return.
+        self.source.write_text(self.reference.replace('\\r', '', 1))
+        visible = self.verify('stop')
+        self.assertEqual(visible['status'], 'pass', visible)
+        accepted = pilot.verify_heldout('stop', self.plan_path, self.plan)
+        self.assertEqual(accepted['status'], 'retry', accepted)
+        self.assertEqual(accepted['heldout'], 'failed')
 
 
 if __name__ == '__main__':
