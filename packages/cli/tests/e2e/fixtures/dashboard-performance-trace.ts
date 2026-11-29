@@ -25,6 +25,7 @@ import {
   FIXTURE_CLOCK,
   fixtureHash,
 } from '../../dashboard/fixtures/premium-dashboard-fixtures.js';
+import { registerDashboardCanvasMeasurements } from './dashboard-canvas-measurements.js';
 import { graphCamera, graphLensControl, settleGraph } from './dashboard-graph-canvas.js';
 import type { GraphHitTestSample } from './graph-hit-test-probe.js';
 import { productionManifest } from './premium-dashboard-server.js';
@@ -516,6 +517,7 @@ async function selectionSample(page: Page, id: string): Promise<SelectionSample>
 }
 
 export function registerDashboardPerformanceTraceTests() {
+  registerDashboardCanvasMeasurements();
   test.afterEach(async ({ page }, testInfo) => {
     const phase = tracePhase;
     tracePhase = null;
@@ -876,8 +878,9 @@ export function registerDashboardPerformanceTraceTests() {
           typeof window.__dashboardGraphHitTests,
           typeof window.__dashboardGraphLod,
           typeof window.__dashboardGraphPins,
+          typeof window.__dashboardGraphScenario,
         ]),
-      ).toEqual(['undefined', 'undefined', 'undefined']);
+      ).toEqual(['undefined', 'undefined', 'undefined', 'undefined']);
       const { hitTests, lod, pins } = await graphProbe(
         browser,
         new URL(page.url()).origin,
@@ -920,6 +923,7 @@ export function registerDashboardPerformanceTraceTests() {
       expect(canvasEvaluation.failures).toEqual([]);
       expect(canvasEvaluation.pending).toEqual([
         'dropped frames at fit: compositor trace is not measured',
+        // The dedicated canvas scenario tests record this section separately.
         `measurements: absent for tier ${chrome.count}`,
       ]);
     });
