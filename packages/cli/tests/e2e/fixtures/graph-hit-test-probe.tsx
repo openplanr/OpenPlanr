@@ -5,6 +5,7 @@ import {
 } from '../../../../../apps/dashboard/src/features/planning/graph-canvas.js';
 import { measureHitTests } from '../../../../canvas/bench/hit-test.js';
 import { observeLodCrossings } from '../../../../canvas/bench/lod.js';
+import { type GraphScenario, graphReady, measureGraphScenario } from './graph-camera-probe.js';
 
 export {
   GraphFocusPanel,
@@ -125,10 +126,14 @@ export function GraphCanvas(props: GraphCanvasProps) {
       delete window.__dashboardGraphHitTests;
       delete window.__dashboardGraphLod;
       delete window.__dashboardGraphPins;
+      delete window.__dashboardGraphReady;
+      delete window.__dashboardGraphScenario;
       return;
     }
     window.__dashboardGraphLod = () => sampleGraphLod(controller);
     window.__dashboardGraphPins = () => sampleGraphPins(controller);
+    window.__dashboardGraphReady = (prior) => graphReady(controller, prior);
+    window.__dashboardGraphScenario = (scenario) => measureGraphScenario(controller, scenario);
     window.__dashboardGraphHitTests = () => {
       const bounds = document.querySelector('.pc-graph')?.getBoundingClientRect();
       if (!bounds?.width || !bounds.height)
@@ -151,5 +156,7 @@ declare global {
     __dashboardGraphHitTests?: () => GraphHitTestSample;
     __dashboardGraphLod?: () => ReturnType<typeof sampleGraphLod>;
     __dashboardGraphPins?: () => ReturnType<typeof sampleGraphPins>;
+    __dashboardGraphReady?: (priorOverviewRedraws: number) => ReturnType<typeof graphReady>;
+    __dashboardGraphScenario?: (scenario: GraphScenario) => ReturnType<typeof measureGraphScenario>;
   }
 }
