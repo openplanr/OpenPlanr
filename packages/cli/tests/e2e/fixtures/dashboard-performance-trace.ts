@@ -323,7 +323,7 @@ function collectPageErrors(page: Page): string[] {
   return errors;
 }
 
-async function graphHitTests(
+async function graphProbe(
   browser: Browser,
   origin: string,
   dataset: 'representative' | 'scaling',
@@ -365,27 +365,52 @@ async function graphHitTests(
     const digest =
       productionManifest(probeRoot).assetDigests[path.slice('/__production/graph-probe/'.length)];
     if (!digest) throw new Error(`Graph probe entry is absent from its manifest: ${path}`);
-    expect(errors, 'Graph hit-test page errors').toEqual([]);
+    const lod = await page.evaluate(() => {
+      if (!window.__dashboardGraphLod)
+        throw new Error('Missing live dashboard Graph level-of-detail probe.');
+      return window.__dashboardGraphLod();
+    });
+    expect(lod.count, 'LOD Graph tier').toBe(count);
+    expect(errors, 'Graph probe page errors').toEqual([]);
 
     expect(sample.hitTestProbe.hitCount, 'queries hitting a Graph node').toBeGreaterThan(0);
-    return {
+    const identity = {
       count,
       fixture: `premium-${dataset}`,
       renderer: 'react',
       world: 'html',
       dpr: 1,
       probeAsset: { path, sha256: digest.sha256 },
-      anchor: sample.anchor,
-      camera: sample.camera,
-      hitTestProbe: sample.hitTestProbe,
     } as const;
+    return {
+      hitTests: {
+        ...identity,
+        anchor: sample.anchor,
+        camera: sample.camera,
+        hitTestProbe: sample.hitTestProbe,
+      },
+      lod: lod.lod.map((band) => ({ ...identity, anchor: lod.anchor, ...band })),
+    };
   } finally {
     if (errors.length)
-      await test.info().attach('graph-hit-test-page-errors.json', {
+      await test.info().attach('graph-probe-page-errors.json', {
         contentType: 'application/json',
         body: Buffer.from(JSON.stringify(errors)),
       });
     await page.close();
+  }
+}
+
+function expectLodEvidence(lod: Awaited<ReturnType<typeof graphProbe>>['lod'], count: 708 | 5000) {
+  expect(
+    lod.map(({ band }) => band),
+    `LOD evidence for tier ${count}`,
+  ).toEqual(['full-compact', 'compact-overview']);
+  for (const evidence of lod) {
+    expect(evidence.frameCount, `LOD frames for tier ${count} ${evidence.band}`).toBe(300);
+    expect(evidence.renderedLevels, `Rendered LOD for tier ${count} ${evidence.band}`).toEqual(
+      evidence.levels,
+    );
   }
 }
 
@@ -474,7 +499,7 @@ export function registerDashboardPerformanceTraceTests() {
       throw new Error(`${testInfo.title} ran out of time during "${phase}".`);
   });
   for (const dataset of ['representative', 'scaling'] as const) {
-    test(`samples dashboard Graph hit tests on the ${dataset} tier`, async ({
+    test(`samples dashboard Graph hit tests and LOD on the ${dataset} tier`, async ({
       browser,
       baseURL,
       request,
@@ -483,24 +508,30 @@ export function registerDashboardPerformanceTraceTests() {
       const reset = await request.post(`/__fixture/reset?dataset=${dataset}`);
       expect(reset.ok(), await reset.text()).toBe(true);
       const count = dataset === 'representative' ? 708 : 5000;
-      const sample = await graphHitTests(browser, baseURL, dataset, count);
+      const { hitTests: sample, lod } = await graphProbe(browser, baseURL, dataset, count);
       const evaluation = evaluateCanvasTrace(
         {
           browser: { name: 'chromium', version: browser.version() },
           budgetSet: traceBudgetPolicy().budgetSet,
           hitTests: [sample],
+          lod,
         },
         count,
       );
       await testInfo.attach('graph-hit-tests.json', {
         contentType: 'application/json',
-        body: Buffer.from(JSON.stringify({ sample, evaluation })),
+        body: Buffer.from(JSON.stringify({ sample, lod, evaluation })),
       });
       process.stdout.write(
         `Graph hit tests: ${JSON.stringify({ sample, exceeded: evaluation.exceeded })}\n`,
       );
+      process.stdout.write(
+        `Graph LOD: ${JSON.stringify({ count, lod, failures: evaluation.failures })}\n`,
+      );
       expect(evaluation.failures).toEqual([]);
       expect(evaluation.pending).not.toContain(`hitTests: absent for tier ${count}`);
+      expect(evaluation.pending).not.toContain(`lod: absent for tier ${count}`);
+      expectLodEvidence(lod, count);
     });
     test(`records production dashboard ${dataset} performance`, async ({
       page,
@@ -800,8 +831,13 @@ export function registerDashboardPerformanceTraceTests() {
         ),
         contentType: 'application/json',
       });
-      expect(await page.evaluate(() => typeof window.__dashboardGraphHitTests)).toBe('undefined');
-      const hitTests = await graphHitTests(
+      expect(
+        await page.evaluate(() => [
+          typeof window.__dashboardGraphHitTests,
+          typeof window.__dashboardGraphLod,
+        ]),
+      ).toEqual(['undefined', 'undefined']);
+      const { hitTests, lod } = await graphProbe(
         browser,
         new URL(page.url()).origin,
         dataset,
@@ -813,16 +849,18 @@ export function registerDashboardPerformanceTraceTests() {
           budgetSet: traceBudgetPolicy().budgetSet,
           chrome: [chrome],
           hitTests: [hitTests],
+          lod,
         },
         chrome.count,
       );
       await testInfo.attach('graph-canvas-trace.json', {
-        body: Buffer.from(JSON.stringify({ chrome, hitTests, canvasEvaluation }, null, 2)),
+        body: Buffer.from(JSON.stringify({ chrome, hitTests, lod, canvasEvaluation }, null, 2)),
         contentType: 'application/json',
       });
       process.stdout.write(
         `graph canvas ${dataset}: ${JSON.stringify({
           hitTestProbe: hitTests.hitTestProbe,
+          lod,
           passed: canvasEvaluation.passed,
           failures: canvasEvaluation.failures,
           exceeded: canvasEvaluation.exceeded,
@@ -832,12 +870,11 @@ export function registerDashboardPerformanceTraceTests() {
       expect([...assets].every((asset) => asset.startsWith('/__production/'))).toBe(true);
       expect(evaluation.failures).toEqual([]);
       expect(evaluation.pending).toEqual([]);
+      expectLodEvidence(lod, chrome.count);
       expect(canvasEvaluation.failures).toEqual([]);
       expect(canvasEvaluation.pending).toEqual([
         'dropped frames at fit: compositor trace is not measured',
-        ...['measurements', 'lod', 'pins'].map(
-          (section) => `${section}: absent for tier ${chrome.count}`,
-        ),
+        ...['measurements', 'pins'].map((section) => `${section}: absent for tier ${chrome.count}`),
       ]);
     });
   }

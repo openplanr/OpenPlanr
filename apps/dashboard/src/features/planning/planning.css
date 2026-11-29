@@ -321,6 +321,10 @@
     var(--pc-graph-canvas) radial-gradient(var(--pc-graph-grid) 1px, transparent 1px) 0 0 / 16px
     16px;
 }
+/* The canvas controller swaps layers on the same frame. */
+.pc-graph > .canvas-overview {
+  transition-property: none;
+}
 .pc-graph .canvas-edges {
   /* Empty until the engine sizes it to its routes; a default 300x150 box would shift on first draw. */
   width: 0;
