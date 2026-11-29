@@ -310,6 +310,19 @@ async function interactionTrace(
   };
 }
 
+function collectPageErrors(page: Page): string[] {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  page.on('crash', () => errors.push('Renderer crashed.'));
+  page.on('console', (message) => {
+    if (message.type() === 'error') errors.push(message.text());
+  });
+  page.on('response', (response) => {
+    if (response.status() >= 400) errors.push(`${response.status()} ${response.url()}`);
+  });
+  return errors;
+}
+
 async function graphHitTests(
   browser: Browser,
   origin: string,
@@ -320,6 +333,11 @@ async function graphHitTests(
     viewport: { width: 1440, height: 900 },
     deviceScaleFactor: 1,
     reducedMotion: 'reduce',
+  });
+  const errors = collectPageErrors(page);
+  page.on('requestfailed', (request) => {
+    if (['document', 'script', 'stylesheet', 'font', 'image'].includes(request.resourceType()))
+      errors.push(`${request.failure()?.errorText} ${request.url()}`);
   });
   try {
     const response = await page.goto(
@@ -341,6 +359,13 @@ async function graphHitTests(
     expect(sample.camera.zoom, 'card-scale query workload').toBe(1);
     const entry = await page.locator('script[type="module"][src]').getAttribute('src');
     if (!entry) throw new Error('Graph probe build has no module entry.');
+    const probeRoot = process.env.OPENPLANR_GRAPH_PROBE_ROOT;
+    if (!probeRoot) throw new Error('Graph probe build manifest is unavailable.');
+    const path = new URL(entry, page.url()).pathname;
+    const digest =
+      productionManifest(probeRoot).assetDigests[path.slice('/__production/graph-probe/'.length)];
+    if (!digest) throw new Error(`Graph probe entry is absent from its manifest: ${path}`);
+    expect(errors, 'Graph hit-test page errors').toEqual([]);
 
     expect(sample.hitTestProbe.hitCount, 'queries hitting a Graph node').toBeGreaterThan(0);
     return {
@@ -349,12 +374,17 @@ async function graphHitTests(
       renderer: 'react',
       world: 'html',
       dpr: 1,
-      probeAsset: new URL(entry, page.url()).pathname,
+      probeAsset: { path, sha256: digest.sha256 },
       anchor: sample.anchor,
       camera: sample.camera,
       hitTestProbe: sample.hitTestProbe,
     } as const;
   } finally {
+    if (errors.length)
+      await test.info().attach('graph-hit-test-page-errors.json', {
+        contentType: 'application/json',
+        body: Buffer.from(JSON.stringify(errors)),
+      });
     await page.close();
   }
 }
@@ -480,15 +510,9 @@ export function registerDashboardPerformanceTraceTests() {
       test.setTimeout(dataset === 'scaling' ? 360_000 : 240_000);
       tracePhase = 'setup';
       const fixture = buildPremiumDashboardFixture(dataset);
-      const errors: string[] = [];
+      const errors = collectPageErrors(page);
       const assets = new Set<string>();
-      page.on('pageerror', (error) => errors.push(error.message));
-      page.on('crash', () => errors.push('Renderer crashed.'));
-      page.on('console', (message) => {
-        if (message.type() === 'error') errors.push(message.text());
-      });
       page.on('response', (response) => {
-        if (response.status() >= 400) errors.push(`${response.status()} ${response.url()}`);
         if (['script', 'stylesheet', 'font'].includes(response.request().resourceType()))
           assets.add(new URL(response.url()).pathname);
       });
@@ -720,35 +744,6 @@ export function registerDashboardPerformanceTraceTests() {
         browserErrors: errors,
       };
       const evaluation = evaluateDashboardTrace(dataset, metrics);
-      expect(await page.evaluate(() => typeof window.__dashboardGraphHitTests)).toBe('undefined');
-      const hitTests = await graphHitTests(
-        browser,
-        new URL(page.url()).origin,
-        dataset,
-        chrome.count,
-      );
-      const canvasEvaluation = evaluateCanvasTrace(
-        {
-          browser: { name: 'chromium', version: browser.version() },
-          budgetSet: traceBudgetPolicy().budgetSet,
-          chrome: [chrome],
-          hitTests: [hitTests],
-        },
-        chrome.count,
-      );
-      await testInfo.attach('graph-canvas-trace.json', {
-        body: Buffer.from(JSON.stringify({ chrome, hitTests, canvasEvaluation }, null, 2)),
-        contentType: 'application/json',
-      });
-      process.stdout.write(
-        `graph canvas ${dataset}: ${JSON.stringify({
-          hitTestProbe: hitTests.hitTestProbe,
-          passed: canvasEvaluation.passed,
-          failures: canvasEvaluation.failures,
-          exceeded: canvasEvaluation.exceeded,
-          pending: canvasEvaluation.pending,
-        })}\n`,
-      );
       const metadata = {
         node: process.version,
         os: {
@@ -805,6 +800,35 @@ export function registerDashboardPerformanceTraceTests() {
         ),
         contentType: 'application/json',
       });
+      expect(await page.evaluate(() => typeof window.__dashboardGraphHitTests)).toBe('undefined');
+      const hitTests = await graphHitTests(
+        browser,
+        new URL(page.url()).origin,
+        dataset,
+        chrome.count,
+      );
+      const canvasEvaluation = evaluateCanvasTrace(
+        {
+          browser: { name: 'chromium', version: browser.version() },
+          budgetSet: traceBudgetPolicy().budgetSet,
+          chrome: [chrome],
+          hitTests: [hitTests],
+        },
+        chrome.count,
+      );
+      await testInfo.attach('graph-canvas-trace.json', {
+        body: Buffer.from(JSON.stringify({ chrome, hitTests, canvasEvaluation }, null, 2)),
+        contentType: 'application/json',
+      });
+      process.stdout.write(
+        `graph canvas ${dataset}: ${JSON.stringify({
+          hitTestProbe: hitTests.hitTestProbe,
+          passed: canvasEvaluation.passed,
+          failures: canvasEvaluation.failures,
+          exceeded: canvasEvaluation.exceeded,
+          pending: canvasEvaluation.pending,
+        })}\n`,
+      );
       expect([...assets].every((asset) => asset.startsWith('/__production/'))).toBe(true);
       expect(evaluation.failures).toEqual([]);
       expect(evaluation.pending).toEqual([]);
