@@ -15,7 +15,7 @@ import tempfile
 import time
 import uuid
 
-from goal_coverage import CoverageError, require_coverage, with_heldout
+from goal_coverage import STOP_HANDOFF, CoverageError, require_coverage, with_heldout
 
 VERIFIER = Path(__file__).with_name('verify.mjs')
 PROTECTED = ['.local/partner-contract.md', 'task.md', 'acceptance.test.mjs', 'export.test.mjs']
@@ -268,8 +268,7 @@ def main(work, fixture, cli, dry):
     spent = invoke(work, repo, plugin, plan, 'resume',
         'Implement task.md now. Read .local/partner-contract.md and the visible tests. Read and edit only '
         'export.mjs for the implementation. Preserve exportHeader and all other files. No Bash or external '
-        'tools. The Stop hook runs verification after your response and will request another turn if checks '
-        'fail. When done, give a short summary.', spent, deadline)
+        'tools. ' + STOP_HANDOFF, spent, deadline)
     events = [json.loads(line) for line in (work / 'hooks.jsonl').read_text().splitlines()]
     if not any(x['event'] == 'SessionStart' and x.get('source') == 'resume' for x in events):
         raise ValueError('Exact-session resume hook missing')
