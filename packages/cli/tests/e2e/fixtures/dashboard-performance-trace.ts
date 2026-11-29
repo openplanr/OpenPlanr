@@ -371,6 +371,11 @@ async function graphProbe(
       return window.__dashboardGraphLod();
     });
     expect(lod.count, 'LOD Graph tier').toBe(count);
+    const pins = await page.evaluate(() => {
+      if (!window.__dashboardGraphPins) throw new Error('Missing live dashboard Graph pin probe.');
+      return window.__dashboardGraphPins();
+    });
+    expect(pins.count, 'Pin Graph tier').toBe(count);
     expect(errors, 'Graph probe page errors').toEqual([]);
 
     expect(sample.hitTestProbe.hitCount, 'queries hitting a Graph node').toBeGreaterThan(0);
@@ -390,6 +395,7 @@ async function graphProbe(
         hitTestProbe: sample.hitTestProbe,
       },
       lod: lod.lod.map((band) => ({ ...identity, anchor: lod.anchor, ...band })),
+      pins: pins.pins.map((measurement) => ({ ...identity, ...measurement })),
     };
   } finally {
     if (errors.length)
@@ -412,6 +418,34 @@ function expectLodEvidence(lod: Awaited<ReturnType<typeof graphProbe>>['lod'], c
       evidence.levels,
     );
   }
+}
+
+function expectPinEvidence(
+  pins: Awaited<ReturnType<typeof graphProbe>>['pins'],
+  count: 708 | 5000,
+) {
+  expect(
+    pins.map(({ pinCount }) => pinCount),
+    `Pin evidence for tier ${count}`,
+  ).toEqual([50, 500]);
+  for (const evidence of pins) {
+    expect(new Set(evidence.requestedIds).size, `Requested distinct pins for tier ${count}`).toBe(
+      evidence.pinCount,
+    );
+    expect(evidence.offscreen, `Offscreen mounted DOM pins for tier ${count}`).toBe(
+      evidence.pinCount,
+    );
+  }
+}
+
+function pinSummary(pins: Awaited<ReturnType<typeof graphProbe>>['pins']) {
+  return pins.map(({ pinCount, droppedPins, domNodes, mountedAndRendered, offscreen }) => ({
+    pinCount,
+    droppedPins,
+    domNodes,
+    mountedAndRendered,
+    offscreen,
+  }));
 }
 
 const CHROME_TOGGLES = 16;
@@ -499,7 +533,7 @@ export function registerDashboardPerformanceTraceTests() {
       throw new Error(`${testInfo.title} ran out of time during "${phase}".`);
   });
   for (const dataset of ['representative', 'scaling'] as const) {
-    test(`samples dashboard Graph hit tests and LOD on the ${dataset} tier`, async ({
+    test(`samples dashboard Graph hit tests, LOD and pins on the ${dataset} tier`, async ({
       browser,
       baseURL,
       request,
@@ -508,19 +542,20 @@ export function registerDashboardPerformanceTraceTests() {
       const reset = await request.post(`/__fixture/reset?dataset=${dataset}`);
       expect(reset.ok(), await reset.text()).toBe(true);
       const count = dataset === 'representative' ? 708 : 5000;
-      const { hitTests: sample, lod } = await graphProbe(browser, baseURL, dataset, count);
+      const { hitTests: sample, lod, pins } = await graphProbe(browser, baseURL, dataset, count);
       const evaluation = evaluateCanvasTrace(
         {
           browser: { name: 'chromium', version: browser.version() },
           budgetSet: traceBudgetPolicy().budgetSet,
           hitTests: [sample],
           lod,
+          pins,
         },
         count,
       );
-      await testInfo.attach('graph-hit-tests.json', {
+      await testInfo.attach('graph-probe.json', {
         contentType: 'application/json',
-        body: Buffer.from(JSON.stringify({ sample, lod, evaluation })),
+        body: Buffer.from(JSON.stringify({ sample, lod, pins, evaluation })),
       });
       process.stdout.write(
         `Graph hit tests: ${JSON.stringify({ sample, exceeded: evaluation.exceeded })}\n`,
@@ -531,7 +566,12 @@ export function registerDashboardPerformanceTraceTests() {
       expect(evaluation.failures).toEqual([]);
       expect(evaluation.pending).not.toContain(`hitTests: absent for tier ${count}`);
       expect(evaluation.pending).not.toContain(`lod: absent for tier ${count}`);
+      expect(evaluation.pending).not.toContain(`pins: absent for tier ${count}`);
+      process.stdout.write(
+        `Graph pins: ${JSON.stringify({ count, pins: pinSummary(pins), exceeded: evaluation.exceeded, failures: evaluation.failures })}\n`,
+      );
       expectLodEvidence(lod, count);
+      expectPinEvidence(pins, count);
     });
     test(`records production dashboard ${dataset} performance`, async ({
       page,
@@ -835,9 +875,10 @@ export function registerDashboardPerformanceTraceTests() {
         await page.evaluate(() => [
           typeof window.__dashboardGraphHitTests,
           typeof window.__dashboardGraphLod,
+          typeof window.__dashboardGraphPins,
         ]),
-      ).toEqual(['undefined', 'undefined']);
-      const { hitTests, lod } = await graphProbe(
+      ).toEqual(['undefined', 'undefined', 'undefined']);
+      const { hitTests, lod, pins } = await graphProbe(
         browser,
         new URL(page.url()).origin,
         dataset,
@@ -850,17 +891,21 @@ export function registerDashboardPerformanceTraceTests() {
           chrome: [chrome],
           hitTests: [hitTests],
           lod,
+          pins,
         },
         chrome.count,
       );
       await testInfo.attach('graph-canvas-trace.json', {
-        body: Buffer.from(JSON.stringify({ chrome, hitTests, lod, canvasEvaluation }, null, 2)),
+        body: Buffer.from(
+          JSON.stringify({ chrome, hitTests, lod, pins, canvasEvaluation }, null, 2),
+        ),
         contentType: 'application/json',
       });
       process.stdout.write(
         `graph canvas ${dataset}: ${JSON.stringify({
           hitTestProbe: hitTests.hitTestProbe,
           lod,
+          pins: pinSummary(pins),
           passed: canvasEvaluation.passed,
           failures: canvasEvaluation.failures,
           exceeded: canvasEvaluation.exceeded,
@@ -871,10 +916,11 @@ export function registerDashboardPerformanceTraceTests() {
       expect(evaluation.failures).toEqual([]);
       expect(evaluation.pending).toEqual([]);
       expectLodEvidence(lod, chrome.count);
+      expectPinEvidence(pins, chrome.count);
       expect(canvasEvaluation.failures).toEqual([]);
       expect(canvasEvaluation.pending).toEqual([
         'dropped frames at fit: compositor trace is not measured',
-        ...['measurements', 'pins'].map((section) => `${section}: absent for tier ${chrome.count}`),
+        `measurements: absent for tier ${chrome.count}`,
       ]);
     });
   }
