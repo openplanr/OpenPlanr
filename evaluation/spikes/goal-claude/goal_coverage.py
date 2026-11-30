@@ -6,6 +6,12 @@ STOP_HANDOFF = (
     'The verifier issues the acceptance decision after checking the exact final patch.'
 )
 
+APPROVED_PLAN_HANDOFF = (
+    'Read docs/spec.md and docs/plan.md, then implement the approved plan in app.mjs. '
+    'Keep the approved files and checks unchanged. Submit APP_READY with a short summary, '
+    'or APP_BLOCKED with the concrete blocker. ' + STOP_HANDOFF
+)
+
 
 class CoverageError(ValueError):
     """The approved checks leave acceptance criteria uncovered."""

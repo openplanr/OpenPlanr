@@ -27,6 +27,12 @@ The worker has no shell tool and leaves test execution to Stop. A failing check
 can send the worker back for a correction. Close requires a passing Stop receipt
 on the exact candidate and a fresh isolated rerun plus the held-out grader.
 
+The approved-plan benchmark uses the direct worker handoff in
+`goal_coverage.py`. Its brief points to frozen spec and plan files. The
+coordinator maps criteria and proves the baseline before launch, then uses the
+same Stop and exact-patch close checks after launch. The direct worker prompt
+avoids expanding a slash command inside the headless session.
+
 Declare each criterion as `- AC-001: description` under `## Acceptance Criteria`.
 Cover every declared acceptance ID with an approved Ship-discovered command.
 A mapped command must be approved for that specific criterion. A
