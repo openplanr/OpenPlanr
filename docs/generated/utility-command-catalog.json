@@ -834,6 +834,10 @@
       "classification": "deterministic-preserved"
     },
     {
+      "path": "goal bind",
+      "classification": "deterministic-preserved"
+    },
+    {
       "path": "goal stop",
       "classification": "deterministic-preserved"
     },

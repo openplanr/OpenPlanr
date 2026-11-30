@@ -50,7 +50,8 @@ const receiptSchema = z.strictObject({
 });
 const stateSchema = z.strictObject({
   root: z.string(),
-  session: z.uuid(),
+  host: z.enum(['claude', 'codex']).default('claude'),
+  session: z.uuid().nullable(),
   manifest: manifestSchema,
   baseline: snapshotSchema,
   stop: receiptSchema.nullable(),
@@ -60,6 +61,7 @@ const stateSchema = z.strictObject({
 type Snapshot = z.infer<typeof snapshotSchema>;
 type Manifest = z.infer<typeof manifestSchema>;
 type GoalState = z.infer<typeof stateSchema>;
+export type GoalHost = GoalState['host'];
 
 function hash(bytes: Buffer): string {
   return createHash('sha256').update(bytes).digest('hex');
@@ -245,8 +247,14 @@ export async function prepareGoal(
   cwd: string,
   manifestPath: string,
   output: string,
-  session: string,
+  session?: string,
+  host: GoalHost = 'claude',
 ) {
+  if (host === 'claude' && !session)
+    throw new Error('Claude Goal requires the worker session UUID');
+  if (host === 'codex' && session !== undefined) {
+    throw new Error('Codex Goal binds its session from the startup hook');
+  }
   const root = realpathSync(cwd);
   if (git(root, 'rev-parse', '--show-toplevel').toString().trim() !== root) {
     throw new Error('Start Goal at the Git checkout root');
@@ -262,14 +270,22 @@ export async function prepareGoal(
   if (protectedFiles.some((name) => !baseline.files[name] || manifest.scope.includes(name))) {
     throw new Error('Goal inputs must exist in the frozen checkout and remain read-only');
   }
-  const state = stateSchema.parse({ root, session, manifest, baseline, stop: null, closed: false });
+  const state = stateSchema.parse({
+    root,
+    host,
+    session: session ?? null,
+    manifest,
+    baseline,
+    stop: null,
+    closed: false,
+  });
   const file = statePath(root, output);
   await assertCoverage(root, manifest);
   const failures = isolatedChecks(state, baseline, true);
   if (failures.length) throw new Error(`Goal fail-first proof is missing: ${failures.join(', ')}`);
   writeFileSync(file, JSON.stringify(state), { flag: 'wx', mode: 0o600 });
   return {
-    session,
+    session: state.session,
     state: file,
     failFirst: [...manifest.criteria],
     handoff: `Read ${manifest.spec} and ${manifest.plan}. Implement the approved plan. Edit only ${manifest.scope.join(', ')}. Leave checks to Stop. Submit APP_READY or APP_BLOCKED with evidence.`,
@@ -299,13 +315,39 @@ function withState<T>(input: string, run: (state: GoalState, save: () => void) =
   }
 }
 
+export function bindGoal(input: string, event: unknown) {
+  const startup = z
+    .object({
+      hook_event_name: z.literal('SessionStart'),
+      source: z.literal('startup'),
+      session_id: z.uuid(),
+      cwd: z.string(),
+    })
+    .parse(event);
+  return withState(input, (state, save) => {
+    if (
+      state.host !== 'codex' ||
+      state.session !== null ||
+      realpathSync(startup.cwd) !== state.root
+    ) {
+      return {};
+    }
+    if (!equal(snapshot(state.root), state.baseline)) {
+      throw new Error('Goal checkout changed before Codex session binding');
+    }
+    state.session = startup.session_id;
+    save();
+    return {};
+  });
+}
+
 export function stopGoal(input: string, event: unknown) {
   const stop = z
     .object({
       hook_event_name: z.literal('Stop'),
       session_id: z.uuid(),
       cwd: z.string(),
-      last_assistant_message: z.string().optional(),
+      last_assistant_message: z.string().nullish(),
     })
     .parse(event);
   return withState(input, (state, save) => {
