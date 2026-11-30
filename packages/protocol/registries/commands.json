@@ -377,7 +377,7 @@
       "ownerPackage": "openplanr",
       "source": {
         "path": "docs/generated/utility-command-catalog.json",
-        "digest": "sha256:aa78028462cd8cd2d88e8b41d6c5ec8c027e49840c48ac1d994bc50064bd9dbf"
+        "digest": "sha256:adecb5a1e5fc8092cb16d7c1521003008afd4720c6a3079449c0bd37a29c9190"
       },
       "authorityClass": "workflow",
       "machineJson": false,
@@ -566,7 +566,7 @@
       "ownerPackage": "openplanr",
       "source": {
         "path": "docs/generated/utility-command-catalog.json",
-        "digest": "sha256:aa78028462cd8cd2d88e8b41d6c5ec8c027e49840c48ac1d994bc50064bd9dbf"
+        "digest": "sha256:adecb5a1e5fc8092cb16d7c1521003008afd4720c6a3079449c0bd37a29c9190"
       },
       "authorityClass": "workflow",
       "machineJson": true,
