@@ -1438,7 +1438,7 @@ export const CANONICAL_REGISTRIES = deepFreeze({
         "ownerPackage": "openplanr",
         "source": {
           "path": "docs/generated/utility-command-catalog.json",
-          "digest": "sha256:adecb5a1e5fc8092cb16d7c1521003008afd4720c6a3079449c0bd37a29c9190"
+          "digest": "sha256:26a7acc7831b586768ead80379d72217bd5786270a766bc35c9c08a39c9e68ea"
         },
         "authorityClass": "workflow",
         "machineJson": false,
@@ -1627,7 +1627,7 @@ export const CANONICAL_REGISTRIES = deepFreeze({
         "ownerPackage": "openplanr",
         "source": {
           "path": "docs/generated/utility-command-catalog.json",
-          "digest": "sha256:adecb5a1e5fc8092cb16d7c1521003008afd4720c6a3079449c0bd37a29c9190"
+          "digest": "sha256:26a7acc7831b586768ead80379d72217bd5786270a766bc35c9c08a39c9e68ea"
         },
         "authorityClass": "workflow",
         "machineJson": true,

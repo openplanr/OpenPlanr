@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
-import { closeGoal, prepareGoal, stopGoal } from '../../src/services/goal/runtime.js';
+import { bindGoal, closeGoal, prepareGoal, stopGoal } from '../../src/services/goal/runtime.js';
 
 const directories: string[] = [];
 afterEach(() => {
@@ -66,13 +66,54 @@ unittest.main(verbosity=2)
   return {
     state,
     write,
+    session,
     prepare: () => prepareGoal(root, manifest, state, session),
+    prepareCodex: () => prepareGoal(root, manifest, state, undefined, 'codex'),
+    bind: (sessionId = session, cwd = root) =>
+      bindGoal(state, {
+        hook_event_name: 'SessionStart',
+        source: 'startup',
+        session_id: sessionId,
+        cwd,
+      }),
     stop: (sessionId = session) =>
-      stopGoal(state, { hook_event_name: 'Stop', session_id: sessionId, cwd: root }),
+      stopGoal(state, {
+        hook_event_name: 'Stop',
+        session_id: sessionId,
+        cwd: root,
+        last_assistant_message: null,
+      }),
   };
 }
 
 describe.skipIf(process.platform !== 'darwin')('local Goal runtime', () => {
+  test('binds exactly one Codex startup before allowing Stop and close', async () => {
+    const f = fixture();
+    const other = randomUUID();
+    expect(await f.prepareCodex()).toMatchObject({ session: null, failFirst: ['AC-001'] });
+    expect(f.bind(other, tmpdir())).toEqual({});
+    expect(f.stop(other)).toEqual({});
+    expect(() => closeGoal(f.state)).toThrow('exact final patch');
+    expect(f.bind()).toEqual({});
+    expect(f.bind(other)).toEqual({});
+    expect(f.stop(other)).toEqual({});
+    expect(f.stop()).toMatchObject({ decision: 'block' });
+    f.write('app.txt', 'fixed');
+    expect(f.stop()).toEqual({});
+    f.write('app.txt', 'fixed\n');
+    expect(() => closeGoal(f.state)).toThrow('exact final patch');
+    f.write('app.txt', 'fixed');
+    expect(closeGoal(f.state)).toMatchObject({ status: 'pass', session: f.session });
+  });
+
+  test('rejects Codex binding after the baseline changes', async () => {
+    const f = fixture();
+    await f.prepareCodex();
+    f.write('app.txt', 'fixed');
+    expect(() => f.bind()).toThrow('changed before Codex session binding');
+    expect(f.stop()).toEqual({});
+  });
+
   test('requires fail-first, binds the Stop session and verifies the exact final patch', async () => {
     const f = fixture();
     expect((await f.prepare()).failFirst).toEqual(['AC-001']);

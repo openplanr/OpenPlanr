@@ -26,7 +26,7 @@ import {
   renderConnectors,
 } from './connectors.mjs';
 import { buildDesignSkillResources, DESIGN_SKILL_IDS } from './design-resources.mjs';
-import { generateLocalClaudeGoal } from './goal-local.mjs';
+import { generateLocalClaudeGoal, generateLocalCodexGoal } from './goal-local.mjs';
 import { readHistoricalCustody } from './historical-custody.mjs';
 import {
   HOST_PLUGIN_NAME,
@@ -52,13 +52,14 @@ import { resourceFootprint, suiteLocalResources } from './suite-resources.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const option = process.argv[2];
-if (option === '--goal-local' && process.argv.length === 3) {
-  process.stdout.write(`${generateLocalClaudeGoal(root)}\n`);
+if (['--goal-local', '--goal-local-codex'].includes(option) && process.argv.length === 3) {
+  const generate = option === '--goal-local' ? generateLocalClaudeGoal : generateLocalCodexGoal;
+  process.stdout.write(`${generate(root)}\n`);
   process.exit(0);
 }
 if (!['--write', '--check'].includes(option) || process.argv.length !== 3) {
   process.stderr.write(
-    'Usage: node scripts/skills/generate-v18.mjs <--write|--check|--goal-local>\n',
+    'Usage: node scripts/skills/generate-v18.mjs <--write|--check|--goal-local|--goal-local-codex>\n',
   );
   process.exit(2);
 }

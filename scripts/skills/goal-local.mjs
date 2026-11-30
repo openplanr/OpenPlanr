@@ -38,6 +38,10 @@ export function generateLocalClaudeGoal(root) {
       ),
     ],
   ]);
+  return writeLocalPlugin(output, files);
+}
+
+function writeLocalPlugin(output, files) {
   for (const [path, value] of files) {
     const absolute = resolve(output, path);
     mkdirSync(resolve(absolute, '..'), { recursive: true });
@@ -47,4 +51,48 @@ export function generateLocalClaudeGoal(root) {
     );
   }
   return output;
+}
+
+export function generateLocalCodexGoal(root) {
+  const output = resolve(root, 'dist/local-plugins/codex/goal');
+  const description = 'Approved-plan Goal for Codex';
+  const skill = readFileSync(resolve(root, 'skills/planr-goal/SKILL.md'), 'utf8')
+    .replace(/^name: planr-goal$/mu, 'name: goal')
+    .replace('Claude Code Goal verifier', 'Codex Goal verifier')
+    .replace('$ARGUMENTS', 'the user prompt');
+  const command = (action) => ({
+    type: 'command',
+    command: `if [ -n "\${OPENPLANR_GOAL_STATE:-}" ]; then openplanr goal ${action} --state "$OPENPLANR_GOAL_STATE"; else printf '{}\\n'; fi`,
+    timeout: 45,
+  });
+  return writeLocalPlugin(
+    output,
+    new Map([
+      [
+        '.claude-plugin/marketplace.json',
+        {
+          name: 'openplanr-goal-local',
+          owner: { name: 'OpenPlanr' },
+          plugins: [
+            { name: 'planr', source: './planr', version: '0.1.0', description, strict: true },
+          ],
+        },
+      ],
+      [
+        'planr/.codex-plugin/plugin.json',
+        { name: 'planr', version: '0.1.0', description, skills: './skills/' },
+      ],
+      ['planr/skills/goal/SKILL.md', skill],
+      ['planr/skills/goal/agents/openai.yaml', 'policy:\n  allow_implicit_invocation: false\n'],
+      [
+        'planr/hooks/hooks.json',
+        {
+          hooks: {
+            SessionStart: [{ matcher: 'startup', hooks: [command('bind')] }],
+            Stop: [{ hooks: [command('stop')] }],
+          },
+        },
+      ],
+    ]),
+  );
 }
