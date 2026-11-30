@@ -1,0 +1,114 @@
+import { execFileSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, test } from 'vitest';
+import { closeGoal, prepareGoal, stopGoal } from '../../src/services/goal/runtime.js';
+
+const directories: string[] = [];
+afterEach(() => {
+  for (const directory of directories.splice(0))
+    rmSync(directory, { recursive: true, force: true });
+});
+
+function fixture(extra = '', checkCode = 'self.assertEqual(Path("app.txt").read_text(), "fixed")') {
+  const directory = realpathSync(mkdtempSync(join(tmpdir(), 'planr-goal-test-')));
+  directories.push(directory);
+  const root = join(directory, 'repo');
+  const state = join(directory, 'state.json');
+  const manifest = join(directory, 'manifest.json');
+  const session = randomUUID();
+  mkdirSync(root);
+  const write = (name: string, text: string) => writeFileSync(join(root, name), text);
+  const git = (...args: string[]) => execFileSync('git', args, { cwd: root, stdio: 'ignore' });
+  write('spec.md', '- AC-001: make the output fixed\n');
+  write('plan.md', 'Implement AC-001\n');
+  write('task.md', '# Goal\n\n## Test Requirements\n- AC-001: `python3 checks.py`\n');
+  write('app.txt', 'broken');
+  write(
+    'checks.py',
+    `import unittest
+from pathlib import Path
+class Cases(unittest.TestCase):
+ def test_goal(self):
+  ${checkCode}
+${extra}
+unittest.main(verbosity=2)
+`,
+  );
+  git('init', '-q');
+  git('add', '.');
+  git(
+    '-c',
+    'user.name=Fixture',
+    '-c',
+    'user.email=fixture@example.invalid',
+    '-c',
+    'core.hooksPath=/dev/null',
+    '-c',
+    'commit.gpgsign=false',
+    'commit',
+    '-qm',
+    'test: freeze goal fixture',
+  );
+  writeFileSync(
+    manifest,
+    JSON.stringify({
+      spec: 'spec.md',
+      plan: 'plan.md',
+      task: 'task.md',
+      scope: ['app.txt'],
+      criteria: ['AC-001'],
+      checks: [{ argv: ['python3', 'checks.py'], cases: { 'AC-001': 'test_goal' } }],
+    }),
+  );
+  return {
+    state,
+    write,
+    prepare: () => prepareGoal(root, manifest, state, session),
+    stop: (sessionId = session) =>
+      stopGoal(state, { hook_event_name: 'Stop', session_id: sessionId, cwd: root }),
+  };
+}
+
+describe.skipIf(process.platform !== 'darwin')('local Goal runtime', () => {
+  test('requires fail-first, binds the Stop session and verifies the exact final patch', async () => {
+    const f = fixture();
+    expect((await f.prepare()).failFirst).toEqual(['AC-001']);
+    expect(f.stop(randomUUID())).toEqual({});
+    expect(() => closeGoal(f.state)).toThrow('exact final patch');
+    expect(f.stop()).toMatchObject({ decision: 'block' });
+    f.write('app.txt', 'fixed');
+    expect(f.stop()).toEqual({});
+    f.write('app.txt', 'fixed\n');
+    expect(() => closeGoal(f.state)).toThrow('exact final patch');
+    f.write('app.txt', 'fixed');
+    expect(closeGoal(f.state)).toMatchObject({ status: 'pass' });
+    expect(() => closeGoal(f.state)).toThrow('already closed');
+  });
+
+  test('blocks a baseline that is already green', async () => {
+    const f = fixture();
+    f.write('app.txt', 'fixed');
+    await expect(f.prepare()).rejects.toThrow('fail-first proof is missing');
+  });
+
+  test('blocks an unrelated failure in a mixed acceptance suite', async () => {
+    const f = fixture(' def test_regression(self):\n  self.assertEqual(1,2)\n');
+    await expect(f.prepare()).rejects.toThrow('baseline regression failed');
+  });
+
+  test('blocks checks that try to rewrite the isolated candidate', async () => {
+    const f = fixture('', 'Path("app.txt").write_text("changed")');
+    await expect(f.prepare()).rejects.toThrow('complete unittest receipt');
+  });
+
+  test('rejects protected file drift', async () => {
+    const f = fixture();
+    await f.prepare();
+    f.write('app.txt', 'fixed');
+    f.write('spec.md', 'changed');
+    expect(() => f.stop()).toThrow('Protected or out-of-scope file changed');
+  });
+});

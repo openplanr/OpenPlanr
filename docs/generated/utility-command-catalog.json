@@ -826,6 +826,22 @@
       "classification": "deterministic-preserved"
     },
     {
+      "path": "goal",
+      "classification": "deterministic-preserved"
+    },
+    {
+      "path": "goal prepare",
+      "classification": "deterministic-preserved"
+    },
+    {
+      "path": "goal stop",
+      "classification": "deterministic-preserved"
+    },
+    {
+      "path": "goal close",
+      "classification": "deterministic-preserved"
+    },
+    {
       "path": "release",
       "classification": "deterministic-preserved"
     },
