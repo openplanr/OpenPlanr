@@ -604,7 +604,15 @@ describe('backlog scheduling and files', () => {
       'src/a.ts',
       'src/b.ts',
     ]);
-    for (const value of ['src/a.ts', [12], ['../a.ts'], ['/a.ts'], ['src/a.ts:12']]) {
+    for (const value of [
+      'src/a.ts',
+      [12],
+      ['../a.ts'],
+      ['/a.ts'],
+      ['src/a.ts:12'],
+      ['Fix the callback failures'],
+      ['src/a.ts', 'path with spaces/file.ts'],
+    ]) {
       expect(() => backlog.normalizeBacklogFiles(value)).toThrow(/files/);
     }
   });
@@ -654,10 +662,70 @@ describe('backlog scheduling and files', () => {
     'src/a.ts:12',
     'src/a.ts:12:3',
     'src/a.ts:12-20',
+    'Fix the callback failures',
+    'path with spaces/file.ts',
     '',
     12,
   ])('rejects invalid file %s', (file) => {
     expect(() => backlogFields({ title: 'Item', files: [file] })).toThrow(/files/);
+  });
+
+  it('rejects a trailing description swallowed by variadic --files', async () => {
+    const dir = project();
+    await initProject(dir);
+    await expect(
+      cli(
+        dir,
+        'backlog',
+        'add',
+        '--title',
+        'Callback failures',
+        '--files',
+        'src/a.ts',
+        'Check callback failures when users click retry',
+      ),
+    ).rejects.toMatchObject({
+      code: 'E_BACKLOG_INVALID',
+      message: expect.stringMatching(/without spaces|description before --files/u),
+    });
+    expect(
+      readdirSync(path.join(dir, '.planr/backlog')).filter((name) => name.endsWith('.md')),
+    ).toEqual([]);
+  });
+
+  it('keeps the description when -- ends the --files list', async () => {
+    const dir = project();
+    await initProject(dir);
+    await cli(
+      dir,
+      'backlog',
+      'add',
+      '--files',
+      'src/a.ts',
+      'src/b.ts',
+      '--',
+      'Check callback failures when users click retry',
+    );
+    const raw = backlogFile(dir, 'BL-001');
+    expect(raw).toContain('title: "Check callback failures when users click retry"');
+    expect(raw).toContain('files: ["src/a.ts", "src/b.ts"]');
+    expect(raw).not.toMatch(/files: \[[^\]]*Check callback failures/u);
+  });
+
+  it('keeps a description placed before --files', async () => {
+    const dir = project();
+    await initProject(dir);
+    await cli(
+      dir,
+      'backlog',
+      'add',
+      'Check callback failures when users click retry',
+      '--files',
+      'src/a.ts',
+    );
+    const raw = backlogFile(dir, 'BL-001');
+    expect(raw).toContain('title: "Check callback failures when users click retry"');
+    expect(raw).toContain('files: ["src/a.ts"]');
   });
 
   it('rejects incorrectly typed metadata', () => {

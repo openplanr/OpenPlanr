@@ -66,7 +66,7 @@ test('when parser and schema pattern agree on the shared valid and invalid fixtu
   }
 });
 
-test('files reject traversal, absolute paths, line references and non-string arrays', () => {
+test('files reject traversal, absolute paths, line references, spaces and non-string arrays', () => {
   schema();
   for (const files of [
     ['../a.ts'],
@@ -76,6 +76,8 @@ test('files reject traversal, absolute paths, line references and non-string arr
     ['src/a.ts:2'],
     ['src/a.ts:2:3'],
     ['src/a.ts:2-8'],
+    ['Fix the callback failures'],
+    ['path with spaces/file.ts'],
     [12],
     'a.ts',
   ]) {

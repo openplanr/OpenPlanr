@@ -19,7 +19,10 @@ export function configureBacklogCommands(program: Command, root: Command): void 
       '--when <value>',
       'next-unit:<ref>, sprint:<id or next>, trigger:<event>, or declined:<reason>',
     )
-    .option('--files <paths...>', 'repo-relative paths without line numbers');
+    .option(
+      '--files <paths...>',
+      'repo-relative paths without spaces or line numbers; put description before this flag or end paths with --',
+    );
 
   command('list')
     .option('--open', 'exclude closed and done items')
@@ -50,7 +53,7 @@ export function configureBacklogCommands(program: Command, root: Command): void 
       '--when <value>',
       'next-unit:<ref>, sprint:<id or next>, trigger:<event>, or declined:<reason>',
     )
-    .option('--files <paths...>', 'replace the repo-relative paths without line numbers')
+    .option('--files <paths...>', 'replace the repo-relative paths without spaces or line numbers')
     .action(async (id: string, options: Record<string, unknown>) => {
       requireArtifactId(id, 'id', 'BL-001');
       const fields = Object.fromEntries(

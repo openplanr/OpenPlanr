@@ -50,7 +50,7 @@ export interface BacklogFilters {
 
 /** Parses a stored scheduling decision; rejects invalid forms and now. */
 export declare function parseWhen(value: unknown): BacklogWhen;
-/** Normalises distinct repo-relative paths; rejects traversal, absolute paths and line numbers. */
+/** Normalises distinct repo-relative paths; rejects spaces, traversal, absolute paths and line numbers. */
 export declare function normalizeBacklogFiles(value: unknown): string[];
 
 /** The command that installs the OpenPlanr CLI. */
