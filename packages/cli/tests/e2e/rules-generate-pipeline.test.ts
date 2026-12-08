@@ -167,9 +167,8 @@ describe('rules generate --scope pipeline', () => {
       expect(content).toContain('$planr:plan <SPEC>');
       expect(content).toMatch(/does not launch a\s+second model/u);
       expect(content).toContain('## OpenPlanr capabilities');
-      expect(content).toContain('`$planr:spec`');
-      expect(content).toContain('`$planr:openplanr`');
-      expect(content).not.toContain('Delegated agents');
+      expect(content).toContain('`/planr:openplanr`');
+      expect(content).toContain('Delegated agents');
     },
     TIMEOUT_MS,
   );
@@ -189,13 +188,14 @@ describe('rules generate --scope pipeline', () => {
   );
 
   it(
-    'claude + scope=pipeline produces one namespaced host-native CLAUDE.md block',
+    'claude + scope=pipeline writes the host-native block to AGENTS.md and imports it from CLAUDE.md',
     () => {
       const dir = makeTempDir();
       run('init --name pipe-claude --no-ai --yes', { cwd: dir });
       run('rules generate --target claude --scope pipeline', { cwd: dir });
 
-      const claude = readFileSync(join(dir, 'CLAUDE.md'), 'utf-8');
+      expect(readFileSync(join(dir, 'CLAUDE.md'), 'utf-8')).toBe('@AGENTS.md\n');
+      const claude = readFileSync(join(dir, 'AGENTS.md'), 'utf-8');
       expect(claude).toContain('OpenPlanr host-native workflows');
       expect(claude).toContain('/planr:plan <SPEC>');
       expect(claude).toMatch(/does not launch a\s+second model/u);
@@ -210,14 +210,15 @@ describe('rules generate --scope pipeline', () => {
   );
 
   it(
-    'claude + scope=agile produces only CLAUDE.md (no sibling pipeline reference card)',
+    'claude + scope=agile writes no pipeline block or sibling reference card',
     () => {
       const dir = makeTempDir();
       run('init --name pipe-claude-agile --no-ai --yes', { cwd: dir });
       run('rules generate --target claude --scope agile', { cwd: dir });
 
       expect(existsSync(join(dir, 'planr-pipeline.md'))).toBe(false);
-      const claude = readFileSync(join(dir, 'CLAUDE.md'), 'utf-8');
+      expect(readFileSync(join(dir, 'CLAUDE.md'), 'utf-8')).toBe('@AGENTS.md\n');
+      const claude = readFileSync(join(dir, 'AGENTS.md'), 'utf-8');
       expect(claude).not.toContain('OpenPlanr host-native workflows');
       expect(claude).not.toContain('OpenPlanr capabilities');
     },

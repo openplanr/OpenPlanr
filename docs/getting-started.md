@@ -153,8 +153,9 @@ To let the agent see every skill and when to use it, generate the host guidance:
 openplanr rules generate --target claude   # or codex, cursor, all
 ```
 
-This adds an `## OpenPlanr capabilities` section to `CLAUDE.md` or `AGENTS.md` between
-managed markers; your own content outside the markers is left alone.
+This adds an `## OpenPlanr capabilities` section to `AGENTS.md` between managed markers;
+your own content outside the markers is left alone. Claude Code reads it through a
+`CLAUDE.md` containing `@AGENTS.md`, created when the project has none.
 
 ## 4. Choose your first workflow
 

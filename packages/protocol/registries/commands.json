@@ -713,7 +713,7 @@
       "ownerPackage": "openplanr",
       "source": {
         "path": "packages/cli/src/cli/commands/rules.ts",
-        "digest": "sha256:bc8f998277559effe1439b37fcb420f0e6b1e1ab1fab8104ae97afb42a6a2bf7"
+        "digest": "sha256:2bc611826863403e747f583d57b2bf92327d450418f36763d4d665ea43857c0d"
       },
       "authorityClass": "workflow",
       "machineJson": false,

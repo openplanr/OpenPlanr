@@ -1,9 +1,9 @@
 import { escapeRegExp } from './escape-regexp.js';
 
 const BEGIN_RE = (name: string) =>
-  new RegExp(`^<!--\\s*##planr-${escapeRegExp(name)}:begin##[^>]*-->\\s*$`, 'm');
+  new RegExp(`^<!--\\s*##planr-${escapeRegExp(name)}:begin##[^>]*-->[ \\t\\r]*$`, 'm');
 const END_RE = (name: string) =>
-  new RegExp(`^<!--\\s*##planr-${escapeRegExp(name)}:end##\\s*-->\\s*$`, 'm');
+  new RegExp(`^<!--\\s*##planr-${escapeRegExp(name)}:end##\\s*-->[ \\t\\r]*$`, 'm');
 
 function beginMarker(name: string): string {
   return `<!-- ##planr-${name}:begin## (managed by openplanr CLI; preserve hand-edits outside this block) -->`;
@@ -45,4 +45,12 @@ export function spliceManagedBlock(
   const trimmed = existing.trimEnd();
   if (trimmed.length === 0) return `${wrappedBlock}\n`;
   return `${trimmed}\n\n${wrappedBlock}\n`;
+}
+
+/** The text between `markerName`'s managed-block markers, or `undefined` when the block is absent. */
+export function readManagedBlock(existing: string, markerName: string): string | undefined {
+  const beginMatch = BEGIN_RE(markerName).exec(existing);
+  const endMatch = END_RE(markerName).exec(existing);
+  if (!beginMatch || !endMatch || endMatch.index <= beginMatch.index) return undefined;
+  return existing.slice(beginMatch.index + beginMatch[0].length, endMatch.index);
 }

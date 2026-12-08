@@ -70,6 +70,12 @@ home-directory runtime lock, `openplanr doctor` reports `home-project-install`.
 Run `openplanr doctor --fix` to preview removal. Only recorded OpenPlanr-owned bytes
 are removed; user-scope adapters and hand-written content are retained.
 
+If `openplanr doctor` reports `claude-md-generated-guide`, the project's `CLAUDE.md`
+still holds a guide written by an earlier version, which can differ from `AGENTS.md`.
+Run `openplanr rules generate --target claude --scope all` to replace its managed block
+with `@AGENTS.md` and write the full guide, skill map included, to `AGENTS.md`; for a whole-file guide, move any hand-written rules into `AGENTS.md`
+and replace `CLAUDE.md` with that one line.
+
 ---
 
 ## Skills

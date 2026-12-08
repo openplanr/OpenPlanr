@@ -6,6 +6,11 @@ second model or require provider API keys.
 - `{{specInvocation}} <intent-or-SPEC>` shapes product intent into a specification.
 - `{{planInvocation}} <SPEC>` authors implementation-ready stories and tasks directly.
 - `{{shipInvocation}} <task-or-request>` implements and verifies local repository work.
+{{#if codexPrefix}}
+
+Skill invocations in this file use the Claude Code form. In Codex, write
+`{{codexPrefix}}<skill>` instead, for example `{{codexPrefix}}plan <SPEC>`.
+{{/if}}
 
 Use the host's native structured question surface when a material decision cannot
 be inferred. Use `{{cliCommand}}` only for deterministic storage, inspection, validation,
