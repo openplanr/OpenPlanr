@@ -150,10 +150,10 @@ openplanr init
 To let the agent see every skill and when to use it, generate the host guidance:
 
 ```bash
-openplanr rules generate --target claude   # or codex, cursor, all
+openplanr rules generate --target claude --scope all   # or --target codex, cursor, all
 ```
 
-This adds an `## OpenPlanr capabilities` section to `AGENTS.md` between managed markers;
+With `--scope all` (or `pipeline`) this adds an `## OpenPlanr capabilities` section to `AGENTS.md` between managed markers;
 your own content outside the markers is left alone. Claude Code reads it through a
 `CLAUDE.md` containing `@AGENTS.md`, created when the project has none.
 

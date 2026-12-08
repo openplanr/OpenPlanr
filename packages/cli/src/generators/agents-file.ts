@@ -8,12 +8,13 @@ export async function renderCapabilityMap(
   prefix: string,
   includeAgents: boolean,
   templateOverrides: string | undefined,
+  codexPrefix = '',
 ): Promise<string> {
   const map = readCapabilityMap();
   if (!map) return '';
   return renderTemplate(
     'rules/shared/capability-map.md.hbs',
-    { ...capabilityMapContext(map, { prefix, includeAgents }) },
+    { ...capabilityMapContext(map, { prefix, includeAgents }), codexPrefix },
     templateOverrides,
   );
 }
@@ -28,7 +29,7 @@ interface AgentsFileOptions {
 
 /**
  * The OpenPlanr blocks of AGENTS.md in `directory`, shared by every host that reads it.
- * Depends only on the configured hosts, so each generator that writes the file writes the same bytes.
+ * Depends on the configured hosts plus `host`, so generators of configured hosts write the same bytes.
  */
 export async function renderAgentsFile(
   config: OpenPlanrConfig,
@@ -56,17 +57,23 @@ export async function renderAgentsFile(
     const hosts = new Set([...config.targets, host]);
     const claude = hosts.has('claude');
     const prefix = claude ? '/planr:' : '$planr:';
+    const codexPrefix = claude && hosts.has('codex') ? '$planr:' : '';
     const content = await renderTemplate(
       'rules/shared/host-native-guidance.md.hbs',
       {
         specInvocation: `${prefix}spec`,
         planInvocation: `${prefix}plan`,
         shipInvocation: `${prefix}ship`,
-        codexPrefix: claude && hosts.has('codex') ? '$planr:' : '',
+        codexPrefix,
       },
       config.templateOverrides,
     );
-    const capabilityMap = await renderCapabilityMap(prefix, claude, config.templateOverrides);
+    const capabilityMap = await renderCapabilityMap(
+      prefix,
+      claude,
+      config.templateOverrides,
+      codexPrefix,
+    );
     files.push({
       path: targetPath,
       content: capabilityMap ? `${content.trimEnd()}\n\n${capabilityMap}` : content,

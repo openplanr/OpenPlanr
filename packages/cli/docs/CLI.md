@@ -913,9 +913,12 @@ openplanr rules generate --dry-run                             # preview without
 | `codex` × `pipeline`    | `AGENTS.md` project policy with the `## OpenPlanr capabilities` skill map; `openplanr setup` installs the skills |
 | `* × all`               | Both scopes side-by-side                                                                                      |
 
-Claude Code and Codex share one `AGENTS.md`, so both read the same guidance. Claude Code
-reads it through `CLAUDE.md`, which `rules generate` creates as the single line
-`@AGENTS.md` and never overwrites. An existing `CLAUDE.md` that holds the managed block
+Claude Code and Codex share one `AGENTS.md`, so both read the same guidance; when
+`claudeConfig` and `codexConfig` name different folders, each folder gets its own copy.
+When both hosts are targets, each skill is shown in both forms, for example
+`/planr:plan` (Codex: `$planr:plan`). Claude Code reads the guide through `CLAUDE.md`,
+which `rules generate` creates as the single line `@AGENTS.md` when it is missing and
+never replaces as a whole file. An existing `CLAUDE.md` that holds the managed block
 from an earlier version has only that block replaced with `@AGENTS.md`; any other
 `CLAUDE.md` that does not import `AGENTS.md` is left unchanged and reported. A
 `CLAUDE.md` symlink to `AGENTS.md` also works.

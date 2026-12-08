@@ -2261,6 +2261,18 @@ describe('legacy Claude agent cleanup', () => {
     expect(readFileSync(claude, 'utf8')).toBe(content);
   });
 
+  it('reports a CLAUDE.md it cannot read instead of failing', async () => {
+    mkdirSync(join(projectDir, 'CLAUDE.md'));
+    const diagnosed = await runtimeDoctor(projectDir);
+    expect(diagnosed.diagnostics).toContainEqual(
+      expect.objectContaining({
+        code: 'claude-md-unreadable',
+        status: 'warn',
+        message: expect.stringMatching(/CLAUDE\.md: EISDIR/u),
+      }),
+    );
+  });
+
   it('does not report a CLAUDE.md that imports AGENTS.md', async () => {
     writeFileSync(join(projectDir, 'CLAUDE.md'), '@AGENTS.md\n');
     const diagnosed = await runtimeDoctor(projectDir);

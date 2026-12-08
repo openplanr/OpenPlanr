@@ -344,7 +344,17 @@ export async function runtimeDoctor(
     });
   }
   const claudeFile = path.join(projectDir, 'CLAUDE.md');
-  const claudeState = inspectClaudeFile(claudeFile);
+  let claudeState: ReturnType<typeof inspectClaudeFile> | undefined;
+  try {
+    claudeState = inspectClaudeFile(claudeFile);
+  } catch (error) {
+    diagnostics.push({
+      code: 'claude-md-unreadable',
+      status: 'warn',
+      message: `Could not inspect ${claudeFile}: ${error instanceof Error ? error.message : String(error)}`,
+      fix: 'Make CLAUDE.md a readable file or a symlink to AGENTS.md.',
+    });
+  }
   if (claudeState === 'managed-block' || claudeState === 'legacy-snapshot') {
     diagnostics.push({
       code: 'claude-md-generated-guide',

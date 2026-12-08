@@ -164,11 +164,14 @@ describe('rules generate --scope pipeline', () => {
       expect(content).not.toContain('Agent Instructions');
       expect(content).not.toContain('##planr-agile:begin##');
       expect(content).toContain('##planr-pipeline:begin##');
-      expect(content).toContain('$planr:plan <SPEC>');
+      expect(content).toContain('(Codex: `$planr:plan <SPEC>`)');
       expect(content).toMatch(/does not launch a\s+second model/u);
       expect(content).toContain('## OpenPlanr capabilities');
-      expect(content).toContain('`/planr:openplanr`');
-      expect(content).toContain('Delegated agents');
+      expect(content).toContain('`/planr:openplanr` (Codex: `$planr:openplanr`)');
+      const claudeOnly = content
+        .split('\n')
+        .filter((line) => line.includes('/planr:') && !line.includes('(Codex: `$planr:'));
+      expect(claudeOnly).toEqual([]);
     },
     TIMEOUT_MS,
   );

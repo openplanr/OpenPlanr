@@ -103,6 +103,26 @@ describe('rules generate keeps one instruction source in AGENTS.md', () => {
   );
 
   it(
+    'keeps a guide that AGENTS.md links into CLAUDE.md, stable across runs',
+    () => {
+      const dir = initProject('instructions-reverse-link');
+      writeFileSync(join(dir, 'CLAUDE.md'), '# Repo rules\n');
+      symlinkSync('CLAUDE.md', join(dir, 'AGENTS.md'));
+
+      run('rules generate --target claude --scope all', dir);
+      const first = readFileSync(join(dir, 'CLAUDE.md'), 'utf-8');
+      const output = run('rules generate --scope all', dir);
+
+      expect(lstatSync(join(dir, 'AGENTS.md')).isSymbolicLink()).toBe(true);
+      expect(first).toContain('When an exact Planr task is supplied');
+      expect(first).toContain('/planr:plan <SPEC>');
+      expect(readFileSync(join(dir, 'CLAUDE.md'), 'utf-8')).toBe(first);
+      expect(output).not.toMatch(/replaced/iu);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
     'warns that a CLAUDE.md template override is no longer read',
     () => {
       const dir = initProject('instructions-override');
