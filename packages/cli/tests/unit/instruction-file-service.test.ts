@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -62,11 +62,30 @@ describe('inspectClaudeFile', () => {
     rmSync(claude);
     writeFileSync(join(dir, 'OTHER.md'), '# Other\n');
     symlinkSync('OTHER.md', claude);
-    expect(inspectClaudeFile(claude)).toBe('unlinked');
+    expect(inspectClaudeFile(claude)).toBe('linked-elsewhere');
 
     rmSync(claude);
     symlinkSync('MISSING.md', claude);
-    expect(inspectClaudeFile(claude)).toBe('unlinked');
+    expect(inspectClaudeFile(claude)).toBe('linked-elsewhere');
+  });
+
+  it('gives a link to another AGENTS.md link advice and never writes through it', () => {
+    const nested = join(dir, 'pkg');
+    mkdirSync(nested);
+    const parentGuide = `${BEGIN}\n# Old guide\n${END}\n`;
+    writeFileSync(join(dir, 'AGENTS.md'), parentGuide);
+    const nestedClaude = join(nested, 'CLAUDE.md');
+    symlinkSync('../AGENTS.md', nestedClaude);
+
+    expect(applyClaudeImport(nestedClaude, false)).toEqual({
+      state: 'linked-elsewhere',
+      action: 'none',
+    });
+    expect(readFileSync(join(dir, 'AGENTS.md'), 'utf-8')).toBe(parentGuide);
+    const warning = claudeFileWarning('linked-elsewhere', 'pkg/CLAUDE.md');
+    expect(warning).toContain('Point the link at that AGENTS.md');
+    expect(warning).toContain('`@AGENTS.md`');
+    expect(warning).not.toMatch(/add the line/iu);
   });
 
   it('accepts a link to AGENTS.md before AGENTS.md exists', () => {
@@ -92,7 +111,10 @@ describe('applyClaudeImport', () => {
 
   it('does not write through a dangling symlink', () => {
     symlinkSync('MISSING.md', claude);
-    expect(applyClaudeImport(claude, false)).toEqual({ state: 'unlinked', action: 'none' });
+    expect(applyClaudeImport(claude, false)).toEqual({
+      state: 'linked-elsewhere',
+      action: 'none',
+    });
     expect(() => readFileSync(join(dir, 'MISSING.md'))).toThrow();
   });
 
@@ -124,5 +146,23 @@ describe('spliceManagedBlock', () => {
   it('keeps the blank line after an existing block', () => {
     const existing = `Intro\n\n${BEGIN}\nold\n${END}\n\nOutro\n`;
     expect(spliceManagedBlock(existing, 'agile', 'new')).toMatch(/-->\n\nOutro\n$/u);
+  });
+
+  it('keeps CRLF line endings in and around a replaced block', () => {
+    const existing = `Intro\r\n\r\n${BEGIN}\r\nold\r\n${END}\r\n\r\nOutro\r\n`;
+    const spliced = spliceManagedBlock(existing, 'agile', 'new\nlines\n');
+    expect(spliced).toMatch(
+      /^Intro\r\n\r\n<!-- ##planr-agile:begin##[^\r\n]*\r\nnew\r\nlines\r\n<!-- ##planr-agile:end## -->\r\n\r\nOutro\r\n$/u,
+    );
+    expect(spliced).not.toMatch(/(?<!\r)\n/u);
+    expect(spliceManagedBlock(spliced, 'agile', 'new\nlines\n')).toBe(spliced);
+  });
+
+  it('appends a block with CRLF line endings to a CRLF file', () => {
+    const spliced = spliceManagedBlock('Intro\r\n', 'agile', 'new\nlines');
+    expect(spliced).toMatch(
+      /^Intro\r\n\r\n<!-- ##planr-agile:begin##[^\r\n]*\r\nnew\r\nlines\r\n/u,
+    );
+    expect(spliced).not.toMatch(/(?<!\r)\n/u);
   });
 });

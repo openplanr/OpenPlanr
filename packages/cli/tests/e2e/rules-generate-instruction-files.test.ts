@@ -20,12 +20,16 @@ const TSX_CLI = createRequire(import.meta.url).resolve('tsx/cli');
 const PIPELINE_ROOT = resolvePipelinePackageRoot();
 const TIMEOUT_MS = 40_000;
 
-function run(args: string, cwd: string): string {
-  const result = spawnSync(process.execPath, [TSX_CLI, CLI, ...args.split(/\s+/)], {
+function spawn(args: string, cwd: string) {
+  return spawnSync(process.execPath, [TSX_CLI, CLI, ...args.split(/\s+/)], {
     encoding: 'utf-8',
     cwd,
     env: { ...process.env, NO_COLOR: '1', OPENPLANR_PIPELINE_ROOT: PIPELINE_ROOT },
   });
+}
+
+function run(args: string, cwd: string): string {
+  const result = spawn(args, cwd);
   if (result.status !== 0) {
     throw new Error(`openplanr ${args} exited ${result.status}: ${result.stderr}${result.stdout}`);
   }
@@ -118,6 +122,23 @@ describe('rules generate keeps one instruction source in AGENTS.md', () => {
       expect(first).toContain('/planr:plan <SPEC>');
       expect(readFileSync(join(dir, 'CLAUDE.md'), 'utf-8')).toBe(first);
       expect(output).not.toMatch(/replaced/iu);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'fails with the file and its fix when CLAUDE.md cannot be read',
+    () => {
+      const dir = initProject('instructions-unreadable');
+      mkdirSync(join(dir, 'CLAUDE.md'));
+
+      const result = spawn('rules generate --target claude', dir);
+      const output = `${result.stdout}${result.stderr}`;
+
+      expect(result.status).not.toBe(0);
+      expect(output).toContain('E_RULES_CLAUDE_FILE_UNREADABLE');
+      expect(output).toContain('Could not read CLAUDE.md (EISDIR)');
+      expect(output).toContain('Make CLAUDE.md a readable file or a symlink to AGENTS.md');
     },
     TIMEOUT_MS,
   );

@@ -18,7 +18,8 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) for the complete contributor workflow an
 - While iterating: `npm run test:focused` and `npm run lint`; the full CLI suite runs
   several sharded and heavy suites.
 - Run a workspace's CI-aligned tests with `npm test --workspace=<package name>`, which runs the
-  same commands as that workspace's CI job; use the name from its package metadata.
+  tests that workspace's CI job runs; the CLI's also runs suites CI runs only nightly (see
+  CONTRIBUTING). Use the name from its package metadata.
 - For package/runtime changes: generate, lint, build, `npm test`, then `npm run verify`, in that
   order, because packed-package checks need the compiled exports.
 - `verify` covers generated assets, boundaries, docs, focused tests and packed behavior;

@@ -98,7 +98,7 @@ check `openplanr upgrade status`.
 Generate the host guidance so the agent sees every skill and its triggers:
 
 ```bash
-openplanr rules generate --target claude   # or codex, cursor, all
+openplanr rules generate --target claude --scope all   # or codex, cursor, all
 ```
 
 Then ask for `/planr:openplanr` (Claude Code) or `$planr:openplanr` (Codex), which

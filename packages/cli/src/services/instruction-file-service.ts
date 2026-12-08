@@ -14,6 +14,7 @@ const LEGACY_MARKER = 'agile';
 /**
  * How a CLAUDE.md relates to the AGENTS.md beside it.
  * `managed-block` and `legacy-snapshot` are guides written by earlier OpenPlanr versions.
+ * `linked-elsewhere` is a symlink to any file other than that AGENTS.md; nothing is written through it.
  */
 export type ClaudeFileState =
   | 'absent'
@@ -21,7 +22,8 @@ export type ClaudeFileState =
   | 'imports'
   | 'managed-block'
   | 'legacy-snapshot'
-  | 'unlinked';
+  | 'unlinked'
+  | 'linked-elsewhere';
 
 export interface ClaudeFileOutcome {
   state: ClaudeFileState;
@@ -53,7 +55,9 @@ export function inspectClaudeFile(claudePath: string): ClaudeFileState {
   const agentsPath = path.join(path.dirname(claudePath), 'AGENTS.md');
   if (stats.isSymbolicLink()) {
     const target = path.resolve(path.dirname(claudePath), readlinkSync(claudePath));
-    return target === agentsPath || sameFile(claudePath, agentsPath) ? 'linked' : 'unlinked';
+    return target === agentsPath || sameFile(claudePath, agentsPath)
+      ? 'linked'
+      : 'linked-elsewhere';
   }
   if (sameFile(agentsPath, claudePath)) return 'linked';
   const content = readFileSync(claudePath, 'utf-8');
@@ -95,6 +99,9 @@ export function claudeFileWarning(state: ClaudeFileState, displayPath: string): 
   }
   if (state === 'unlinked') {
     return `${displayPath} does not import AGENTS.md, so Claude Code will not read the OpenPlanr guidance. Add the line \`${CLAUDE_IMPORT}\` to it.`;
+  }
+  if (state === 'linked-elsewhere') {
+    return `${displayPath} is a symlink to a file other than the AGENTS.md beside it, so Claude Code may not read the OpenPlanr guidance. Point the link at that AGENTS.md, or replace the link with a file holding the single line \`${CLAUDE_IMPORT}\`.`;
   }
   return undefined;
 }

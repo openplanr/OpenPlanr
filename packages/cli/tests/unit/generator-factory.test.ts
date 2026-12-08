@@ -194,6 +194,7 @@ describe('CodexGenerator.generate file-list per scope', () => {
     expect(file.content).toContain('$planr:plan <SPEC>');
     expect(file.content).not.toContain('/planr:');
     expect(file.content).not.toContain('(Codex:');
+    expect(file.content).not.toContain('Delegated agents');
   });
 
   it('all scope produces 2 marker-tagged files (agile + pipeline blocks for AGENTS.md)', async () => {
