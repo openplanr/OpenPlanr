@@ -63,10 +63,15 @@ describe('loadConfig', () => {
     await expect(loadConfig('/project')).rejects.toThrow('No .planr/config.json found');
   });
 
-  it('throws on invalid JSON', async () => {
+  it('reports the file, parser error, and recovery for malformed JSON', async () => {
     mockFileExists.mockResolvedValue(true);
-    mockReadFile.mockResolvedValue('{ invalid json');
-    await expect(loadConfig('/project')).rejects.toThrow();
+    mockReadFile.mockResolvedValue('{"projectName":"test",}');
+    await expect(loadConfig('/project')).rejects.toMatchObject({
+      name: 'ConfigInvalidError',
+      code: 'E_CONFIG_INVALID',
+      message: expect.stringMatching(/^\.planr\/config\.json is not valid JSON — .+/),
+      fix: 'Fix the JSON syntax in .planr/config.json and retry.',
+    });
   });
 
   it('names the missing fields and how to repair them, rather than throwing raw', async () => {
