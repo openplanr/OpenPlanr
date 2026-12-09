@@ -167,6 +167,8 @@ describe('rules generate keeps one instruction source in AGENTS.md', () => {
       expect(output).toContain('rules/claude/CLAUDE.md.hbs is no longer read');
       expect(output).toContain('beside `@AGENTS.md`, outside the managed-block markers');
       expect(output).toContain('also change what Codex reads');
+      expect(output).toContain('also feeds the Cursor rules');
+      expect(output).not.toContain('Claude Code reads the shared AGENTS.md through CLAUDE.md');
       expect(readFileSync(join(dir, 'CLAUDE.md'), 'utf-8')).toBe('@AGENTS.md\n');
     },
     TIMEOUT_MS,

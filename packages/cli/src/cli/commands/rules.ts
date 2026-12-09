@@ -95,7 +95,7 @@ export function registerRulesCommand(program: Command) {
         (await hasTemplateOverride(RETIRED_CLAUDE_TEMPLATE, config.templateOverrides));
       if (claudeOverride) {
         logger.warn(
-          `Your template override ${RETIRED_CLAUDE_TEMPLATE} is no longer read: Claude Code reads the shared AGENTS.md through CLAUDE.md. Put Claude Code-only rules in CLAUDE.md beside \`@AGENTS.md\`, outside the managed-block markers, which rules generate keeps. Changes to rules/codex/AGENTS.md.hbs or rules/shared/*.hbs also change what Codex reads.`,
+          `Your template override ${RETIRED_CLAUDE_TEMPLATE} is no longer read. While it exists, a generated guide in CLAUDE.md is kept; remove the override and rerun this command to replace that guide with \`@AGENTS.md\`, so Claude Code reads the shared AGENTS.md. Put Claude Code-only rules in CLAUDE.md beside \`@AGENTS.md\`, outside the managed-block markers, which rules generate keeps. Changes to rules/codex/AGENTS.md.hbs or rules/shared/*.hbs also change what Codex reads, and rules/shared/implementation-guidance.md.hbs also feeds the Cursor rules.`,
         );
       }
 
