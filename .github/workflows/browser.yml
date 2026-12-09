@@ -94,8 +94,7 @@ jobs:
     runs-on: ubuntu-24.04
     container: mcr.microsoft.com/playwright:v1.64.1-noble
     timeout-minutes: 12
-    # Shards split by test count, so the slow screenshot-parity tests get their own lane
-    # instead of landing in one shard; the two lanes select complementary tests.
+    # Shards split by test count, so the slowest tests run in their own lane instead of one shard.
     env:
       HEAVY_TESTS: 'canvas parity rows|tablets and phones|shared presentation across every Operate|palette preview named|sprint evidence and honest'
     # Every shard reports its own failures and diagnostics.
