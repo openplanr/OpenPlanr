@@ -118,6 +118,10 @@ If you're running from a subdirectory, use `--project-dir`:
 openplanr status --project-dir /path/to/project
 ```
 
+## `E_CONFIG_INVALID` for malformed JSON
+
+If the error says `.planr/config.json` is not valid JSON, use the parser details to fix the file's syntax, then rerun the command.
+
 ---
 
 ## Artifact review issues
