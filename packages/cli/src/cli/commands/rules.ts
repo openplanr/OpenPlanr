@@ -35,9 +35,10 @@ function applyClaudeImportOrFail(
   fullPath: string,
   displayPath: string,
   dryRun: boolean,
+  migrate: boolean,
 ): ClaudeFileOutcome {
   try {
-    return applyClaudeImport(fullPath, dryRun);
+    return applyClaudeImport(fullPath, dryRun, { migrate });
   } catch (error) {
     const reason = (error as NodeJS.ErrnoException).code ?? 'unknown error';
     throw new CliBoundaryError(
@@ -89,6 +90,15 @@ export function registerRulesCommand(program: Command) {
       logger.heading(`Generating AI Agent Rules — scope=${scope}`);
       let totalFiles = 0;
 
+      const claudeOverride =
+        generators.some((generator) => generator.getTargetName() === 'claude') &&
+        (await hasTemplateOverride(RETIRED_CLAUDE_TEMPLATE, config.templateOverrides));
+      if (claudeOverride) {
+        logger.warn(
+          `Your template override ${RETIRED_CLAUDE_TEMPLATE} is no longer read: Claude Code reads the shared AGENTS.md through CLAUDE.md. Put Claude Code-only rules in CLAUDE.md beside \`@AGENTS.md\`, outside the managed-block markers, which rules generate keeps. Changes to rules/codex/AGENTS.md.hbs or rules/shared/*.hbs also change what Codex reads.`,
+        );
+      }
+
       for (const generator of generators) {
         generator.setScope(scope);
         const files = await generator.generate(artifacts);
@@ -97,7 +107,12 @@ export function registerRulesCommand(program: Command) {
         for (const file of files) {
           const fullPath = path.join(projectDir, file.path);
           if (file.claudeImport) {
-            const outcome = applyClaudeImportOrFail(fullPath, file.path, opts.dryRun);
+            const outcome = applyClaudeImportOrFail(
+              fullPath,
+              file.path,
+              opts.dryRun,
+              !claudeOverride,
+            );
             const verb = { create: 'create', migrate: 'replace managed block', none: 'keep' }[
               outcome.action
             ];
@@ -105,6 +120,10 @@ export function registerRulesCommand(program: Command) {
             if (outcome.action === 'migrate') {
               logger.info(
                 `${opts.dryRun ? 'Would replace' : 'Replaced'} the generated guide in ${file.path} with \`@AGENTS.md\`; text outside the managed block is unchanged.${scope === 'all' ? '' : ' Run with `--scope all` to keep both the agile guidance and the skill map in AGENTS.md.'}`,
+              );
+            } else if (outcome.state === 'managed-block') {
+              logger.info(
+                `${opts.dryRun ? 'Would keep' : 'Kept'} the generated guide in ${file.path} unchanged. After moving your changes, remove the override and rerun to replace it with \`@AGENTS.md\`.`,
               );
             }
             const warning = claudeFileWarning(outcome.state, file.path);
@@ -134,15 +153,6 @@ export function registerRulesCommand(program: Command) {
       }
 
       logger.success(`${opts.dryRun ? 'Would generate' : 'Generated'} ${totalFiles} rule file(s)`);
-
-      if (
-        generators.some((generator) => generator.getTargetName() === 'claude') &&
-        (await hasTemplateOverride(RETIRED_CLAUDE_TEMPLATE, config.templateOverrides))
-      ) {
-        logger.warn(
-          `Your template override ${RETIRED_CLAUDE_TEMPLATE} is no longer used: Claude Code reads the shared AGENTS.md through CLAUDE.md. Move its changes to rules/codex/AGENTS.md.hbs or rules/shared/host-native-guidance.md.hbs.`,
-        );
-      }
 
       // Legacy cleanup hint (planr-pipeline rename, v1.5.1)
       if (!opts.dryRun) {

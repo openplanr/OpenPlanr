@@ -71,14 +71,19 @@ export function inspectClaudeFile(claudePath: string): ClaudeFileState {
 /**
  * Make the CLAUDE.md at `claudePath` defer to AGENTS.md where that is safe.
  * Creates it when absent and replaces only a legacy managed block; any other file is left as it is.
+ * With `migrate: false` a managed block is kept too.
  */
-export function applyClaudeImport(claudePath: string, dryRun: boolean): ClaudeFileOutcome {
+export function applyClaudeImport(
+  claudePath: string,
+  dryRun: boolean,
+  { migrate = true }: { migrate?: boolean } = {},
+): ClaudeFileOutcome {
   const state = inspectClaudeFile(claudePath);
   if (state === 'absent') {
     if (!dryRun) writeFileSync(claudePath, `${CLAUDE_IMPORT}\n`, 'utf-8');
     return { state, action: 'create' };
   }
-  if (state === 'managed-block') {
+  if (state === 'managed-block' && migrate) {
     if (!dryRun) {
       const existing = readFileSync(claudePath, 'utf-8');
       writeFileSync(

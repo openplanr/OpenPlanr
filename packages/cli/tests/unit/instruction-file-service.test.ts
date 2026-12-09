@@ -130,6 +130,16 @@ describe('applyClaudeImport', () => {
     );
   });
 
+  it('keeps a managed block when migration is off', () => {
+    const content = `# Rules\n\n${BEGIN}\n# Custom guide\n${END}\n`;
+    writeFileSync(claude, content);
+    expect(applyClaudeImport(claude, false, { migrate: false })).toEqual({
+      state: 'managed-block',
+      action: 'none',
+    });
+    expect(readFileSync(claude, 'utf-8')).toBe(content);
+  });
+
   it('leaves hand-written and snapshot files untouched and explains why', () => {
     writeFileSync(claude, '# Team rules\n');
     expect(applyClaudeImport(claude, false)).toEqual({ state: 'unlinked', action: 'none' });

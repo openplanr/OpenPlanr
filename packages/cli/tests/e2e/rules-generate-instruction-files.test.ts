@@ -1,5 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import {
+  existsSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
@@ -46,6 +47,18 @@ function initProject(name: string): string {
 }
 
 const count = (content: string, needle: string) => content.split(needle).length - 1;
+
+/** Point the project at a template override of the retired CLAUDE.md template; returns its path. */
+function addClaudeOverride(dir: string): string {
+  const overrides = join(dir, 'overrides');
+  mkdirSync(join(overrides, 'rules', 'claude'), { recursive: true });
+  const file = join(overrides, 'rules', 'claude', 'CLAUDE.md.hbs');
+  writeFileSync(file, '# Custom\n');
+  const configPath = join(dir, '.planr', 'config.json');
+  const config = JSON.parse(readFileSync(configPath, 'utf-8'));
+  writeFileSync(configPath, JSON.stringify({ ...config, templateOverrides: overrides }));
+  return file;
+}
 
 afterEach(() => {
   for (const dir of tempDirs) {
@@ -147,17 +160,50 @@ describe('rules generate keeps one instruction source in AGENTS.md', () => {
     'warns that a CLAUDE.md template override is no longer read',
     () => {
       const dir = initProject('instructions-override');
-      const overrides = join(dir, 'overrides');
-      mkdirSync(join(overrides, 'rules', 'claude'), { recursive: true });
-      writeFileSync(join(overrides, 'rules', 'claude', 'CLAUDE.md.hbs'), '# Custom\n');
-      const configPath = join(dir, '.planr', 'config.json');
-      const config = JSON.parse(readFileSync(configPath, 'utf-8'));
-      writeFileSync(configPath, JSON.stringify({ ...config, templateOverrides: overrides }));
+      addClaudeOverride(dir);
 
       const output = run('rules generate --target claude', dir);
 
-      expect(output).toContain('rules/claude/CLAUDE.md.hbs is no longer used');
+      expect(output).toContain('rules/claude/CLAUDE.md.hbs is no longer read');
+      expect(output).toContain('beside `@AGENTS.md`, outside the managed-block markers');
+      expect(output).toContain('also change what Codex reads');
       expect(readFileSync(join(dir, 'CLAUDE.md'), 'utf-8')).toBe('@AGENTS.md\n');
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'keeps a generated CLAUDE.md guide while the override exists, warning before any write',
+    () => {
+      const dir = initProject('instructions-override-kept');
+      const overrideFile = addClaudeOverride(dir);
+      const claudePath = join(dir, 'CLAUDE.md');
+      const agentsPath = join(dir, 'AGENTS.md');
+      const kept = `# Team rules\n\n<!-- ##planr-agile:begin## (managed by openplanr CLI; preserve hand-edits outside this block) -->\n# Custom guide from the override\n<!-- ##planr-agile:end## -->\n`;
+      writeFileSync(claudePath, kept);
+      const agentsBefore = existsSync(agentsPath) ? readFileSync(agentsPath, 'utf-8') : undefined;
+
+      const dryRun = run('rules generate --target claude --dry-run', dir);
+      expect(dryRun).toContain('Would keep the generated guide in CLAUDE.md unchanged');
+      expect(readFileSync(claudePath, 'utf-8')).toBe(kept);
+      expect(existsSync(agentsPath) ? readFileSync(agentsPath, 'utf-8') : undefined).toBe(
+        agentsBefore,
+      );
+
+      const output = run('rules generate --target claude', dir);
+      expect(readFileSync(claudePath, 'utf-8')).toBe(kept);
+      expect(output).toContain('Kept the generated guide in CLAUDE.md unchanged');
+      expect(output).not.toMatch(/replaced/iu);
+      const warningAt = output.indexOf('is no longer read');
+      expect(warningAt).toBeGreaterThan(-1);
+      expect(warningAt).toBeLessThan(output.indexOf('  AGENTS.md'));
+
+      rmSync(overrideFile);
+      const migrated = run('rules generate --target claude', dir);
+      expect(migrated).toMatch(/replaced/iu);
+      expect(readFileSync(claudePath, 'utf-8')).toMatch(
+        /^# Team rules\n\n<!-- ##planr-agile:begin##[^\n]*\n@AGENTS\.md\n<!-- ##planr-agile:end## -->\n$/u,
+      );
     },
     TIMEOUT_MS,
   );
