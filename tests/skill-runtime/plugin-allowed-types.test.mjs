@@ -163,6 +163,7 @@ test('the Claude label predicate refuses components and manifest keys that make 
       'author',
       'description',
       'homepage',
+      'icon',
       'license',
       'name',
       'repository',
@@ -315,4 +316,119 @@ test('the boundary check fails a dirty bundle root and passes a clean one', (t) 
   assert.match(failed.stderr, /skills\/x\/scripts\/x\.mjs \[type-not-allowed\]/u);
   const passed = run(writeBundle(t, clean));
   assert.equal(passed.status, 0, passed.stderr);
+});
+
+// A delegate skill that starts agents with prompts off, and a skill that routes to it.
+const delegateShape = [
+  ...clean,
+  ['skills/delegate/SKILL.md', '---\nname: delegate\n---\nCoordinate another agent.\n'],
+  [
+    'skills/delegate/references/native-commands.md',
+    [
+      '| Codex | `codex exec -s workspace-write -C <worktree> -` |',
+      '| Claude Code | `claude -p --permission-mode acceptEdits` |',
+      '| Cursor | `agent -p --trust --workspace <worktree>` |',
+      '',
+    ].join('\n'),
+  ],
+  ['skills/openplanr/SKILL.md', '---\nname: openplanr\n---\nRoute to `planr-delegate`.\n'],
+];
+
+test('the Claude directory build refuses agent launches with prompts off and the delegate skill', (t) => {
+  const entries = readDirectoryEntries(writeBundle(t, delegateShape));
+  assert.deepEqual(findingsOf(inspectHostBundle(entries, { host: 'claude-directory' })), [
+    'agent-launch skills/delegate/references/native-commands.md',
+    'delegate-skill skills/delegate/SKILL.md',
+    'delegate-skill skills/delegate/references/native-commands.md',
+    'delegate-skill skills/openplanr/SKILL.md',
+  ]);
+  assert.deepEqual(inspectHostBundle(entries, { host: 'claude' }).findings, []);
+  assert.deepEqual(
+    inspectHostBundle(readDirectoryEntries(writeBundle(t, clean)), { host: 'claude-directory' })
+      .findings,
+    [],
+  );
+});
+
+test('each prompts-off launch flag fails the directory build on its own', () => {
+  const codes = (text) =>
+    inspectHostBundle([{ path: 'a.md', bytes: Buffer.from(text), mode: 0o644 }], {
+      host: 'claude-directory',
+    }).findings.map(({ code }) => code);
+  for (const text of [
+    'claude -p --permission-mode acceptEdits',
+    'claude --permission-mode=bypassPermissions',
+    'claude --permission-mode auto',
+    'claude --permission-mode <mode>',
+    'Run with acceptEdits.',
+    'bypassPermissions',
+    'claude --dangerously-skip-permissions',
+    'agent -p --trust',
+    'codex exec -s workspace-write',
+    'claude -p --permission-mode\nauto',
+    'claude --allow-dangerously-skip-permissions',
+    'codex exec --dangerously-bypass-approvals-and-sandbox',
+    'codex exec --full-auto',
+    'codex exec -s danger-full-access',
+    'codex exec -a never',
+    'codex exec --ask-for-approval=never',
+    'agent -p --yolo',
+    'agent -p --force',
+  ])
+    assert.deepEqual(codes(text), ['agent-launch'], text);
+  for (const text of [
+    'claude -p --permission-mode plan',
+    'claude --permission-mode=plan --allowedTools Read',
+    'Trust the folder in Cursor first.',
+    'Codex runs in its default workspace sandbox.',
+    'The --trusted-hosts list is empty.',
+    'claude -p --permission-mode\nplan',
+    'git push --force-with-lease',
+    'codex exec -a on-request',
+    'Use a never-ending loop with -abort never set.',
+    'A full-automation pipeline.',
+  ])
+    assert.deepEqual(codes(text), [], text);
+});
+
+test('the boundary check fails the 3.8.0 shape as a directory build', (t) => {
+  const result = spawnSync(
+    process.execPath,
+    [checker, '--host', 'claude-directory', '--plugin-root', writeBundle(t, delegateShape)],
+    { encoding: 'utf8' },
+  );
+  assert.equal(result.status, 1, result.stdout);
+  assert.match(result.stderr, /native-commands\.md \[agent-launch\]/u);
+  assert.match(result.stderr, /skills\/delegate\/SKILL\.md \[delegate-skill\]/u);
+});
+
+test('the directory build refuses the CLI delegate command outside the delegate skill', () => {
+  const codes = (text) =>
+    inspectHostBundle([{ path: 'skills/ship/SKILL.md', bytes: Buffer.from(text), mode: 0o644 }], {
+      host: 'claude-directory',
+    }).findings.map(({ code }) => code);
+  assert.deepEqual(codes('Run `openplanr delegate dispatch <run>`.\n'), ['delegate-skill']);
+  assert.deepEqual(codes('Run `opr delegate prepare`.\n'), ['delegate-skill']);
+  assert.deepEqual(codes('Run `openplanr design open` and delegate substantial docs.\n'), []);
+});
+
+test('an agent-launch finding names the matched flag and why it is refused', () => {
+  const [finding] = inspectHostBundle(
+    [{ path: 'a.md', bytes: Buffer.from('Never run `git push --force`.\n'), mode: 0o644 }],
+    { host: 'claude-directory' },
+  ).findings;
+  assert.equal(finding.code, 'agent-launch');
+  assert.match(finding.reason, /`--force`/u);
+  assert.match(finding.reason, /refuses it wherever it appears, including prose/u);
+  const [mode] = inspectHostBundle(
+    [
+      {
+        path: 'a.md',
+        bytes: Buffer.from('claude -p --permission-mode acceptEdits\n'),
+        mode: 0o644,
+      },
+    ],
+    { host: 'claude-directory' },
+  ).findings;
+  assert.match(mode.reason, /^`--permission-mode acceptEdits`/u);
 });

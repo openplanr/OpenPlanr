@@ -150,13 +150,13 @@ test('a plugin that would lose the instructions-only label is refused before the
   }
 });
 
-test('the generated Claude plugin projects into a marketplace tree that keeps the label', (t) => {
+test('the generated Claude directory build projects into a marketplace tree that keeps the label', (t) => {
   const { marketplace } = fixture(t);
-  const plugin = resolve(import.meta.dirname, '../..', HOST_BUNDLE_ROOTS.claude);
+  const plugin = resolve(import.meta.dirname, '../..', HOST_BUNDLE_ROOTS['claude-directory']);
   const result = publish(plugin, marketplace);
   assert.equal(result.status, 0, result.stderr);
   const projected = readDirectoryEntries(join(marketplace, 'plugins/planr'));
-  assert.equal(assertHostBundle(projected, { host: 'claude' }).passed, true);
+  assert.equal(assertHostBundle(projected, { host: 'claude-directory' }).passed, true);
   assert.ok(projected.some(({ path }) => path === '.claude-plugin/icon.png'));
   assert.deepEqual(
     inspectMarketplaceManifest(
@@ -164,6 +164,14 @@ test('the generated Claude plugin projects into a marketplace tree that keeps th
     ).findings,
     [],
   );
+});
+
+test('the CLI-bundled Claude plugin, which keeps delegate, is refused by the marketplace', (t) => {
+  const { marketplace } = fixture(t);
+  const plugin = resolve(import.meta.dirname, '../..', HOST_BUNDLE_ROOTS.claude);
+  const result = publish(plugin, marketplace);
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /delegate-skill/u);
 });
 
 test('malformed, oversized and linked manifests fail before the marketplace changes', (t) => {

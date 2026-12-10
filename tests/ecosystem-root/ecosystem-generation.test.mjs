@@ -303,6 +303,13 @@ test('skill documentation describes support without duplicating changing resourc
       /\[resource inventory\]\(\.\.\/\.\.\/skills\/planr-[a-z-]+\/openplanr\.skill\.json\)/u,
     );
   }
+  const delegate = catalog.split('## `planr-delegate`\n')[1].split('\n## ')[0];
+  assert.match(
+    delegate,
+    /`\/planr:delegate` in Claude Code when `openplanr setup` installs the plugin, not in the Claude Code marketplace plugin/u,
+  );
+  const ship = catalog.split('## `planr-ship`\n')[1].split('\n## ')[0];
+  assert.match(ship, /`\/planr:ship` in Claude Code\.$/mu);
   const ledger = readFileSync(resolve(root, 'docs/generated/ecosystem.md'), 'utf8');
   assert.doesNotMatch(ledger, /\b\d+ (?:root commands|canonical skills|successor schemas)/u);
   const adapters = readFileSync(resolve(root, 'docs/generated/adapters.md'), 'utf8');

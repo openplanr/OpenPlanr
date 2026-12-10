@@ -195,7 +195,7 @@ merging, publishing, and deployment require separate authorization.
 | Specify and plan | `spec`, `plan`, `plan-review`, `sprint` |
 | Design and visualize | `design`, `design-loop`, `design-review`, `diagram`, `artifact` |
 | Implement and investigate | `ship`, `investigate` |
-| Delegate explicitly | `delegate` |
+| Delegate explicitly | `delegate` (not in the Claude Code marketplace plugin) |
 | Verify and prepare delivery | `browser-qa`, `land`, `release` |
 | Inspect and maintain | `status`, `sync`, `dashboard`, `doctor` |
 | Connect and communicate | `connect`, `share` |
@@ -206,7 +206,9 @@ Plugin installations use `/planr:<skill>` in Claude Code and `$planr:<skill>` in
 Individual skills use their installed names; CLI-managed Cursor rules use `planr-<skill>`.
 The [skill catalog](docs/generated/skills.md) describes every skill and when to use it.
 The optional `delegate` workflow hands an explicitly requested implementation to another
-coding agent; the other workflows use the current host.
+coding agent; the other workflows use the current host. `delegate` ships with
+`openplanr setup` and the Codex and Cursor packages, not with the Claude Code marketplace
+plugin.
 
 The `diagram` skill creates architecture, process, sequence, data, and other diagrams.
 The CLI renders and checks their source and output files locally. The operating-review

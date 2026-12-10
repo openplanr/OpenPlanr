@@ -31,9 +31,9 @@ assertPinServesSkills(
 for (const [host, path] of Object.entries(HOST_BUNDLE_ROOTS))
   assertHostBundle(readDirectoryEntries(join(root, path)), { host });
 
-// The marketplace job publishes only a plugin with this digest.
+// The marketplace job publishes only the Claude directory build with this digest.
 const pluginSha256 = pluginDigest(
-  readDirectoryEntries(join(root, 'dist/plugins/claude/openplanr')),
+  readDirectoryEntries(join(root, HOST_BUNDLE_ROOTS['claude-directory'])),
 );
 console.log(`Claude plugin sha256 ${pluginSha256}`);
 if (rest.includes('--github-output') && process.env.GITHUB_OUTPUT)

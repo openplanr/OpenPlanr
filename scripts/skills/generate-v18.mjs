@@ -16,6 +16,12 @@ import {
 } from '../../packages/skill-runtime/src/compiler/index.mjs';
 import { linkSkillProjection } from '../../packages/skill-runtime/src/linker/index.mjs';
 import { renderOpenAiSkillMetadata } from '../../packages/skill-runtime/src/packaging/index.mjs';
+import {
+  CLAUDE_DIRECTORY_OMITTED_SKILLS,
+  CLAUDE_DIRECTORY_ROOT,
+  renderClaudeDirectoryFile,
+  unusedRewritePaths,
+} from './claude-directory-build.mjs';
 import { CLI_GENERATED_RESOURCES } from './cli-resources.mjs';
 import {
   CONNECTION_SKILL_IDS,
@@ -91,6 +97,7 @@ const generatedRoots = Object.freeze([
   'dist/plugins/openai',
   'dist/plugins/claude',
   'dist/plugins/cursor',
+  'dist/claude-directory',
   'packages/cli/lib/host-packages',
 ]);
 const operateAdvisorDestinations = Object.freeze([
@@ -534,6 +541,7 @@ add(
     repository: repositoryUrl,
     license: PLUGIN_LICENSE,
     keywords,
+    icon: './.claude-plugin/icon.png',
     ...listingLinks,
   }),
 );
@@ -710,6 +718,46 @@ for (const [path, bytes] of [...outputs.entries()]) {
     isExecutable: executable.has(path),
   });
 }
+
+// The Claude directory build stays outside dist/plugins, so the CLI package never carries it.
+const claudePrefix = 'dist/plugins/claude/openplanr/';
+const directoryFiles = [];
+for (const [path, bytes] of [...outputs.entries()]) {
+  if (!path.startsWith(claudePrefix)) continue;
+  const relativePath = path.slice(claudePrefix.length);
+  if (relativePath === '.openplanr-content.json') continue;
+  const rendered = renderClaudeDirectoryFile(relativePath, bytes);
+  if (rendered === null) continue;
+  add(`${CLAUDE_DIRECTORY_ROOT}/${relativePath}`, rendered, {
+    isExecutable: executable.has(path),
+  });
+  directoryFiles.push({ path: relativePath, digest: sha256Bytes(rendered) });
+}
+const unusedRewrites = unusedRewritePaths(
+  [...outputs.keys()]
+    .filter((path) => path.startsWith(claudePrefix))
+    .map((path) => path.slice(claudePrefix.length)),
+);
+if (unusedRewrites.length > 0)
+  throw new Error(
+    `Claude directory rewrites name files the Claude bundle no longer has: ${unusedRewrites.join(', ')}.`,
+  );
+directoryFiles.sort((left, right) => left.path.localeCompare(right.path));
+add(
+  `${CLAUDE_DIRECTORY_ROOT}/.openplanr-content.json`,
+  json({
+    kind: 'openplanr-host-package-content',
+    schemaVersion: '1.0.0',
+    protocolVersion: '1.8.0',
+    host: 'claude-code',
+    skillCount: skillRows.filter(
+      ({ id }) => !CLAUDE_DIRECTORY_OMITTED_SKILLS.includes(projectedSkillName(id)),
+    ).length,
+    roleCount: roleRows.length,
+    files: directoryFiles,
+    contentDigest: sha256Bytes(json(directoryFiles)),
+  }),
+);
 
 add('docs/generated/connectors.md', connectorsMarkdown, { checkedIn: true });
 
