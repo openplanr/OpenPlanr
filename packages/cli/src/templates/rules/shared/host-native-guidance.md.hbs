@@ -3,9 +3,9 @@
 OpenPlanr semantic work runs in the active coding session. It does not launch a
 second model or require provider API keys.
 
-- `{{specInvocation}} <intent-or-SPEC>` shapes product intent into a specification.
-- `{{planInvocation}} <SPEC>` authors implementation-ready stories and tasks directly.
-- `{{shipInvocation}} <task-or-request>` implements and verifies local repository work.
+- `{{specInvocation}} <intent-or-SPEC>`{{#if codexPrefix}} (Codex: `{{codexPrefix}}spec <intent-or-SPEC>`){{/if}} shapes product intent into a specification.
+- `{{planInvocation}} <SPEC>`{{#if codexPrefix}} (Codex: `{{codexPrefix}}plan <SPEC>`){{/if}} authors implementation-ready stories and tasks directly.
+- `{{shipInvocation}} <task-or-request>`{{#if codexPrefix}} (Codex: `{{codexPrefix}}ship <task-or-request>`){{/if}} implements and verifies local repository work.
 
 Use the host's native structured question surface when a material decision cannot
 be inferred. Use `{{cliCommand}}` only for deterministic storage, inspection, validation,

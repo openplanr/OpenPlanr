@@ -70,6 +70,12 @@ home-directory runtime lock, `openplanr doctor` reports `home-project-install`.
 Run `openplanr doctor --fix` to preview removal. Only recorded OpenPlanr-owned bytes
 are removed; user-scope adapters and hand-written content are retained.
 
+If `openplanr doctor` reports `claude-md-generated-guide`, the project's `CLAUDE.md`
+still holds a guide written by an earlier version, which can differ from `AGENTS.md`.
+Run `openplanr rules generate --target claude --scope all` to replace its managed block
+with `@AGENTS.md` and write the full guide, skill map included, to `AGENTS.md`; for a whole-file guide, move any hand-written rules into `AGENTS.md`
+and replace `CLAUDE.md` with that one line.
+
 ---
 
 ## Skills
@@ -92,7 +98,7 @@ check `openplanr upgrade status`.
 Generate the host guidance so the agent sees every skill and its triggers:
 
 ```bash
-openplanr rules generate --target claude   # or codex, cursor, all
+openplanr rules generate --target claude --scope all   # or codex, cursor, all
 ```
 
 Then ask for `/planr:openplanr` (Claude Code) or `$planr:openplanr` (Codex), which

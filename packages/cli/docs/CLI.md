@@ -907,11 +907,21 @@ openplanr rules generate --dry-run                             # preview without
 | ----------------------- | ------------------------------------------------------------------------------------------------------------- |
 | `cursor` × `agile`      | `.cursor/rules/{agile-checklist,create-epic,create-features,create-user-story,create-task-list,implement-task-list}.mdc` (6 files) |
 | `cursor` × `pipeline`   | `.cursor/rules/openplanr.mdc` + `openplanr-roles/{9 role files}.md` + deprecation aliases |
-| `claude` × `agile`      | `CLAUDE.md` (agile context-gathering protocol)                                                                |
-| `claude` × `pipeline`   | `CLAUDE.md` with the pipeline block and the `## OpenPlanr capabilities` skill map                          |
+| `claude` × `agile`      | `AGENTS.md` (agile context) and a `CLAUDE.md` containing `@AGENTS.md`                                        |
+| `claude` × `pipeline`   | `AGENTS.md` pipeline block with the `## OpenPlanr capabilities` skill map, and a `CLAUDE.md` containing `@AGENTS.md` |
 | `codex` × `agile`       | `AGENTS.md` (agile context)                                                                                   |
 | `codex` × `pipeline`    | `AGENTS.md` project policy with the `## OpenPlanr capabilities` skill map; `openplanr setup` installs the skills |
 | `* × all`               | Both scopes side-by-side                                                                                      |
+
+Claude Code and Codex share one `AGENTS.md`, so both read the same guidance; when
+`claudeConfig` and `codexConfig` name different folders, each folder gets its own copy.
+When both hosts are targets, each skill is shown in both forms, for example
+`/planr:plan` (Codex: `$planr:plan`). Claude Code reads the guide through `CLAUDE.md`,
+which `rules generate` creates as the single line `@AGENTS.md` when it is missing and
+never replaces as a whole file. An existing `CLAUDE.md` that holds the managed block
+from an earlier version has only that block replaced with `@AGENTS.md`; any other
+`CLAUDE.md` that does not import `AGENTS.md` is left unchanged and reported. A
+`CLAUDE.md` symlink to `AGENTS.md` also works.
 
 **Cross-runtime support:** v1.0 artifacts plus v1.1 capability contracts run on
 Claude Code, Cursor, and Codex. Codex uses skills and native subagents when exposed;
@@ -1110,9 +1120,9 @@ openplanr sync                          # fix broken cross-references
 openplanr sync --dry-run                # preview changes without writing
 ```
 
-With the pipeline scope, `CLAUDE.md` and `AGENTS.md` also receive a generated
+With the pipeline scope, `AGENTS.md` also receives a generated
 `## OpenPlanr capabilities` section listing every skill (with its triggers) and,
-for Claude Code, the delegated agents, read from the shipped capability map.
+when Claude Code is a target, the delegated agents, read from the shipped capability map.
 Start with `/planr:openplanr` (`$planr:openplanr` in Codex) when the right
 skill is unclear.
 

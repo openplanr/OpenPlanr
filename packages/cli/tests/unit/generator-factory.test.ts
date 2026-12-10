@@ -114,29 +114,49 @@ describe('CursorGenerator.generate file-list per scope', () => {
 });
 
 describe('ClaudeGenerator.generate file-list per scope', () => {
-  it('agile scope produces 1 file (CLAUDE.md only)', async () => {
+  it('agile scope writes the AGENTS.md agile block and a CLAUDE.md that imports it', async () => {
     const gen = new ClaudeGenerator(mockConfig, '/tmp');
     gen.setScope('agile');
     const files = await gen.generate(emptyArtifacts);
-    expect(files).toHaveLength(1);
-    expect(files[0].path).toMatch(/CLAUDE\.md$/);
+    expect(files.map((file) => [file.path, file.markerName, file.claudeImport])).toEqual([
+      ['AGENTS.md', 'agile', undefined],
+      ['CLAUDE.md', undefined, true],
+    ]);
+    expect(files[1].content).toBe('@AGENTS.md\n');
   });
 
-  it('pipeline or all scope produces one CLAUDE.md with native invocations', async () => {
+  it('pipeline or all scope puts native invocations in AGENTS.md, not CLAUDE.md', async () => {
     for (const scope of ['pipeline', 'all'] as const) {
       const gen = new ClaudeGenerator(mockConfig, '/tmp');
       gen.setScope(scope);
       const files = await gen.generate(emptyArtifacts);
-      expect(files).toHaveLength(1);
-      expect(files[0].path).toMatch(/CLAUDE\.md$/);
-      expect(files[0].content).toContain('OpenPlanr host-native workflows');
-      expect(files[0].content).toContain('/planr:plan <SPEC>');
-      expect(files[0].content).toMatch(/does not launch a\s+second model/u);
+      const pipeline = files.find((file) => file.markerName === 'pipeline');
+      expect(pipeline?.path).toBe('AGENTS.md');
+      expect(pipeline?.content).toContain('OpenPlanr host-native workflows');
+      expect(pipeline?.content).toContain('/planr:plan <SPEC>');
+      expect(pipeline?.content).toContain('$planr:plan <SPEC>');
+      expect(pipeline?.content).toMatch(/does not launch a\s+second model/u);
+      expect(files.at(-1)).toEqual({
+        path: 'CLAUDE.md',
+        content: '@AGENTS.md\n',
+        claudeImport: true,
+      });
       if (scope === 'all') {
-        expect(files[0].content).toContain('When an exact Planr task is supplied');
-        expect(files[0].content).toContain('ActiveStackFiles');
+        const agile = files.find((file) => file.markerName === 'agile');
+        expect(agile?.content).toContain('When an exact Planr task is supplied');
+        expect(agile?.content).toContain('ActiveStackFiles');
       }
     }
+  });
+
+  it('writes the same AGENTS.md blocks as the Codex generator', async () => {
+    const claude = await new ClaudeGenerator(mockConfig, '/tmp')
+      .setScope('all')
+      .generate(emptyArtifacts);
+    const codex = await new CodexGenerator(mockConfig, '/tmp')
+      .setScope('all')
+      .generate(emptyArtifacts);
+    expect(claude.filter((file) => !file.claudeImport)).toEqual(codex);
   });
 });
 
@@ -165,6 +185,16 @@ describe('CodexGenerator.generate file-list per scope', () => {
     expect(files[0].content).toContain('OpenPlanr host-native workflows');
     expect(files[0].content).toContain('$planr:plan <SPEC>');
     expect(files[0].content).toMatch(/does not launch a\s+second model/u);
+  });
+
+  it('without a Claude target, uses Codex invocations and lists no agents', async () => {
+    const gen = new CodexGenerator({ ...mockConfig, targets: ['codex'] }, '/tmp');
+    gen.setScope('pipeline');
+    const [file] = await gen.generate(emptyArtifacts);
+    expect(file.content).toContain('$planr:plan <SPEC>');
+    expect(file.content).not.toContain('/planr:');
+    expect(file.content).not.toContain('(Codex:');
+    expect(file.content).not.toContain('Delegated agents');
   });
 
   it('all scope produces 2 marker-tagged files (agile + pipeline blocks for AGENTS.md)', async () => {
@@ -197,7 +227,6 @@ describe('pipeline workflow template custody', () => {
 
     for (const source of [
       'src/templates/rules/codex/AGENTS.md.hbs',
-      'src/templates/rules/claude/CLAUDE.md.hbs',
       'src/templates/rules/cursor/implement-task-list.mdc.hbs',
     ]) {
       const wrapper = readFileSync(resolve(source), 'utf8');
@@ -215,17 +244,19 @@ describe('pipeline workflow template custody', () => {
     ).replaceAll('{{agilePath}}', '.planr');
     const trackedProjections = [
       resolve('AGENTS.md'),
-      resolve('CLAUDE.md'),
       resolve('../pipeline/AGENTS.md'),
-      resolve('../pipeline/CLAUDE.md'),
       resolve('../pipeline/.cursor/rules/implement-task-list.mdc'),
     ];
+    for (const claude of [resolve('CLAUDE.md'), resolve('../pipeline/CLAUDE.md')]) {
+      expect(readFileSync(claude, 'utf8')).toBe('@AGENTS.md\n');
+    }
 
     for (const projection of trackedProjections) {
       const content = readFileSync(projection, 'utf8');
       expect(content).toContain(shared);
       expect(content).toContain('Keep PLAN and SHIP as separate user-invoked workflows');
       expect(content).toContain('concise error context, and the next useful action');
+      expect(content).not.toMatch(/Generated from .* on \d{4}-\d{2}-\d{2}/u);
       expect(content).not.toMatch(
         /mandatory human|terminal SHIP receipt|blocked receipt|fixed correction|targeted re-review|one consolidated review|evidence ledger|digest-bound/iu,
       );
@@ -247,6 +278,7 @@ describe('pipeline workflow template custody', () => {
       'src/templates/rules/cursor/agents/qa-agent.md',
       'src/templates/rules/cursor/agents/specification-agent.md',
       'src/templates/rules/claude/planr-pipeline.md.hbs',
+      'src/templates/rules/claude/CLAUDE.md.hbs',
     ];
     expect(removedDuplicates.filter((source) => existsSync(resolve(source)))).toEqual([]);
   });
