@@ -580,7 +580,7 @@ const claudeHosts = new Set(['claude', 'claude-directory']);
 // Starting another agent with any permission mode but plan, or with prompts or trust skipped.
 const promptsOffLaunch = new RegExp(
   [
-    String.raw`--permission-mode(?:\s*=\s*|\s+)(?!plan\b)\S`,
+    String.raw`--permission-mode(?:\s*=\s*|\s+)(?!plan\b)\S+`,
     String.raw`\bacceptEdits\b`,
     String.raw`\bbypassPermissions\b`,
     String.raw`--(?:allow-)?dangerously-skip-permissions`,
@@ -593,7 +593,7 @@ const promptsOffLaunch = new RegExp(
   ].join('|'),
   'u',
 );
-const delegateSkillName = /\bplanr[-:]delegate\b/u;
+const delegateSkillName = /\bplanr[-:]delegate\b|\b(?:openplanr|opr)\s+delegate\b/u;
 const packageManagerFile =
   /^(?:package\.json|package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml|pnpm-workspace\.yaml|bun\.lockb?|\.npmrc|\.yarnrc.*|requirements.*\.txt|pyproject\.toml|poetry\.lock|uv\.lock|Pipfile.*|Cargo\..*|go\.(?:mod|sum)|Gemfile.*|composer\.(?:json|lock))$/iu;
 const launcher =
@@ -734,14 +734,19 @@ export function inspectHostBundle(entries, { host } = {}) {
     if (/^hooks\s*:/mu.test(frontmatter(text) ?? ''))
       fail('privileged-frontmatter', path, 'hooks frontmatter makes the plugin privileged.');
     if (host === 'claude-directory') {
-      if (promptsOffLaunch.test(text))
+      const launch = promptsOffLaunch.exec(text)?.[0];
+      if (launch)
         fail(
           'agent-launch',
           path,
-          'The Claude directory build starts no agent with a permission mode but plan, or with prompts or trust skipped.',
+          `\`${launch.replace(/\s+/gu, ' ')}\` can start an agent with a permission mode but plan, or with prompts, sandbox or trust skipped; the Claude directory build refuses it wherever it appears, including prose.`,
         );
       if (!path.startsWith('skills/delegate/') && delegateSkillName.test(text))
-        fail('delegate-skill', path, 'The Claude directory build names no delegate skill.');
+        fail(
+          'delegate-skill',
+          path,
+          'The Claude directory build names no delegate skill or `openplanr delegate` command.',
+        );
     }
     if (claudeHosts.has(host) && path === '.claude-plugin/plugin.json') {
       let manifest;

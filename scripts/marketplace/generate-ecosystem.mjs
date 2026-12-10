@@ -35,6 +35,7 @@ import {
 } from '../../packages/protocol/src/skill-source-contracts.mjs';
 import { readSkillSourceRegistry } from '../../packages/skill-runtime/src/catalog.mjs';
 import { validateWorkspaceManifests } from '../lib/workspace-release-policy.mjs';
+import { CLAUDE_DIRECTORY_OMITTED_SKILLS } from '../skills/claude-directory-build.mjs';
 import { PLUGIN_AUTHOR, PLUGIN_DESCRIPTION, PLUGIN_LICENSE } from '../skills/plugin-metadata.mjs';
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -265,13 +266,16 @@ function renderSkillCatalog(sourceRegistry, contentManifest) {
             path !== 'SKILL.md' && path !== 'openplanr.skill.json' && path !== 'agents/openai.yaml',
         );
       const projectedName = skill.skillId.replace(/^planr-/u, '');
+      const claudeChannel = CLAUDE_DIRECTORY_OMITTED_SKILLS.includes(projectedName)
+        ? ' when `openplanr setup` installs the plugin, not in the Claude Code marketplace plugin'
+        : '';
       return `## \`${skill.skillId}\`
 
 ${skill.description}
 
 - Select for: ${skill.triggerPolicy.include.join('; ')}.
 - Defer for: ${skill.triggerPolicy.exclude.join('; ')}.
-- Invocation from the plugin: \`$planr:${projectedName}\` in Codex/ChatGPT; \`/planr:${projectedName}\` in Claude Code.
+- Invocation from the plugin: \`$planr:${projectedName}\` in Codex/ChatGPT; \`/planr:${projectedName}\` in Claude Code${claudeChannel}.
 - Hosts: Claude Code, Codex, ChatGPT, and Cursor where supported by the package manifest.
 - Aliases: none.
 - Packaged support: ${renderSupport(support)}. See the [resource inventory](../../skills/${skill.skillId}/openplanr.skill.json).

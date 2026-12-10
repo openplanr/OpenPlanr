@@ -130,7 +130,7 @@ Coordinate an explicitly requested implementation with Claude Code, Codex or Cur
 
 - Select for: Delegate implementation to another coding agent; Ask a second coding agent to implement while I orchestrate; Use planr-delegate for this task; Have Codex implement this task; Use Codex to implement this; Have Claude Code implement this task; Ask another coding agent to implement this task; Use another coding agent to build this change.
 - Defer for: Active host implementation; Ship this change without delegation; Review existing code; Review this code using Codex; Parallel agents; Fix the delegate runner in the active agent.
-- Invocation from the plugin: `$planr:delegate` in Codex/ChatGPT; `/planr:delegate` in Claude Code.
+- Invocation from the plugin: `$planr:delegate` in Codex/ChatGPT; `/planr:delegate` in Claude Code when `openplanr setup` installs the plugin, not in the Claude Code marketplace plugin.
 - Hosts: Claude Code, Codex, ChatGPT, and Cursor where supported by the package manifest.
 - Aliases: none.
 - Packaged support: `references/adapter-protocol.md`, `references/capsule-contract.md`, `references/integration-review.md`, `references/native-commands.md`, `references/openplanr-cli.md`, `references/operator-guide.md`, `references/run-handoff.md`, `references/worktree-custody.md`. See the [resource inventory](../../skills/planr-delegate/openplanr.skill.json).

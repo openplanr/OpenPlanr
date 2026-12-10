@@ -70,6 +70,12 @@ export function replaceExactlyOnce(text, from, to, path) {
   return text.slice(0, first) + to + text.slice(first + from.length);
 }
 
+/** Rewrite paths that none of `generatedPaths` matches, so their rewrites never ran. */
+export function unusedRewritePaths(generatedPaths, rewrites = CLAUDE_DIRECTORY_REWRITES) {
+  const generated = new Set(generatedPaths);
+  return Object.keys(rewrites).filter((path) => !generated.has(path));
+}
+
 /**
  * Directory-build bytes for one Claude bundle file, or null when the build omits it.
  * Throws when a rewritten file no longer holds its expected source text.

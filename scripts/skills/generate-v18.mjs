@@ -20,6 +20,7 @@ import {
   CLAUDE_DIRECTORY_OMITTED_SKILLS,
   CLAUDE_DIRECTORY_ROOT,
   renderClaudeDirectoryFile,
+  unusedRewritePaths,
 } from './claude-directory-build.mjs';
 import { CLI_GENERATED_RESOURCES } from './cli-resources.mjs';
 import {
@@ -732,6 +733,15 @@ for (const [path, bytes] of [...outputs.entries()]) {
   });
   directoryFiles.push({ path: relativePath, digest: sha256Bytes(rendered) });
 }
+const unusedRewrites = unusedRewritePaths(
+  [...outputs.keys()]
+    .filter((path) => path.startsWith(claudePrefix))
+    .map((path) => path.slice(claudePrefix.length)),
+);
+if (unusedRewrites.length > 0)
+  throw new Error(
+    `Claude directory rewrites name files the Claude bundle no longer has: ${unusedRewrites.join(', ')}.`,
+  );
 directoryFiles.sort((left, right) => left.path.localeCompare(right.path));
 add(
   `${CLAUDE_DIRECTORY_ROOT}/.openplanr-content.json`,

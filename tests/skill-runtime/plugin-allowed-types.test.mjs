@@ -401,3 +401,34 @@ test('the boundary check fails the 3.8.0 shape as a directory build', (t) => {
   assert.match(result.stderr, /native-commands\.md \[agent-launch\]/u);
   assert.match(result.stderr, /skills\/delegate\/SKILL\.md \[delegate-skill\]/u);
 });
+
+test('the directory build refuses the CLI delegate command outside the delegate skill', () => {
+  const codes = (text) =>
+    inspectHostBundle([{ path: 'skills/ship/SKILL.md', bytes: Buffer.from(text), mode: 0o644 }], {
+      host: 'claude-directory',
+    }).findings.map(({ code }) => code);
+  assert.deepEqual(codes('Run `openplanr delegate dispatch <run>`.\n'), ['delegate-skill']);
+  assert.deepEqual(codes('Run `opr delegate prepare`.\n'), ['delegate-skill']);
+  assert.deepEqual(codes('Run `openplanr design open` and delegate substantial docs.\n'), []);
+});
+
+test('an agent-launch finding names the matched flag and why it is refused', () => {
+  const [finding] = inspectHostBundle(
+    [{ path: 'a.md', bytes: Buffer.from('Never run `git push --force`.\n'), mode: 0o644 }],
+    { host: 'claude-directory' },
+  ).findings;
+  assert.equal(finding.code, 'agent-launch');
+  assert.match(finding.reason, /`--force`/u);
+  assert.match(finding.reason, /refuses it wherever it appears, including prose/u);
+  const [mode] = inspectHostBundle(
+    [
+      {
+        path: 'a.md',
+        bytes: Buffer.from('claude -p --permission-mode acceptEdits\n'),
+        mode: 0o644,
+      },
+    ],
+    { host: 'claude-directory' },
+  ).findings;
+  assert.match(mode.reason, /^`--permission-mode acceptEdits`/u);
+});

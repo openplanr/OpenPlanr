@@ -8,6 +8,7 @@ import {
   CLAUDE_DIRECTORY_ROOT,
   renderClaudeDirectoryFile,
   replaceExactlyOnce,
+  unusedRewritePaths,
 } from '../../scripts/skills/claude-directory-build.mjs';
 import {
   HOST_BUNDLE_ROOTS,
@@ -39,6 +40,14 @@ test('a rewrite throws when its source text is missing or repeated', () => {
     () => renderClaudeDirectoryFile('skills/ship/SKILL.md', drifted),
     /skills\/ship\/SKILL\.md: the Claude directory build expects this text exactly once/u,
   );
+});
+
+test('a rewrite whose file is no longer generated is reported', () => {
+  const paths = Object.keys(CLAUDE_DIRECTORY_REWRITES);
+  assert.deepEqual(unusedRewritePaths(paths), []);
+  assert.deepEqual(unusedRewritePaths(paths.filter((path) => path !== 'skills/ship/SKILL.md')), [
+    'skills/ship/SKILL.md',
+  ]);
 });
 
 test('the directory build omits the delegate skill and keeps other files as they are', () => {
