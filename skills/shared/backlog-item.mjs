@@ -86,8 +86,10 @@ class BacklogInputError extends Error {
 
 const WHEN_PATTERN =
   /^(?:(?:next-unit|trigger|declined):\S(?:[^\r\n]*\S)?|sprint:(?:next|SPRINT-\d{3,}))(?![\s\S])/u;
+// Repo-relative paths only: no whitespace (so a trailing description is not
+// swallowed by variadic --files), no traversal, absolute roots, or line numbers.
 const FILE_PATTERN =
-  /^(?!\/)(?![A-Za-z]:)(?!.*\\)(?!.*(?:^|\/)\.{1,2}(?:\/|$))(?!.*\/\/)(?!.*:\d+(?::\d+|-\d+)?$)[^\r\n]+$/u;
+  /^(?!\/)(?![A-Za-z]:)(?!.*\\)(?!.*\s)(?!.*(?:^|\/)\.{1,2}(?:\/|$))(?!.*\/\/)(?!.*:\d+(?::\d+|-\d+)?$)[^\r\n]+$/u;
 
 /** @type {typeof import('./backlog-item.d.mts').parseWhen} */
 export function parseWhen(value) {
@@ -126,7 +128,7 @@ export function normalizeBacklogFiles(value) {
         const normalized = normalizeFilePath(item);
         if (!FILE_PATTERN.test(normalized))
           throw new BacklogInputError(
-            `Backlog files entry ${JSON.stringify(item)} must be a repo-relative path without .. segments, absolute paths, or line numbers.`,
+            `Backlog files entry ${JSON.stringify(item)} must be a repo-relative path without spaces, .. segments, absolute paths, or line numbers. Put the description before --files, use --title, or end the path list with --.`,
           );
         return normalized;
       }),
@@ -349,7 +351,7 @@ function readFiles(source) {
   const files = readStrings(source);
   if (files.some((file) => !FILE_PATTERN.test(file)) || new Set(files).size !== files.length)
     throw new Error(
-      'expected distinct repo-relative paths without traversal, absolute paths, or line numbers',
+      'expected distinct repo-relative paths without spaces, traversal, absolute paths, or line numbers',
     );
   return files;
 }
