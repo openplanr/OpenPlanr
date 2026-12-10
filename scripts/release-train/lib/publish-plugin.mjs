@@ -120,7 +120,7 @@ export function publishMarketplacePlugin({
       `${join(pluginDir, MANIFEST)} is missing. The generated plugin keeps its manifest in .claude-plugin/, so an artifact carrying it must be uploaded with include-hidden-files: true.`,
     );
   }
-  assertHostBundle(entries, { host: 'claude' });
+  assertHostBundle(entries, { host: 'claude-directory' });
   let manifest;
   try {
     manifest = JSON.parse(utf8.decode(manifestEntry.bytes));

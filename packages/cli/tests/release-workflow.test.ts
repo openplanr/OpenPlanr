@@ -154,6 +154,15 @@ describe('root release proof and public package artifacts', () => {
     expect(project?.run).toContain('--sha256 "$PLUGIN_SHA256"');
   });
 
+  it('uploads the Claude directory build, not the CLI-bundled plugin, for the marketplace', () => {
+    type Step = { with?: { name?: string; path?: string } };
+    const { jobs } = YAML.parse(publishPackagesWorkflow) as {
+      jobs: Record<string, { steps: Step[] }>;
+    };
+    const upload = jobs.verify.steps.find((step) => step.with?.name === 'claude-plugin');
+    expect(upload?.with?.path).toBe('dist/claude-directory/openplanr/');
+  });
+
   it('gates publication on the Workspace CI event its workflow_run trigger selects', () => {
     const workflow = YAML.parse(publishPackagesWorkflow) as {
       on: { workflow_run: { branches: string[] } };

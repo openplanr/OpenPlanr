@@ -83,8 +83,10 @@ version PR and approving the `npm-release` environment once per release.
    annotated tags and GitHub releases (changelog section plus the publication evidence;
    only the CLI release is marked Latest).
 3. **Marketplace.** `verify` holds every host plugin bundle to instructions only
-   (`scripts/skills/plugin-artifact-validation.mjs`) and records the Claude plugin's SHA-256;
-   `marketplace` refuses an artifact with any other digest. It then projects the generated Claude plugin into `openplanr/marketplace`
+   (`scripts/skills/plugin-artifact-validation.mjs`) and records the SHA-256 of the Claude
+   directory build, `dist/claude-directory/openplanr`: the Claude plugin without the `delegate`
+   skill, which the `openplanr` package keeps. `marketplace` refuses an artifact with any other
+   digest. It then projects that build into `openplanr/marketplace`
    (`plugins/planr/`, `.claude-plugin/marketplace.json`, the README plugin table), checks the
    projected tree with the same rules and the marketplace entry policy, and
    opens a PR there, or pushes to its `main` when the repository variable

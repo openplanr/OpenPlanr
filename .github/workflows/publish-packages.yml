@@ -176,7 +176,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: claude-plugin
-          path: dist/plugins/claude/openplanr/
+          path: dist/claude-directory/openplanr/
           # The plugin manifest lives in .claude-plugin/, which the action drops by default.
           include-hidden-files: true
           if-no-files-found: error

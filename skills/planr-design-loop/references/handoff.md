@@ -11,7 +11,7 @@ the authored document's selection and the specification's direction and affected
 sections, then render and verify that result. Keep the handoff incomplete until
 the selected source, document and specification agree; a board click or export
 does not perform this semantic synchronization. Reuse an explicit settled choice
-without asking for permission again.
+without asking the user to choose again.
 
 ## Resolve the project location
 

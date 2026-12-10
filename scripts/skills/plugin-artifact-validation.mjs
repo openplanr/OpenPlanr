@@ -549,6 +549,7 @@ export function assertDirectoryEntries(entries) {
 /** Generated host bundles, relative to the workspace root. */
 export const HOST_BUNDLE_ROOTS = Object.freeze({
   claude: 'dist/plugins/claude/openplanr',
+  'claude-directory': 'dist/claude-directory/openplanr',
   codex: 'dist/plugins/openai/openplanr',
   cursor: 'dist/plugins/cursor/openplanr',
 });
@@ -562,6 +563,7 @@ export const CLAUDE_MANIFEST_KEYS = Object.freeze([
   'homepage',
   'repository',
   'license',
+  'icon',
   'displayName',
   'keywords',
   'privacyPolicyUrl',
@@ -573,7 +575,12 @@ export const CLAUDE_MANIFEST_KEYS = Object.freeze([
 const instructionText = new Set(['.md', '.txt', '.json', '.yaml', '.yml']);
 const allowedTypes = new Set([...instructionText, ...imageExtensions.keys()]);
 // Cursor rules are Markdown under Cursor's own extension.
-const hostTypes = { claude: [], codex: [], cursor: ['.mdc'] };
+const hostTypes = { claude: [], 'claude-directory': [], codex: [], cursor: ['.mdc'] };
+const claudeHosts = new Set(['claude', 'claude-directory']);
+// Starting another agent with any permission mode but plan, or with prompts or trust skipped.
+const promptsOffLaunch =
+  /--permission-mode(?:[ \t]*=[ \t]*|[ \t]+)(?!plan\b)\S|\bacceptEdits\b|\bbypassPermissions\b|--dangerously-skip-permissions|--trust(?![\w-])|\bworkspace-write\b/u;
+const delegateSkillName = /\bplanr[-:]delegate\b/u;
 const packageManagerFile =
   /^(?:package\.json|package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml|pnpm-workspace\.yaml|bun\.lockb?|\.npmrc|\.yarnrc.*|requirements.*\.txt|pyproject\.toml|poetry\.lock|uv\.lock|Pipfile.*|Cargo\..*|go\.(?:mod|sum)|Gemfile.*|composer\.(?:json|lock))$/iu;
 const launcher =
@@ -635,7 +642,7 @@ export function inspectHostBundle(entries, { host } = {}) {
   if (!Array.isArray(entries)) throw new TypeError('Directory entries must be an array.');
   if (!Object.hasOwn(hostTypes, host))
     throw new Error(
-      `Unknown host bundle ${JSON.stringify(host)}; expected claude, codex or cursor.`,
+      `Unknown host bundle ${JSON.stringify(host)}; expected claude, claude-directory, codex or cursor.`,
     );
   const findings = [];
   const fail = (code, path, reason) => findings.push({ code, path, reason });
@@ -653,7 +660,13 @@ export function inspectHostBundle(entries, { host } = {}) {
       fail('package-manager-file', path, 'Host bundles carry no package-manager configuration.');
     if ((entry.mode ?? 0) & 0o111)
       fail('executable-bit', path, 'Host bundle files must not be executable.');
-    if (host === 'claude') {
+    if (host === 'claude-directory' && path.startsWith('skills/delegate/'))
+      fail(
+        'delegate-skill',
+        path,
+        'The Claude directory build ships no skill that hands work to another coding agent.',
+      );
+    if (claudeHosts.has(host)) {
       const [first] = path.split('/');
       if (privilegedDirectories.has(first) || privilegedFiles.has(path))
         fail(
@@ -707,7 +720,17 @@ export function inspectHostBundle(entries, { host } = {}) {
       fail('pre-approved-tools', path, 'allowed-tools frontmatter makes the plugin privileged.');
     if (/^hooks\s*:/mu.test(frontmatter(text) ?? ''))
       fail('privileged-frontmatter', path, 'hooks frontmatter makes the plugin privileged.');
-    if (host === 'claude' && path === '.claude-plugin/plugin.json') {
+    if (host === 'claude-directory') {
+      if (promptsOffLaunch.test(text))
+        fail(
+          'agent-launch',
+          path,
+          'The Claude directory build starts no agent with a permission mode but plan, or with prompts or trust skipped.',
+        );
+      if (!path.startsWith('skills/delegate/') && delegateSkillName.test(text))
+        fail('delegate-skill', path, 'The Claude directory build names no delegate skill.');
+    }
+    if (claudeHosts.has(host) && path === '.claude-plugin/plugin.json') {
       let manifest;
       try {
         manifest = JSON.parse(text);
