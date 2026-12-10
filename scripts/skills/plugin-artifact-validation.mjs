@@ -578,8 +578,21 @@ const allowedTypes = new Set([...instructionText, ...imageExtensions.keys()]);
 const hostTypes = { claude: [], 'claude-directory': [], codex: [], cursor: ['.mdc'] };
 const claudeHosts = new Set(['claude', 'claude-directory']);
 // Starting another agent with any permission mode but plan, or with prompts or trust skipped.
-const promptsOffLaunch =
-  /--permission-mode(?:[ \t]*=[ \t]*|[ \t]+)(?!plan\b)\S|\bacceptEdits\b|\bbypassPermissions\b|--dangerously-skip-permissions|--trust(?![\w-])|\bworkspace-write\b/u;
+const promptsOffLaunch = new RegExp(
+  [
+    String.raw`--permission-mode(?:\s*=\s*|\s+)(?!plan\b)\S`,
+    String.raw`\bacceptEdits\b`,
+    String.raw`\bbypassPermissions\b`,
+    String.raw`--(?:allow-)?dangerously-skip-permissions`,
+    String.raw`--dangerously-bypass-approvals-and-sandbox`,
+    String.raw`--full-auto\b`,
+    String.raw`\bworkspace-write\b`,
+    String.raw`\bdanger-full-access\b`,
+    String.raw`(?<![\w-])(?:-a|--ask-for-approval)(?:\s*=\s*|\s+)never\b`,
+    String.raw`--(?:trust|yolo|force)(?![\w-])`,
+  ].join('|'),
+  'u',
+);
 const delegateSkillName = /\bplanr[-:]delegate\b/u;
 const packageManagerFile =
   /^(?:package\.json|package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml|pnpm-workspace\.yaml|bun\.lockb?|\.npmrc|\.yarnrc.*|requirements.*\.txt|pyproject\.toml|poetry\.lock|uv\.lock|Pipfile.*|Cargo\..*|go\.(?:mod|sum)|Gemfile.*|composer\.(?:json|lock))$/iu;

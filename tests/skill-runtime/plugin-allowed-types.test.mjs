@@ -365,6 +365,15 @@ test('each prompts-off launch flag fails the directory build on its own', () => 
     'claude --dangerously-skip-permissions',
     'agent -p --trust',
     'codex exec -s workspace-write',
+    'claude -p --permission-mode\nauto',
+    'claude --allow-dangerously-skip-permissions',
+    'codex exec --dangerously-bypass-approvals-and-sandbox',
+    'codex exec --full-auto',
+    'codex exec -s danger-full-access',
+    'codex exec -a never',
+    'codex exec --ask-for-approval=never',
+    'agent -p --yolo',
+    'agent -p --force',
   ])
     assert.deepEqual(codes(text), ['agent-launch'], text);
   for (const text of [
@@ -373,6 +382,11 @@ test('each prompts-off launch flag fails the directory build on its own', () => 
     'Trust the folder in Cursor first.',
     'Codex runs in its default workspace sandbox.',
     'The --trusted-hosts list is empty.',
+    'claude -p --permission-mode\nplan',
+    'git push --force-with-lease',
+    'codex exec -a on-request',
+    'Use a never-ending loop with -abort never set.',
+    'A full-automation pipeline.',
   ])
     assert.deepEqual(codes(text), [], text);
 });

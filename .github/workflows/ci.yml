@@ -137,6 +137,8 @@ jobs:
       # Same pin as openplanr/marketplace's check, so the release PR there cannot fail first.
       - name: Validate the Claude plugin as the plugin directory's CLI does
         run: npx --yes @anthropic-ai/claude-code@2.1.284 plugin validate --strict dist/claude-directory/openplanr
+      - name: Validate the Claude plugin the CLI installs
+        run: npx --yes @anthropic-ai/claude-code@2.1.284 plugin validate --strict dist/plugins/claude/openplanr
       - name: Pack exact public candidates for linked private Studio verification
         env:
           CANDIDATE_DIR: ${{ runner.temp }}/studio-public-candidate
