@@ -216,7 +216,6 @@ export function renderBacklogItem(id, fields, date) {
 
 /** @type {typeof import('./backlog-item.d.mts').writeBacklogItem} */
 export async function writeBacklogItem(backlogDir, prefix, fields, date) {
-  await mkdir(backlogDir, { recursive: true });
   const id = await reserveNextId(backlogDir, prefix);
   const filePath = join(backlogDir, `${id}-${slugify(fields.title)}.md`);
   await writeFile(filePath, renderBacklogItem(id, fields, date));

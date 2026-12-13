@@ -11,7 +11,7 @@ import {
   unlinkSync,
   writeFileSync,
 } from 'node:fs';
-import { dirname, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 
 const ledger = '.issued-ids';
 const attributes = '.gitattributes';
@@ -36,8 +36,32 @@ function text(path) {
   return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(readFileSync(path));
 }
 
+function checkAncestors(path) {
+  const parent = dirname(path);
+  if (parent === path) return;
+  checkAncestors(parent);
+  // macOS exposes system paths through these aliases, including the default temp directory.
+  if (
+    process.platform === 'darwin' &&
+    ['/var', '/tmp', '/etc'].includes(path) &&
+    realpathSync(path) === `/private${path}`
+  )
+    return;
+  stat(path);
+}
+
+function gitEnvironment() {
+  return Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^GIT_/iu.test(name)));
+}
+
+const markerLimit = 100_000;
+// Folder-relative Git records include the filename, object ID, mode and stage.
+const listingLimit = markerLimit * 512;
+
 function git(dir, ...args) {
   return execFileSync('git', ['--literal-pathspecs', '-C', dir, ...args], {
+    env: gitEnvironment(),
+    maxBuffer: listingLimit,
     encoding: 'utf8',
     stdio: ['ignore', 'pipe', 'pipe'],
   }).trimEnd();
@@ -45,6 +69,7 @@ function git(dir, ...args) {
 
 function checkIgnored(root, paths) {
   const result = spawnSync('git', ['-C', root, 'check-ignore', '--no-index', '-z', '--stdin'], {
+    env: gitEnvironment(),
     encoding: 'utf8',
     input: `${paths.join('\0')}\0`,
   });
@@ -61,10 +86,11 @@ function* rollbackMarkers(maxima) {
 }
 
 function checkRollback(dir, maxima) {
-  const limit = 100_000;
   const total = Array.from(maxima.values()).reduce((sum, n) => sum + n, 0);
-  if (total > limit)
-    throw new Error(`Rollback in ${dir} exceeds the ${limit} marker limit (${total} requested).`);
+  if (total > markerLimit)
+    throw new Error(
+      `Rollback in ${dir} exceeds the ${markerLimit} marker limit (${total} requested).`,
+    );
   const batch = [];
   for (const name of rollbackMarkers(maxima)) {
     batch.push(`${ledger}/${name}`);
@@ -82,22 +108,39 @@ function checkStagedLoss(root, path) {
 }
 
 function checkCheckout(dir, storage) {
-  // A removed ledger and rule must not turn a checkout into an empty legacy folder.
   for (let root = resolve(dir); ; root = dirname(root)) {
     if (stat(join(root, '.git'))) {
-      if (!storage?.isFile()) {
+      if (storage?.isFile()) return;
+      if (!storage) {
         const path = relative(root, join(dir, ledger)).split(sep).join('/');
-        if (!storage) checkStagedLoss(root, path);
-        const indexed = git(root, 'ls-files', '-z', '--', path);
-        if (indexed && (!storage || indexed.split('\0').includes(path)))
+        checkStagedLoss(root, path);
+        if (git(root, 'ls-files', '-z', '--', path))
+          throw new Error(`Missing tracked reservations at ${path}`);
+      } else {
+        const [head, index] = ledgerObjects(dir);
+        if (index.type)
           throw new Error(
-            `Missing tracked reservations or mixed storage at ${path}. Verify and stage the complete transition before writing.`,
+            `Missing tracked reservations or mixed storage at ${dir}. Verify and stage the complete transition before writing.`,
           );
+        if (head.type === 'blob') checkRestoredMarkers(dir, readLedger(dir, head));
       }
-      break;
+      return;
     }
-    if (dirname(root) === root) break;
-    if (storage?.isFile()) stat(root);
+    if (dirname(root) === root) return;
+  }
+}
+
+function checkRestoredMarkers(dir, maxima) {
+  const expected = [];
+  for (const [prefix, n] of maxima) {
+    if (!n) continue;
+    const name = id(prefix, n);
+    const path = join(dir, ledger, name);
+    if (regular(path)?.size !== 0) throw new Error(`Missing restored reservation: ${path}`);
+    expected.push(`:./${ledger}/${name}`);
+  }
+  for (const { ref, type, size } of gitObjects(dir, expected)) {
+    if (type !== 'blob' || size !== '0') throw new Error(`Missing staged reservation: ${ref}`);
   }
 }
 
@@ -190,11 +233,19 @@ function id(prefix, n) {
 
 function scanDocuments(dir, entries, maxima) {
   const documents = [];
+  const sidecars = [];
   for (const entry of entries) {
     if (entry.name === ledger || entry.name === attributes) continue;
     const path = join(dir, entry.name);
     if (entry.isSymbolicLink()) throw new Error(`Unsafe artifact symlink: ${path}`);
     if (entry.isDirectory() || (entry.isFile() && entry.name === '.gitignore')) continue;
+    const sidecar =
+      basename(dir) === 'stories' && /^(.+)-(\d{3,})-gherkin\.feature$/u.exec(entry.name);
+    if (entry.isFile() && sidecar) {
+      record(maxima, sidecar[1], Number(sidecar[2]));
+      sidecars.push(entry.name);
+      continue;
+    }
     const matches = Array.from(entry.name.matchAll(/-(\d{3,})(?=-.*\.md$|\.md$)/gu));
     if (!entry.isFile() || !matches.length) throw new Error(`Unrecognized artifact: ${path}`);
     let candidates = matches.map((m) => [entry.name.slice(0, m.index), Number(m[1])]);
@@ -211,7 +262,7 @@ function scanDocuments(dir, entries, maxima) {
     record(maxima, prefix, n);
     documents.push([entry.name, prefix, n]);
   }
-  return documents;
+  return { documents, sidecars };
 }
 
 function recordMarkers(maxima, names) {
@@ -224,20 +275,47 @@ function recordMarkers(maxima, names) {
   }
 }
 
-// HEAD can still hold the marker directory until the conversion is committed.
-function checkHistory(dir, maxima) {
-  const refs = [`HEAD:./${ledger}`, `:./${ledger}`];
-  const objects = execFileSync('git', ['-C', dir, 'cat-file', '--batch-check'], {
+function gitObjects(dir, refs) {
+  if (!refs.length) return [];
+  const rows = execFileSync('git', ['-C', dir, 'cat-file', '--batch-check'], {
+    env: gitEnvironment(),
     encoding: 'utf8',
+    maxBuffer: listingLimit,
     input: `${refs.join('\n')}\n`,
   })
     .trimEnd()
     .split('\n');
+  return refs.map((ref, i) => {
+    const row = rows[i];
+    if (row === `${ref} missing`) return { ref };
+    const [hash, type, size] = row.split(' ');
+    if (!['tree', 'blob'].includes(type))
+      throw new Error(`Unexpected Git object for ${ref}: ${row}`);
+    return { ref, hash, type, size };
+  });
+}
+
+function ledgerObjects(dir) {
+  return gitObjects(dir, [`HEAD:./${ledger}`, `:./${ledger}`]);
+}
+
+function readLedger(dir, { ref, hash }) {
+  return decode(
+    ref,
+    execFileSync('git', ['-C', dir, 'cat-file', 'blob', hash], {
+      env: gitEnvironment(),
+      encoding: 'utf8',
+      maxBuffer: listingLimit,
+    }),
+  );
+}
+
+// HEAD can still hold the marker directory until the conversion is committed.
+function checkHistory(dir, maxima) {
   const seen = new Set();
-  for (const [index, ref] of refs.entries()) {
-    const row = objects[index];
-    if (row === `${ref} missing`) continue;
-    const [hash, type] = row.split(' ');
+  for (const object of ledgerObjects(dir)) {
+    const { ref, hash, type } = object;
+    if (!type) continue;
     if (seen.has(hash)) continue;
     seen.add(hash);
     let saved;
@@ -247,12 +325,7 @@ function checkHistory(dir, maxima) {
         .split('\0')
         .filter(Boolean);
       recordMarkers(saved, names);
-    } else if (type === 'blob') {
-      saved = decode(
-        ref,
-        execFileSync('git', ['-C', dir, 'cat-file', 'blob', hash], { encoding: 'utf8' }),
-      );
-    } else throw new Error(`Unexpected Git object for ${ref}: ${row}`);
+    } else saved = readLedger(dir, object);
     for (const [prefix, n] of saved) {
       if ((maxima.get(prefix) ?? 0) < n)
         throw new Error(
@@ -277,6 +350,7 @@ function publish(local, file, content, mode) {
 
 export async function reserveCompact(dir, prefix) {
   validPrefix(prefix);
+  checkAncestors(resolve(dir));
   const { storage } = paths(dir);
   checkCheckout(dir, storage);
   if (!storage?.isFile()) return;
@@ -318,8 +392,14 @@ function inventory(root, dir, prefix, to) {
   record(maxima, prefix, 0);
   if (names) recordMarkers(maxima, names);
   if (managed) checkHistory(dir, maxima);
-  const documents = scanDocuments(dir, entries, maxima);
-  const before = managed ? raw.replace(managed, '') : raw;
+  const { documents, sidecars } = scanDocuments(dir, entries, maxima);
+  const before = managed
+    ? raw.replace(managed, (match, offset) => {
+        const adjacent =
+          offset > 0 && raw[offset - 1] !== '\n' && offset + match.length < raw.length;
+        return adjacent ? (match.startsWith('\r') ? '\r\n' : '\n') : '';
+      })
+    : raw;
   const block = `\n${heading}${raw === null ? ' (new file)' : ''}\n${rule}\n`;
   const nextAttrs = managed
     ? before === '' && managed.includes('(new file)')
@@ -335,19 +415,37 @@ function inventory(root, dir, prefix, to) {
     checkGit(dir);
     checkRollback(dir, maxima);
   }
-  const tracked = git(root, 'ls-files', '--stage', '--', folder);
+  const tracked = stat(dir)
+    ? git(dir, 'ls-files', '--stage', '-z', '--', '.')
+    : git(root, 'ls-files', '--stage', '-z', '--', folder);
   if (!managed) {
     checkIgnored(root, [`${folder}/${ledger}`, `${folder}/${attributes}`]);
     const saved = new Set(names);
     const base = `${folder}/${ledger}`;
     checkStagedLoss(root, base);
-    for (const path of git(root, 'ls-files', '-z', '--', base).split('\0')) {
-      if (path && (path === base || !saved.has(path.slice(base.length + 1))))
+    const indexed = stat(dir)
+      ? git(dir, 'ls-files', '-z', '--', ledger)
+      : git(root, 'ls-files', '-z', '--', base);
+    for (const path of indexed.split('\0')) {
+      if (path && (!names || path === ledger || !saved.has(path.slice(ledger.length + 1))))
         throw new Error(`Missing tracked reservation at ${path}`);
     }
   }
   const fingerprint = createHash('sha256')
-    .update(JSON.stringify([root, folder, prefix, to, raw, original, names, documents, tracked]))
+    .update(
+      JSON.stringify([
+        root,
+        folder,
+        prefix,
+        to,
+        raw,
+        original,
+        names,
+        documents,
+        sidecars,
+        tracked,
+      ]),
+    )
     .digest('hex');
   return {
     file,
@@ -369,6 +467,7 @@ function inventory(root, dir, prefix, to) {
 }
 
 export async function migrateIds(project, folder, prefix, to, apply) {
+  checkAncestors(resolve(project));
   const root = realpathSync(project);
   const dir = resolve(root, folder);
   if (
@@ -386,6 +485,7 @@ export async function migrateIds(project, folder, prefix, to, apply) {
     if (item && !item.isDirectory()) throw new Error(`Expected artifact directory: ${current}`);
     if (stat(join(current, '.git'))) throw new Error(`Nested Git worktree: ${current}`);
   }
+  stat(join(root, '.git'));
   const local = metadata(root);
   if (apply === undefined) return inventory(root, dir, prefix, to).report;
   return locked(local, () => {

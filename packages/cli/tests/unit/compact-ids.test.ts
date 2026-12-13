@@ -5,6 +5,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
   symlinkSync,
   unlinkSync,
@@ -17,6 +18,7 @@ import { Command } from 'commander';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { backlogFields, reserveNextId, writeBacklogItem } from '../../lib/backlog-item.mjs';
 import { registerPlanningCommands } from '../../src/cli/commands/groups/planning.js';
+import { registerSprintCommand } from '../../src/cli/commands/sprint.js';
 import { createDefaultConfig, saveConfig } from '../../src/services/config-service.js';
 
 let root: string, dir: string, ledger: string, attrs: string;
@@ -36,6 +38,7 @@ beforeEach(async () => {
   await saveConfig(root, createDefaultConfig('compact'));
 });
 afterEach(() => {
+  vi.unstubAllEnvs();
   vi.restoreAllMocks();
   rmSync(root, { recursive: true, force: true });
 });
@@ -66,10 +69,10 @@ async function migrate(to = 'compact', apply?: string, type = 'backlog') {
     maxima: Record<string, number>;
   };
 }
-async function change(to = 'compact') {
-  const preview = await migrate(to);
+async function change(to = 'compact', type = 'backlog') {
+  const preview = await migrate(to, undefined, type);
   expect(preview.fingerprint).toMatch(/^[a-f0-9]{64}$/);
-  return migrate(to, preview.fingerprint);
+  return migrate(to, preview.fingerprint, type);
 }
 
 it('requires an unchanged preview, preserves marker-only history and rolls back through current maxima', async () => {
@@ -428,4 +431,160 @@ it('checks rollback markers beyond the first batch and bounds the sum across pre
   await expect(migrate('legacy')).rejects.toThrow(/ignored.*BL-1025/i);
   writeFileSync(ledger, '["BL",60000]\n["US",60000]\n');
   await expect(migrate('legacy')).rejects.toThrow(/limit/i);
+});
+
+async function create(type: string, ...args: string[]) {
+  const program = new Command().exitOverride().option('--project-dir <path>');
+  registerPlanningCommands(program);
+  registerSprintCommand(program);
+  let output = '';
+  vi.spyOn(console, 'log').mockImplementation((line) => {
+    if (String(line).startsWith('{')) output = String(line);
+  });
+  await program.parseAsync([
+    'node',
+    'openplanr',
+    '--project-dir',
+    root,
+    type,
+    type === 'backlog' ? 'add' : 'create',
+    'Example',
+    ...args,
+    '--json',
+  ]);
+  return (JSON.parse(output) as { id: string }).id;
+}
+
+it('creates and rolls back all advertised types with real story Gherkin sidecars', async () => {
+  for (const [type, prefix, ...args] of [
+    ['epic', 'EPIC'],
+    ['feature', 'FEAT', '--epic', 'EPIC-001'],
+    ['story', 'US', '--feature', 'FEAT-001'],
+    ['task', 'TASK', '--story', 'US-001'],
+    ['quick', 'QT'],
+    ['sprint', 'SPRINT'],
+    ['backlog', 'BL'],
+  ]) {
+    await change('compact', type);
+    expect(await create(type, ...args)).toBe(`${prefix}-001`);
+    expect(await create(type, ...args)).toBe(`${prefix}-002`);
+    await change('legacy', type);
+    expect(await create(type, ...args)).toBe(`${prefix}-003`);
+    await change('compact', type);
+    expect(await create(type, ...args)).toBe(`${prefix}-004`);
+  }
+  const stories = join(root, '.planr', 'stories');
+  expect(readdirSync(stories).filter((name) => name.endsWith('-gherkin.feature'))).toHaveLength(4);
+  expect(readFileSync(join(stories, 'US-001-gherkin.feature'), 'utf8')).toContain('Feature:');
+});
+
+it('counts orphan Gherkin reservations only in stories with an exact filename', async () => {
+  const stories = join(root, '.planr', 'stories');
+  mkdirSync(stories);
+  writeFileSync(join(stories, 'TEAM-123-1000-gherkin.feature'), '');
+  await change('compact', 'story');
+  expect(await reserveNextId(stories, 'TEAM-123')).toBe('TEAM-123-1001');
+  writeFileSync(join(stories, 'US-002-other.feature'), '');
+  await expect(migrate('legacy', undefined, 'story')).rejects.toThrow(/unrecognized/i);
+  mkdirSync(dir);
+  writeFileSync(join(dir, 'BL-001-gherkin.feature'), '');
+  await expect(migrate()).rejects.toThrow(/unrecognized/i);
+});
+
+it('rejects a staged downgrade below a committed maximum and accepts a complete one', async () => {
+  mkdirSync(ledger, { recursive: true });
+  writeFileSync(join(ledger, 'BL-099'), '');
+  await change();
+  commit('compact');
+  await change('legacy');
+  rmSync(ledger, { recursive: true });
+  mkdirSync(ledger);
+  writeFileSync(join(ledger, 'BL-001'), '');
+  git('add', '-A');
+  await expect(reserveNextId(dir, 'BL')).rejects.toThrow(/99/);
+  writeFileSync(join(ledger, 'BL-099'), '');
+  git('add', '-A');
+  expect(await reserveNextId(dir, 'BL')).toBe('BL-100');
+});
+
+it.each(['', '\n', '\r\n'])(
+  'keeps appended attribute rules separate after rollback with original ending %j',
+  async (ending) => {
+    mkdirSync(dir);
+    writeFileSync(attrs, `*.md text${ending}`);
+    await change();
+    writeFileSync(attrs, '*.png binary\n', { flag: 'a' });
+    await change('legacy');
+    expect(readFileSync(attrs, 'utf8')).toBe(`*.md text${ending || '\n'}*.png binary\n`);
+  },
+);
+
+it('supports large marker listings through staging, conversion and reservation', async () => {
+  const prefix = 'A'.repeat(210);
+  await change();
+  writeFileSync(ledger, `${JSON.stringify([prefix, 5000])}\n`);
+  commit('compact');
+  await change('legacy');
+  git('add', '-A');
+  expect(await reserveNextId(dir, prefix)).toBe(`${prefix}-5001`);
+  commit('markers');
+  await change();
+  expect(await reserveNextId(dir, prefix)).toBe(`${prefix}-5002`);
+});
+
+it('isolates repository overrides for preview, backup and locking', async () => {
+  const other = join(root, 'other');
+  git('init', '-q', other);
+  const foreign = join(other, '.git');
+  vi.stubEnv('GIT_DIR', foreign);
+  vi.stubEnv('GIT_WORK_TREE', other);
+  vi.stubEnv('GIT_INDEX_FILE', join(foreign, 'index'));
+  const { backup } = await change();
+  expect(backup.startsWith(join(realpathSync(root), '.git', 'openplanr-ids-backup-'))).toBe(true);
+  expect(existsSync(join(foreign, 'openplanr-ids.sqlite'))).toBe(false);
+  expect(existsSync(join(root, '.git', 'openplanr-ids.sqlite'))).toBe(true);
+  expect(await reserveNextId(dir, 'BL')).toBe('BL-001');
+});
+
+it.each(['missing', 'markers', 'compact'])(
+  'refuses a linked parent above a nested checkout with %s storage',
+  async (mode) => {
+    if (mode === 'compact') await change();
+    if (mode === 'markers') await reserveNextId(dir, 'BL');
+    const alias = join(root, 'alias');
+    symlinkSync(root, alias, 'junction');
+    const target = join(alias, '.planr', 'backlog');
+    await expect(reserveNextId(target, 'BL')).rejects.toThrow(/symlink/i);
+    await expect(
+      writeBacklogItem(target, 'BL', backlogFields({ title: 'Linked' }), '2026-01-01'),
+    ).rejects.toThrow(/symlink/i);
+    if (mode === 'missing') expect(existsSync(dir)).toBe(false);
+  },
+);
+
+it('invalidates a stale Gherkin preview when an orphan sidecar raises the maximum', async () => {
+  const stories = join(root, '.planr', 'stories');
+  mkdirSync(stories);
+  const preview = await migrate('compact', undefined, 'story');
+  writeFileSync(join(stories, 'US-1000-gherkin.feature'), '');
+  await expect(migrate('compact', preview.fingerprint, 'story')).rejects.toThrow(/stale/i);
+});
+
+it('refuses a staged downgrade missing the maximum from the index alone', async () => {
+  await reserveNextId(dir, 'BL');
+  await change();
+  commit('compact');
+  await change('legacy');
+  git('add', '-A');
+  git('rm', '--cached', '-q', '.planr/backlog/.issued-ids/BL-001');
+  await expect(reserveNextId(dir, 'BL')).rejects.toThrow(/staged.*BL-001/);
+});
+
+it('rejects a linked parent even when the artifact directory itself appears to be a Git root', async () => {
+  const target = join(root, 'target');
+  git('init', '-q', join(target, 'backlog'));
+  const link = join(root, 'link');
+  symlinkSync(target, link, 'junction');
+  await expect(reserveNextId(join(link, 'backlog'), 'BL')).rejects.toThrow(/symlink/i);
+  expect(existsSync(join(target, 'backlog', '.issued-ids'))).toBe(false);
 });

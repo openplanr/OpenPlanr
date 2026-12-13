@@ -76,15 +76,8 @@ program.hook('preAction', async (_program, command) => {
   if (!program.opts().interactive || program.opts().yes || json) {
     setNonInteractive(true);
   }
-  // Offer an available upgrade where the user already is. This is the
-  // one seam every invocation already passes through. It is deliberately skipped
-  // for the `upgrade` command (which owns its own flow), and for any
-  // non-interactive invocation (`upgradeOfferReachable()` reduces to
-  // `!isNonInteractive()` in production) so machine-readable output is never
-  // corrupted. A durable snooze/never-ask inside `maybeOfferUpgrade`
-  // short-circuits before any reconcile, so a command that already declined pays
-  // no network cost; `maybeOfferUpgrade` fails open and never throws.
-  if (topLevelCommandOf(command).name() !== 'upgrade' && upgradeOfferReachable()) {
+  // Migration previews must have no upgrade side effects.
+  if (!['upgrade', 'ids'].includes(topLevelCommandOf(command).name()) && upgradeOfferReachable()) {
     const projectDir = program.opts().projectDir as string;
     const config = await loadUpgradeConfig(projectDir);
     await maybeOfferUpgrade(projectDir, config);

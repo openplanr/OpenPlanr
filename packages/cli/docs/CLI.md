@@ -266,13 +266,17 @@ literal prefix across records and documents, even after deletion or a failed
 document write. Keep this file under version control with every reservation.
 If the ledger falls below a maximum in HEAD or the Git index, allocation and
 rollback stop. Reconcile each prefix with both versions before retrying.
+Story reservations also count matching `<ID>-gherkin.feature` files, even
+when the Markdown story is gone.
 
 Stop all writers, reconcile outstanding branches and check for missing or
 ignored planning files first. Upgrade everyone who writes to the folder.
 Use a local Git checkout with writable Git metadata on the same filesystem,
 and a supported Node version with built-in SQLite. Choose one configured
 folder at a time with `--type backlog|epic|feature|story|task|quick|sprint`.
-The same procedure works before the first item.
+The same procedure works before the first item. Migration commands skip
+the interactive upgrade offer and use the checkout containing the project,
+ignoring inherited Git environment overrides.
 
 ```bash
 openplanr ids migrate --type backlog --to compact --dry-run
