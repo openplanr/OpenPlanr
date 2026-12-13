@@ -19,16 +19,18 @@ export async function resolveCodexDestination(profile, env) {
   const config = await readNativeConfig(
     join(profile.configDir || env.CODEX_HOME || join(env.HOME ?? '', '.codex'), 'config.toml'),
   );
-  // Config profiles, managed settings and automatic routing belong to Codex.
-  // Multiline TOML strings can contain apparent provider declarations.
-  if (config?.includes('"""') || config?.includes("'''")) return knownDestination();
-  const top = (config ?? '').split(/^\s*\[/mu)[0];
-  // A selected profile can override the provider. Escaped keys can hide the selector.
+  // Nested arrays can look like table headers, so check the entire file for profile selection.
+  // Multiline strings and JavaScript-only line breaks can expose apparent settings.
   if (
-    /^[ \t]*(?:profile|"profile"|'profile')[ \t]*=/mu.test(top) ||
-    /^[ \t]*"[^"\\\r\n]*\\[uU]/mu.test(top)
+    !config ||
+    config.includes('"""') ||
+    config.includes("'''") ||
+    /^\uFEFF|[\u2028\u2029]/u.test(config) ||
+    /^[ \t]*(?:profile|"profile"|'profile')[ \t]*=/mu.test(config) ||
+    /^[ \t]*"[^"\\\r\n]*\\[xuU]/mu.test(config)
   )
     return knownDestination();
+  const top = config.split(/^\s*\[/mu)[0];
   const selected =
     /^[ \t]*model_provider[ \t]*=[ \t]*(?:"([^"\\\r\n]+)"|'([^'\r\n]+)')[ \t]*(?:#[^\r\n]*)?\r?$/mu.exec(
       top,

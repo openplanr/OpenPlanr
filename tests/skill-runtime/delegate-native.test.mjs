@@ -465,6 +465,8 @@ base_url = "https://remote.example/v1"`;
     ['"profile" = "ci"', 'remote', 'local', 'native-managed'],
     ["'profile' = 'ci'", 'local', 'remote', 'native-managed'],
     ['"pro\\u0066ile" = "ci"', 'local', 'remote', 'native-managed'],
+    ['"pro\\x66ile" = "ci"', 'remote', 'local', 'native-managed'],
+    ['\uFEFFprofile = "ci"', 'local', 'remote', 'native-managed'],
     ['profile = "missing"', 'local', 'remote', 'native-managed'],
     ['# profile = "ci"', 'local', 'remote', 'local'],
     ['', 'remote', 'local', 'external'],
@@ -482,6 +484,30 @@ base_url = "https://remote.example/v1"`;
       assert.equal((await resolveCodexDestination({ configDir }, {})).class, expected);
     });
   }
+  for (const [fallback, override] of [
+    ['local', 'remote'],
+    ['remote', 'local'],
+  ]) {
+    for (const [label, selector] of [
+      ['nested array', 'matrix = [\n  [1, 2]\n]\n"profile" = "ci"'],
+      ['escaped key after array', 'matrix = [\n  [1]\n]\n"pro\\u0066ile" = "ci"'],
+      ['line separator', '# comment\u2028[example]\nprofile = "ci"'],
+      ['paragraph separator', "# comment\u2029[example]\n'profile' = 'ci'"],
+    ]) {
+      await t.test(`${label} with ${fallback} default`, async () => {
+        await writeFile(
+          join(configDir, 'config.toml'),
+          `model_provider = "${fallback}"\n${selector}\n${providers}\n[profiles.ci]\nmodel_provider = "${override}"\n`,
+        );
+        assert.equal((await resolveCodexDestination({ configDir }, {})).class, 'native-managed');
+      });
+    }
+  }
+  await writeFile(
+    join(configDir, 'config.toml'),
+    `# comment\u2028model_provider = "local"\n${providers}\n`,
+  );
+  assert.equal((await resolveCodexDestination({ configDir }, {})).class, 'native-managed');
 });
 
 test('diagnostics never infer an inactive provider and local model health remains diagnostic', async (t) => {
