@@ -660,7 +660,7 @@
         },
         {
           "path": "skills/investigate/references/backlog-filing.md",
-          "digest": "sha256:4e86fca9f2ad70ab1dfc7f0984009a1fb64e9459666093552c8405aa0d3084be"
+          "digest": "sha256:d3842422170e49a7b3e869c920b86aca3fdd1a9f9d8b0a1b656f846c500c61d9"
         }
       ]
     },
@@ -916,7 +916,7 @@
         },
         {
           "path": "skills/ship/references/backlog-filing.md",
-          "digest": "sha256:4e86fca9f2ad70ab1dfc7f0984009a1fb64e9459666093552c8405aa0d3084be"
+          "digest": "sha256:d3842422170e49a7b3e869c920b86aca3fdd1a9f9d8b0a1b656f846c500c61d9"
         },
         {
           "path": "skills/ship/references/return-contract.md",

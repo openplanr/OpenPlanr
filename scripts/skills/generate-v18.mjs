@@ -187,11 +187,13 @@ const sharedSkillResources = Object.freeze([
     destination: `skills/${skillId}/references/tracker-connections.md`,
     executable: false,
   })),
-  ...['backlog-item.mjs', 'backlog-item.d.mts'].map((name) => ({
-    source: `skills/shared/${name}`,
-    destination: `packages/cli/lib/${name}`,
-    executable: false,
-  })),
+  ...['backlog-item.mjs', 'backlog-item.d.mts', 'id-storage.mjs', 'id-storage.d.mts'].map(
+    (name) => ({
+      source: `skills/shared/${name}`,
+      destination: `packages/cli/lib/${name}`,
+      executable: false,
+    }),
+  ),
   ...findingsDestinations.flatMap((skillId) => [
     {
       source: 'skills/shared/backlog-filing.md',

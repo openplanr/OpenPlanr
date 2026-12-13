@@ -2,8 +2,8 @@ import type { Command } from 'commander';
 import { registerBacklogCommand } from '../backlog.js';
 import { registerChecklistCommand } from '../checklist.js';
 import { registerConfigCommand } from '../config-deterministic.js';
-import { registerEpicCommand } from '../epic.js';
-import { registerFeatureCommand } from '../feature.js';
+import { registerIdsCommand } from '../ids.js';
+import { registerEpicCommand, registerFeatureCommand } from '../planning-artifacts.js';
 import { registerQuickCommand } from '../quick.js';
 import { registerRulesCommand } from '../rules.js';
 import { registerSpecCommand } from '../spec.js';
@@ -17,6 +17,7 @@ export function registerPlanningCommands(program: Command): void {
   registerFeatureCommand(program);
   registerStoryCommand(program);
   registerTaskCommand(program);
+  registerIdsCommand(program);
   registerQuickCommand(program);
   registerSpecCommand(program);
   registerChecklistCommand(program);
