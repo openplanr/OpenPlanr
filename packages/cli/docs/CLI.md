@@ -255,6 +255,71 @@ Custom `backlog/backlog-item.md.hbs` templates receive `when`, `files`, and
 frontmatter; omitted files become `[]` and an omitted `when` key is removed.
 The custom template owns its body.
 
+### `openplanr ids migrate`
+
+By default each reservation creates a permanent empty marker under
+`.issued-ids/`. Keep markers if anyone still uses an older CLI, skill or script.
+An upgraded team can instead track one `.issued-ids` text file and a
+folder-local `.gitattributes` rule. Each line holds a JSON pair such as
+`["TEAM-123",42]`. The next reservation uses the highest number for each
+literal prefix across records and documents, even after deletion or a failed
+document write. Keep this file under version control with every reservation.
+If the ledger falls below a maximum in HEAD or the Git index, allocation and
+rollback stop. Reconcile each prefix with both versions before retrying.
+
+Stop all writers, reconcile outstanding branches and check for missing or
+ignored planning files first. Upgrade everyone who writes to the folder.
+Use a local Git checkout with writable Git metadata on the same filesystem,
+and a supported Node version with built-in SQLite. Choose one configured
+folder at a time with `--type backlog|epic|feature|story|task|quick|sprint`.
+The same procedure works before the first item.
+
+```bash
+openplanr ids migrate --type backlog --to compact --dry-run
+openplanr ids migrate --type backlog --to compact --apply <fingerprint>
+```
+
+Review the folder, document and marker counts and per-prefix maxima. Replace
+`<fingerprint>` with the preview's hash. Repeat the preview if the inventory
+changes. Apply retains the previous storage and attributes in the reported
+local Git backup directory. Keep that backup until verification succeeds.
+The command never stages or commits anything.
+
+Stage the old marker deletions, new ledger and folder attributes together.
+`git add -u` alone can omit the replacements. For the default backlog, inspect
+`git diff --cached --name-status`, `git show :.planr/backlog/.issued-ids` and
+`git check-attr --cached merge -- .planr/backlog/.issued-ids`. Expect the
+preview maxima and `union`. Commit as one change. Verify the same files and
+rule in a fresh clone before resuming work.
+
+Concurrent writers coordinate only within one worktree. Independent branches,
+worktrees and clones can issue the same number. The scoped Git union rule
+can preserve several maxima. The next reservation reduces duplicate records
+to the largest value. Review merges for lost reservations and duplicate
+documents, especially when formats differ. Older writers can reuse numbers
+during a mixed merge. Never choose a lower maximum or discard displaced files.
+
+If interrupted, keep writers stopped. Inspect `.issued-ids.migrating` for
+the backup path. Save any partial results separately. Restore the original
+storage and attributes from the backup, retaining originals still in place
+if the move never happened. For a previously absent file remove only its
+verified replacement. Reconcile any newer reservations before removing the
+transition marker and repeating the preview. Never restore an old backup
+over subsequent allocations.
+
+To return to markers, stop writers again and run both steps below. Rollback
+creates every marker through each **current** maximum, including gaps and IDs
+reserved since conversion. Preview and apply both refuse more than 100,000
+markers per folder or any marker Git would ignore. Check disk space and fix
+ignore rules before retrying. Stage and
+verify all markers and the removal of the compact rule and ledger together
+before allowing older clients back.
+
+```bash
+openplanr ids migrate --type backlog --to legacy --dry-run
+openplanr ids migrate --type backlog --to legacy --apply <fingerprint>
+```
+
 ### `openplanr sprint` refinement
 
 The `planr:sprint` skill judges every open item and selects a sprint; these commands store what it decides. Sprint statuses are `planned`, `active` and `closed`.

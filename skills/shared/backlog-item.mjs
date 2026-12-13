@@ -5,6 +5,7 @@
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { reserveCompact } from './id-storage.mjs';
 
 /** Holds one empty file per issued ID, so the ID of a removed artifact is never issued again. */
 const ISSUED_IDS_DIR = '.issued-ids';
@@ -17,6 +18,8 @@ export const CLI_HINT = `Install the OpenPlanr CLI to manage these items: ${CLI_
 
 /** @type {typeof import('./backlog-item.d.mts').reserveNextId} */
 export async function reserveNextId(dir, prefix) {
+  const compact = await reserveCompact(dir, prefix);
+  if (compact) return compact;
   const issuedDir = join(dir, ISSUED_IDS_DIR);
   await mkdir(issuedDir, { recursive: true });
   const pattern = new RegExp(`^${prefix.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')}-(\\d{3,})`, 'u');
