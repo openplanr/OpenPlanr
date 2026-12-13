@@ -20,16 +20,34 @@ export async function resolveCodexDestination(profile, env) {
     join(profile.configDir || env.CODEX_HOME || join(env.HOME ?? '', '.codex'), 'config.toml'),
   );
   // Config profiles, managed settings and automatic routing belong to Codex.
+  // Multiline TOML strings can contain apparent provider declarations.
+  if (config?.includes('"""') || config?.includes("'''")) return knownDestination();
   const top = (config ?? '').split(/^\s*\[/mu)[0];
-  const provider = /^\s*model_provider\s*=\s*["']([^"']+)["']/mu.exec(top)?.[1];
+  // A selected profile can override the provider. Escaped keys can hide the selector.
+  if (
+    /^[ \t]*(?:profile|"profile"|'profile')[ \t]*=/mu.test(top) ||
+    /^[ \t]*"[^"\\\r\n]*\\[uU]/mu.test(top)
+  )
+    return knownDestination();
+  const selected =
+    /^[ \t]*model_provider[ \t]*=[ \t]*(?:"([^"\\\r\n]+)"|'([^'\r\n]+)')[ \t]*(?:#[^\r\n]*)?\r?$/mu.exec(
+      top,
+    );
+  const provider = selected?.[1] ?? selected?.[2];
   if (!provider) return knownDestination();
-  const sections = [
-    ...config.matchAll(
-      /^\s*\[model_providers\.(?:["']([^"']+)["']|([A-Za-z0-9_-]+))\]\s*([\s\S]*?)(?=^\s*\[|$)/gmu,
-    ),
-  ];
-  const section = sections.find((match) => (match[1] ?? match[2]) === provider);
-  const endpoint = section && /^\s*base_url\s*=\s*["']([^"']+)["']/mu.exec(section[3])?.[1];
+  const section = config.split(/(?=^[ \t]*\[)/mu).find((block) => {
+    const header =
+      /^[ \t]*\[model_providers\.(?:"([^"\\\r\n]+)"|'([^'\r\n]+)'|([A-Za-z0-9_-]+))\][ \t]*(?:#[^\r\n]*)?\r?$/mu.exec(
+        block,
+      );
+    return header && (header[1] ?? header[2] ?? header[3]) === provider;
+  });
+  const url =
+    section &&
+    /^[ \t]*base_url[ \t]*=[ \t]*(?:"([^"\\\r\n]+)"|'([^'\r\n]+)')[ \t]*(?:#[^\r\n]*)?\r?$/mu.exec(
+      section,
+    );
+  const endpoint = url?.[1] ?? url?.[2];
   return knownDestination(endpoint);
 }
 
