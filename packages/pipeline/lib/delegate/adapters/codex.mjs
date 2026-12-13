@@ -14,23 +14,42 @@ import {
   readNativeConfig,
 } from './native.mjs';
 
+// A bracket at the start of a line can also open a nested array.
+function topLevelSettings(config) {
+  const settings = [];
+  let depth = 0;
+  for (const line of config.split('\n')) {
+    if (depth === 0) {
+      if (/^[ \t]*\[/u.test(line)) break;
+      settings.push(line);
+    }
+    const syntax = line.replace(/"(?:[^"\\]|\\.)*"|'[^']*'|#.*/gu, '');
+    for (const bracket of syntax.match(/[[\]{}]/gu) ?? []) {
+      depth += bracket === '[' || bracket === '{' ? 1 : -1;
+    }
+  }
+  return depth === 0 ? settings.join('\n') : '';
+}
+
 export async function resolveCodexDestination(profile, env) {
   if (env.OPENAI_BASE_URL) return knownDestination(env.OPENAI_BASE_URL);
   const config = await readNativeConfig(
     join(profile.configDir || env.CODEX_HOME || join(env.HOME ?? '', '.codex'), 'config.toml'),
   );
-  // Nested arrays can look like table headers, so check the entire file for profile selection.
   // Multiline strings and JavaScript-only line breaks can expose apparent settings.
   if (
     !config ||
     config.includes('"""') ||
     config.includes("'''") ||
-    /^\uFEFF|[\u2028\u2029]/u.test(config) ||
-    /^[ \t]*(?:profile|"profile"|'profile')[ \t]*=/mu.test(config) ||
-    /^[ \t]*"[^"\\\r\n]*\\[xuU]/mu.test(config)
+    /^\uFEFF|[\u2028\u2029]/u.test(config)
   )
     return knownDestination();
-  const top = config.split(/^\s*\[/mu)[0];
+  const top = topLevelSettings(config);
+  if (
+    /^[ \t]*(?:profile|"profile"|'profile')[ \t]*=/mu.test(top) ||
+    /^[ \t]*"[^"\\\r\n]*\\[xuU]/mu.test(top)
+  )
+    return knownDestination();
   const selected =
     /^[ \t]*model_provider[ \t]*=[ \t]*(?:"([^"\\\r\n]+)"|'([^'\r\n]+)')[ \t]*(?:#[^\r\n]*)?\r?$/mu.exec(
       top,

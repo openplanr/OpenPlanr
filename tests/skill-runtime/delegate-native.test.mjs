@@ -484,12 +484,26 @@ base_url = "https://remote.example/v1"`;
       assert.equal((await resolveCodexDestination({ configDir }, {})).class, expected);
     });
   }
+  for (const [table, key, provider, origin] of [
+    ['model_providers.local.http_headers', 'profile', 'local', 'http://127.0.0.1:1234'],
+    ['mcp_servers.example.env', '"profile"', 'local', 'http://127.0.0.1:1234'],
+    ['mcp_servers."other".env', "'profile'", 'remote', 'https://remote.example'],
+  ]) {
+    await t.test(`unrelated ${table} key preserves ${provider}`, async () => {
+      await writeFile(
+        join(configDir, 'config.toml'),
+        `model_provider = "${provider}"\n[${table}] # settings\n${key} = "ci"\n${providers}\n`,
+      );
+      assert.equal((await resolveCodexDestination({ configDir }, {})).origin, origin);
+    });
+  }
   for (const [fallback, override] of [
     ['local', 'remote'],
     ['remote', 'local'],
   ]) {
     for (const [label, selector] of [
       ['nested array', 'matrix = [\n  [1, 2]\n]\n"profile" = "ci"'],
+      ['table-like array', 'matrix = [ # ]\n  ["]#"],\n  [true]\n]\nprofile = "ci"'],
       ['escaped key after array', 'matrix = [\n  [1]\n]\n"pro\\u0066ile" = "ci"'],
       ['line separator', '# comment\u2028[example]\nprofile = "ci"'],
       ['paragraph separator', "# comment\u2029[example]\n'profile' = 'ci'"],
