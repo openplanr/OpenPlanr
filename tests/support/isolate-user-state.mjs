@@ -2,15 +2,17 @@
  * Points every user-state location, and the temp folder, at a per-run folder before any test runs.
  * Load it first: `node --import <this file> --test ...`, a vitest setup file, or an import
  * at the top of a test runner, so child processes inherit the same environment.
- * The run folder is removed on exit and on SIGINT/SIGTERM; a later run removes the folders of runs
- * that were killed outright.
+ * The run folder is removed on exit; a later run removes the folders of runs that died by signal.
  */
 import { existsSync, mkdirSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir, userInfo } from 'node:os';
 import { join } from 'node:path';
-import { createRunFolder, sweepDeadRunFolders, TEST_TEMP_PARENT } from './temp-dir.mjs';
+import { createRunFolder, ensureTestParent, sweepDeadRunFolders } from './temp-dir.mjs';
 
 const MARKER = 'OPENPLANR_TEST_ISOLATED_HOME';
+
+/** The folder this process created and removes on exit; undefined when an outer run owns it. */
+export let ownedRunFolder;
 
 function playwrightCache(realHome) {
   if (process.platform === 'darwin') return join(realHome, 'Library', 'Caches', 'ms-playwright');
@@ -22,8 +24,7 @@ function playwrightCache(realHome) {
 if (!process.env[MARKER]) {
   const realHome = userInfo().homedir;
   // Not resolved: tests have always seen `os.tmpdir()` as the OS reports it.
-  const parent = join(tmpdir(), TEST_TEMP_PARENT);
-  mkdirSync(parent, { recursive: true });
+  const { parent, fallback } = ensureTestParent(tmpdir());
   sweepDeadRunFolders(parent);
   const run = createRunFolder(parent);
   const home = join(realpathSync(run), 'h');
@@ -58,11 +59,6 @@ if (!process.env[MARKER]) {
     mkdirSync(process.env.APPDATA, { recursive: true });
   }
   process.env[MARKER] = home;
-  const removeRun = () => rmSync(run, { recursive: true, force: true, maxRetries: 3 });
-  process.on('exit', removeRun);
-  for (const signal of ['SIGINT', 'SIGTERM'])
-    process.once(signal, () => {
-      removeRun();
-      process.kill(process.pid, signal);
-    });
+  ownedRunFolder = fallback ? parent : run;
+  process.on('exit', () => rmSync(ownedRunFolder, { recursive: true, force: true, maxRetries: 3 }));
 }
