@@ -14,8 +14,11 @@ expect.addEqualityTesters([byteBufferEquality]);
 // The vitest pool ends workers with SIGTERM, which skips the exit handler.
 if (ownedRunFolder) {
   process.once('SIGTERM', () => {
-    rmSync(ownedRunFolder, { recursive: true, force: true, maxRetries: 3 });
-    process.kill(process.pid, 'SIGTERM');
+    try {
+      rmSync(ownedRunFolder, { recursive: true, force: true, maxRetries: 3 });
+    } finally {
+      process.kill(process.pid, 'SIGTERM');
+    }
   });
 }
 

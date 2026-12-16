@@ -3,6 +3,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import {
   chmodSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   readdirSync,
   realpathSync,
@@ -151,9 +152,11 @@ test('the sweep never follows a symlink named like a run folder', () => {
   const parent = parentOf(tmp);
   mkdirSync(parent, { recursive: true });
   writeFileSync(path.join(outside, 'precious'), 'x');
-  symlinkSync(outside, path.join(parent, `${deadPid()}-abc`), 'dir');
+  const link = path.join(parent, `${deadPid()}-abc`);
+  symlinkSync(outside, link, 'dir');
   const result = startRun(tmp);
   assert.equal(result.status, 0, result.stderr);
+  assert.ok(lstatSync(link).isSymbolicLink());
   assert.ok(existsSync(path.join(outside, 'precious')));
 });
 
