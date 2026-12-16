@@ -242,6 +242,7 @@ export async function prepareDelegateRun({
     const helper = await snapshotHelper(runPath);
     await updateRunRecord(runId, { helper }, { directory: privateDirectory });
     const capsulePath = await writeContextCapsule(capsule, {
+      singleRead: prepared.profile.kind !== 'generic',
       directory: join(runPath, 'capsule'),
       repositoryRoot: root,
     });

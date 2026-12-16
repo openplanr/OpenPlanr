@@ -11,24 +11,46 @@ CLI. The delegate investigates, implements, builds, tests and corrects. You own 
 scope, the brief, independent review, acceptance and integration. Ordinary
 implementation stays with `planr-ship`.
 
-Without a profile, use the native loop below. A saved profile runs only through
-[the CLI path](references/openplanr-cli.md), which also adds the capsule, custody,
-recorded checks and resume when the user wants them.
+When regression coverage is requested, ask while writing the initial handoff:
+which plausible wrong implementation would pass the obvious tests? Put one or
+two concrete examples in the worker’s brief (the `request` on a recorded run),
+with an input and the observable result that would distinguish each one. Choose
+them from the task contract and the behavior existing callers rely on.
+
+## Choose a destination
+
+If the user named a runtime or profile, probe that choice directly. Otherwise ask
+**Which runtime or profile should handle this task?** Use the host's structured
+chooser when available. Present both routes together:
+
+- **Another runtime.** Offer the other installed engines from `result.host.engines`
+  by name (Claude Code, Codex CLI or Cursor).
+- **Another profile on this runtime.** Offer named profiles from `result.profiles`
+  for the current engine, local-model ones included. Keep profiles for other
+  engines selectable under their runtime. Label each profile with its name,
+  `kind`, `selectedModel` when known, and reported `destination.class`.
+
+Use `openplanr delegate probe --json` for discovery when installed. Identify the
+current runtime from the host. If the active profile is known, exclude it from
+the alternate profiles; otherwise show names and let the user identify theirs.
+If a route has no available destination, show why. If the CLI is missing, check
+which native commands are installed and explain that saved profiles need OpenPlanr.
+Proceed only with the destination the user chose.
+
+When `openplanr` is available, probe the selection with
+`echo '{"repositoryRoot":"<root>","engine":"<claude|codex|cursor>"}' | openplanr delegate probe --input - --json`,
+or use `"profile":"<name>"` in place of `engine`. Inspect `result.selected.identity`
+(missing means sign-in was not checked) and `result.selected.destination.class`.
+For a local run, verify the effective destination and never fall back to a cloud model.
+Without `openplanr`, a local run cannot
+be confirmed: stop and ask the user to install it. Sign-in stays in each engine's own CLI.
+
+A saved profile runs only through [the CLI path](references/openplanr-cli.md).
+Pass the exact selected profile name to both probe and prepare. Use that path
+also when the user requests recorded context, custody, checks or resume.
+For an engine default, use the native loop below.
 
 ## Native loop
-
-Agree the engine, model and optional profile with the user first. When `openplanr` is on
-`PATH`, run `openplanr delegate probe --json` and offer `result.profiles` (saved profiles,
-local-model ones included) alongside the installed engines, each labelled with its `kind`,
-`selectedModel` (none means the native default) and `destination.class`. Then probe the
-choice with
-`echo '{"repositoryRoot":"<root>","engine":"<claude|codex|cursor>"}' | openplanr delegate probe --input - --json`,
-or `"profile":"<name>"` in place of `engine`, and read `result.selected.identity` (missing
-means sign-in was not checked) and `result.selected.destination.class`. A profile's name
-does not prove local routing: for a local run, rely on the probe's destination; if it is
-not local, stop, and never fall back to a cloud model. If `openplanr` is missing, run the
-engine with its own default sign-in and no profile. Without `openplanr`, a local run cannot
-be confirmed: stop and ask the user to install it. Sign-in stays in each engine's own CLI.
 
 1. **Worktree.** From a clean base, `git worktree add -b planr-delegate/<slug> <dir> HEAD`
    with `<dir>` outside the checkout. Copy any uncommitted parent file the task needs,

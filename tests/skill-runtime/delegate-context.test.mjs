@@ -609,6 +609,71 @@ test('dummy literals do not exempt recognizable credentials or credential files'
   );
 });
 
+test('small native indexes carry each required text in verified order and keep optional bytes external', async (t) => {
+  const root = await fixture(t);
+  const parent = await mkdtemp(join(tmpdir(), 'planr-small-index-'));
+  t.after(() => rm(parent, { recursive: true, force: true }));
+  const source = '  café\r\n"quoted"\t\n';
+  await put(root, 'small.txt', source);
+  await put(root, 'optional.txt', 'unneeded details');
+  const capsule = await buildContextCapsule({
+    repositoryRoot: root,
+    request: 'Fix the example.',
+    selectedFiles: ['small.txt'],
+    optionalFiles: ['optional.txt'],
+  });
+  const path = await writeContextCapsule(capsule, {
+    directory: join(parent, 'capsule'),
+    repositoryRoot: root,
+    singleRead: true,
+  });
+  const location = join(parent, 'capsule/readable/index.json');
+  const index = JSON.parse(await readFile(location, 'utf8'));
+  assert.equal(index.handoff.request, capsule.request);
+  assert.deepEqual(
+    index.inventory.map((entry) => entry.readablePath),
+    capsule.readingOrder,
+  );
+  for (const entry of index.inventory) {
+    if (entry.required)
+      assert.deepEqual(Buffer.from(entry.content), await readFile(join(root, entry.path)));
+    else assert.equal(entry.content, undefined);
+  }
+  assert.equal((await validateContextMirror(path, capsule)).status, 'verified');
+  index.inventory.find((entry) => entry.path === 'small.txt').content = 'changed';
+  await writeFile(location, JSON.stringify(index));
+  await assert.rejects(validateContextMirror(path, capsule), { code: 'E_CAPSULE_MIRROR' });
+});
+
+test('binary and oversized native handoffs retain the complete individual mirrors', async (t) => {
+  const root = await fixture(t);
+  const parent = await mkdtemp(join(tmpdir(), 'planr-large-index-'));
+  t.after(() => rm(parent, { recursive: true, force: true }));
+  for (const [name, bytes] of [
+    ['binary', Buffer.from([0xff])],
+    ['nul', Buffer.from('a\0b')],
+    ['escaped', Buffer.from('"'.repeat(5000))],
+    ['large', Buffer.alloc(9000, 65)],
+  ]) {
+    await put(root, name, bytes);
+    const capsule = await buildContextCapsule({
+      repositoryRoot: root,
+      request: 'Fix the example.',
+      selectedFiles: [name],
+    });
+    const directory = join(parent, name);
+    const path = await writeContextCapsule(capsule, {
+      directory,
+      repositoryRoot: root,
+      singleRead: true,
+    });
+    const index = JSON.parse(await readFile(join(directory, 'readable/index.json'), 'utf8'));
+    assert.equal(index.handoff, undefined);
+    assert.deepEqual(await readFile(join(directory, 'readable/project', name)), bytes);
+    assert.equal((await validateContextMirror(path, capsule)).status, 'verified');
+  }
+});
+
 test('reading order prioritizes requirements without removing or truncating any required source', async (t) => {
   const root = await fixture(t);
   await put(root, 'background.md', 'Optional background\n');

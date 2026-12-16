@@ -14,22 +14,61 @@ import {
   readNativeConfig,
 } from './native.mjs';
 
+// A bracket at the start of a line can also open a nested array.
+function topLevelSettings(config) {
+  const settings = [];
+  let depth = 0;
+  for (const line of config.split('\n')) {
+    if (depth === 0) {
+      if (/^[ \t]*\[/u.test(line)) break;
+      settings.push(line);
+    }
+    const syntax = line.replace(/"(?:[^"\\]|\\.)*"|'[^']*'|#.*/gu, '');
+    for (const bracket of syntax.match(/[[\]{}]/gu) ?? []) {
+      depth += bracket === '[' || bracket === '{' ? 1 : -1;
+    }
+  }
+  return depth === 0 ? settings.join('\n') : '';
+}
+
 export async function resolveCodexDestination(profile, env) {
   if (env.OPENAI_BASE_URL) return knownDestination(env.OPENAI_BASE_URL);
   const config = await readNativeConfig(
     join(profile.configDir || env.CODEX_HOME || join(env.HOME ?? '', '.codex'), 'config.toml'),
   );
-  // Config profiles, managed settings and automatic routing belong to Codex.
-  const top = (config ?? '').split(/^\s*\[/mu)[0];
-  const provider = /^\s*model_provider\s*=\s*["']([^"']+)["']/mu.exec(top)?.[1];
+  // Multiline strings and JavaScript-only line breaks can expose apparent settings.
+  if (
+    !config ||
+    config.includes('"""') ||
+    config.includes("'''") ||
+    /^\uFEFF|[\u2028\u2029]/u.test(config)
+  )
+    return knownDestination();
+  const top = topLevelSettings(config);
+  if (
+    /^[ \t]*(?:profile|"profile"|'profile')[ \t]*=/mu.test(top) ||
+    /^[ \t]*"[^"\\\r\n]*\\[xuU]/mu.test(top)
+  )
+    return knownDestination();
+  const selected =
+    /^[ \t]*model_provider[ \t]*=[ \t]*(?:"([^"\\\r\n]+)"|'([^'\r\n]+)')[ \t]*(?:#[^\r\n]*)?\r?$/mu.exec(
+      top,
+    );
+  const provider = selected?.[1] ?? selected?.[2];
   if (!provider) return knownDestination();
-  const sections = [
-    ...config.matchAll(
-      /^\s*\[model_providers\.(?:["']([^"']+)["']|([A-Za-z0-9_-]+))\]\s*([\s\S]*?)(?=^\s*\[|$)/gmu,
-    ),
-  ];
-  const section = sections.find((match) => (match[1] ?? match[2]) === provider);
-  const endpoint = section && /^\s*base_url\s*=\s*["']([^"']+)["']/mu.exec(section[3])?.[1];
+  const section = config.split(/(?=^[ \t]*\[)/mu).find((block) => {
+    const header =
+      /^[ \t]*\[model_providers\.(?:"([^"\\\r\n]+)"|'([^'\r\n]+)'|([A-Za-z0-9_-]+))\][ \t]*(?:#[^\r\n]*)?\r?$/mu.exec(
+        block,
+      );
+    return header && (header[1] ?? header[2] ?? header[3]) === provider;
+  });
+  const url =
+    section &&
+    /^[ \t]*base_url[ \t]*=[ \t]*(?:"([^"\\\r\n]+)"|'([^'\r\n]+)')[ \t]*(?:#[^\r\n]*)?\r?$/mu.exec(
+      section,
+    );
+  const endpoint = url?.[1] ?? url?.[2];
   return knownDestination(endpoint);
 }
 
