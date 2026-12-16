@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
-import test from 'node:test';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import test, { after } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import { launchBrowser } from '../../../../tests/support/browser-launcher.mjs';
+import { createTempDir, removeTempDirs } from '../../../../tests/support/temp-dir.mjs';
 import {
   assertBrandGalleryEvidence,
   brandGalleryStates,
@@ -16,8 +16,10 @@ import {
   recordBrandGalleryEvidence,
 } from '../helpers/brand-gallery-fixture.mjs';
 
+after(removeTempDirs);
+
 function createEvidenceDirectory(t) {
-  const directory = mkdtempSync(join(tmpdir(), 'openplanr-brand-gallery-'));
+  const directory = createTempDir('openplanr-brand-gallery-');
   t.diagnostic(`Gallery evidence: ${directory}`);
   return directory;
 }
