@@ -35,7 +35,11 @@ kept under `${XDG_STATE_HOME:-~/.local/state}/openplanr/goals/<session>/`
      Monitor, skills and MCP tools).
 
    At each Stop the hook runs the checks in a read-only copy, with network
-   access and reads of the goal and transcript folders denied. Visible checks
+   access and reads of the goal and transcript folders denied. Python runs in
+   isolated mode with the checkout after the standard library, and a patch
+   that adds or changes a module named like a standard-library module, such
+   as `unittest.py`, fails with that reason. A repository whose tests rely on
+   such a module cannot use a goal. Visible checks
    run before the held-out file is copied in. A failure, including an
    exception or import error in the patch, returns its output (held-out
    failures name only the case) and the session continues.
