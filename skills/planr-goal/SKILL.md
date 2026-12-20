@@ -49,8 +49,9 @@ Otherwise prepare before any edit to the files you will change:
       {"argv": ["python3", "<regression test file>"], "cases": {}}]}
    ```
 
-   If prepare asks for a corrected held-out check, dispatch `goal-checks` once
-   more with that reason, then prepare again. Any other prepare failure ends the
+   If prepare asks for a corrected held-out check, it has removed the rejected
+   file: dispatch `goal-checks` once more with that reason to write a new one,
+   then prepare again. Any other prepare failure ends the
    goal: report it.
 6. **Implement.** Follow the handoff prepare prints. Edit only the files in
    scope and run no tests or shell commands. End your turn with `APP_READY` and

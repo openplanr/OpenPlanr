@@ -212,6 +212,30 @@ describe.skipIf(process.platform !== 'darwin')('Goal PreToolUse guard', () => {
     await expect(f.prepare()).rejects.toThrow('.cache/later');
   });
 
+  test('lets the checks agent write the sealed directory but never read it', async () => {
+    const f = goalFixture();
+    f.start();
+    const { decision, tool } = f;
+    const agent = { agent: 'planr:goal-checks' };
+    const file = join(f.sealedDir, 'held_out.py');
+    expect(await decision(tool('Write', { file_path: join(f.sealedDir, 'new.py') }, agent))).toBe(
+      'allow',
+    );
+    for (const call of [
+      tool('Read', { file_path: file }, agent),
+      tool('Edit', { file_path: file, old_string: 'a', new_string: 'b' }, agent),
+      tool('Grep', { pattern: 'x', path: f.sealedDir }, agent),
+      tool('Glob', { pattern: '*.py', path: f.sealedDir }, agent),
+    ]) {
+      const output = await call;
+      expect(output.hookSpecificOutput?.permissionDecision).toBe('deny');
+      expect(output.hookSpecificOutput?.permissionDecisionReason).toContain('only write');
+    }
+    expect(
+      await decision(tool('Read', { file_path: join(f.root, 'app.txt') }, agent)),
+    ).toBeUndefined();
+  });
+
   test('fails closed when the guard cannot read the goal state', async () => {
     const f = goalFixture();
     f.start();

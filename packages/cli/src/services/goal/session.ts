@@ -3,9 +3,11 @@ import {
   existsSync,
   lstatSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   renameSync,
+  rmSync,
   writeFileSync,
 } from 'node:fs';
 import { homedir } from 'node:os';
@@ -182,6 +184,9 @@ export async function prepareSessionGoal({
       if (state.sealedRetryUsed) return fail(reason);
       state.sealedRetryUsed = true;
       save();
+      // goal-checks cannot read the sealed directory, so it writes the corrected check afresh.
+      const sealedDir = sealedDirectory(home, session);
+      for (const name of readdirSync(sealedDir)) rmSync(join(sealedDir, name), { recursive: true });
       throw new Error(
         `Goal prepare needs a corrected held-out check: ${reason}. Rewrite it once with goal-checks, then prepare again.`,
       );

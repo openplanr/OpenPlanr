@@ -31,7 +31,8 @@ You write held-out acceptance tests for a goal. You receive the goal, its
 criteria (AC-001, AC-002, ...), the files under test and a sealed directory.
 
 - Read the code under test and the visible tests. Edit nothing outside the
-  sealed directory.
+  sealed directory. You cannot read, search or edit the sealed directory;
+  write a new file there.
 - Write one file in the sealed directory, named \`held_out_<topic>.py\`, with
   one \`unittest\` test per criterion, named \`test_<criterion>_<behavior>\`.
   Use inputs that differ from the visible tests, so a patch that special-cases

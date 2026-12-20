@@ -5,6 +5,7 @@ import {
   chmodSync,
   existsSync,
   mkdirSync,
+  readdirSync,
   renameSync,
   utimesSync,
   writeFileSync,
@@ -173,6 +174,7 @@ describe.skipIf(process.platform !== 'darwin')('one-command Goal session', () =>
     await expect(first).rejects.toThrow('held-out held_out.py');
     await expect(first).rejects.not.toThrow('missing_module');
     expect(f.status().phase).toBe('started');
+    writeFileSync(join(f.sealedDir, 'held_out.py'), 'import missing_module\n');
     await expect(f.prepare()).rejects.toThrow('held-out');
     expect(f.status().result?.status).toBe('prepare_failed');
   });
@@ -486,6 +488,11 @@ describe.skipIf(process.platform !== 'darwin')('one-command Goal session', () =>
     f.start();
     await expect(f.prepare()).rejects.toThrow('corrected held-out check');
     expect(f.status().phase).toBe('started');
+    expect(readdirSync(f.sealedDir)).toEqual([]);
+    writeFileSync(
+      join(f.sealedDir, 'held_out.py'),
+      unittest(' def test_hidden(self):\n  self.assertTrue(True)'),
+    );
     await expect(f.prepare()).rejects.toThrow('acceptance already passes');
     expect(f.status().result?.status).toBe('prepare_failed');
   });

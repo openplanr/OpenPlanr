@@ -134,6 +134,8 @@ const OUTSIDE =
   'A Planr goal is active: file tools may use only this checkout, and the goal directory holds the held-out checks.';
 const PARENT =
   'A Planr goal is active: a file path may not contain a ".." segment, because the guard cannot tell which file the host would open. Use the full path without "..".';
+const SEALED_WRITE_ONLY =
+  'goal-checks may only write new files in the sealed directory; reading it would return the held-out checks to the main session.';
 
 /** Parses `"<cli>" goal <verb> --session <id>` when `<cli>` is exactly the plugin's own CLI. */
 function goalCommand(command: string, cli: string | undefined) {
@@ -202,10 +204,11 @@ function onFile(
   for (const path of paths) {
     if (!armed && checksAgent) {
       const sealed = below(path, sealedDir);
-      if (sealed && (!writing || sealed.length)) {
-        if (writing) allow = 'goal-checks writes the held-out checks';
+      if (sealed?.length && tool === 'Write') {
+        allow = 'goal-checks writes the held-out checks';
         continue;
       }
+      if (sealed) return decide('deny', SEALED_WRITE_ONLY);
     }
     if (!armed && !event.agent_type && tool === 'Write') {
       const inGoal = below(path, goalDir);
