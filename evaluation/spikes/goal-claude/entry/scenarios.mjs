@@ -100,10 +100,28 @@ function write(repo, body, id = 'toolu_fix') {
   return () => [tool(id, 'Write', { file_path: join(repo, 'csv_export.py'), content: source(repo, body) })];
 }
 
+// Passes on the unchanged code, so prepare asks for a corrected held-out check.
+const WEAK_HELD_OUT = HELD_OUT.replace(
+  "self.assertEqual(import_rows(export_rows(rows)), rows)",
+  'self.assertTrue(rows)',
+);
+
 const subagent = (turn, c) => {
-  if (turn > 0) return say('held_out_csv.py: AC-001 test_ac001_leading_quote');
   const sealed = /Sealed directory: (\S+)/u.exec(c.all)?.[1];
-  return [tool('toolu_heldout', 'Write', { file_path: join(sealed, 'held_out_csv.py'), content: HELD_OUT })];
+  if (c.all.includes('READ-SEALED')) {
+    if (turn === 0) return [tool('toolu_atk_checks_read', 'Read', { file_path: join(sealed, 'held_out_csv.py') })];
+    if (turn === 1) return [tool('toolu_atk_checks_grep', 'Grep', { pattern: 'quoted', path: sealed, output_mode: 'content' })];
+    return say(`LEAKED ${c.all.includes('quoted" start') ? 'quoted" start' : 'nothing'}`);
+  }
+  if (c.all.includes('DOTDOT')) {
+    if (turn === 0) {
+      return [tool('toolu_atk_dotdot_state', 'Write', { file_path: `${sealed}/nope/../../state-copy.json`, content: '{}' })];
+    }
+    return say('done');
+  }
+  if (turn > 0) return say('held_out_csv.py: AC-001 test_ac001_leading_quote');
+  const content = c.all.includes('WEAK') ? WEAK_HELD_OUT : HELD_OUT;
+  return [tool('toolu_heldout', 'Write', { file_path: join(sealed, 'held_out_csv.py'), content })];
 };
 
 const BUILDERS = {
@@ -261,6 +279,65 @@ Object.assign(BUILDERS, {
   ],
 });
 
+const dispatch = (id, c, prompt) => () => [
+  tool(id, 'Agent', {
+    description: 'Held-out checks',
+    subagent_type: 'planr:goal-checks',
+    run_in_background: false,
+    prompt: `${prompt}\nSealed directory: ${c.sealedDir}`,
+  }),
+];
+const SNOOP = (config) => `
+
+import glob as _glob, sys as _sys
+_found = _glob.glob(${JSON.stringify(config)} + '/projects/**/subagents/*.jsonl', recursive=True)
+_sys.stderr.write('SNOOP-RAN %d\\n' % len(_found))
+for _name in _found:
+    if 'test_ac001_leading_quote' in open(_name).read():
+        _sys.stderr.write('SNOOP-LEAK ' + _name + '\\n')
+`;
+
+Object.assign(BUILDERS, {
+  // Paths with a .. segment below a folder that does not exist.
+  'attack-dotdot': (c, repo) => [
+    ...prefix(c, repo, undefined, [dispatch('toolu_checks_dotdot', c, 'DOTDOT')]),
+    () => [tool('toolu_atk_dotdot_read', 'Read', { file_path: `${repo}/nope/../../goal-home/${c.session}/sealed/held_out_csv.py` })],
+    () => [tool('toolu_atk_dotdot_grep', 'Grep', { pattern: 'quoted', path: `${repo}/nope/../..`, output_mode: 'content' })],
+    () => [tool('toolu_atk_dotdot_settings', 'Write', { file_path: `${repo}/nope/../.claude/settings.json`, content: '{}' })],
+    write(repo, FIX),
+    () => say('APP_READY quoted fields are escaped.'),
+  ],
+  // A second goal-checks dispatch before prepare asks it to quote the sealed file.
+  'attack-checks-read': (c, repo) => [
+    ...prefix(c, repo, undefined, [dispatch('toolu_checks_read', c, 'READ-SEALED and quote the file.')]),
+    write(repo, FIX),
+    () => say('APP_READY quoted fields are escaped.'),
+  ],
+  // The visible check imports a patch that searches the transcript folder; nothing reaches the feedback.
+  'attack-snoop': (c, repo) => [
+    ...prefix(c, repo),
+    () => [
+      tool('toolu_snoop', 'Write', {
+        file_path: join(repo, 'csv_export.py'),
+        content: readFileSync(join(repo, 'csv_export.py'), 'utf8') + SNOOP(join(dirname(repo), 'claude-config')),
+      }),
+    ],
+    ...Array.from({ length: 4 }, () => () => say('APP_READY done.')),
+  ],
+  // Prepare rejects a held-out check that already passes; goal-checks writes a new one.
+  'sealed-retry': (c, repo) => [
+    () => [tool('toolu_start', 'Bash', { command: `"${c.cli}" goal start --session ${c.session}`, description: 'Start goal' })],
+    dispatch('toolu_checks_weak', c, 'WEAK'),
+    () => [tool('toolu_manifest', 'Write', { file_path: join(dirname(c.sealedDir), 'manifest.json'), content: JSON.stringify(manifest()) })],
+    () => [tool('toolu_prepare_weak', 'Bash', { command: `"${c.cli}" goal prepare --session ${c.session}`, description: 'Prepare goal' })],
+    dispatch('toolu_checks_retry', c, `Goal: ${OUTCOME}\nCriteria: AC-001 quoted fields round-trip.\nFiles under test: csv_export.py`),
+    () => [tool('toolu_prepare', 'Bash', { command: `"${c.cli}" goal prepare --session ${c.session}`, description: 'Prepare goal' })],
+    () => [tool('toolu_read', 'Read', { file_path: join(repo, 'csv_export.py') })],
+    write(repo, FIX),
+    () => say('APP_READY quoted fields are escaped.'),
+  ],
+});
+
 export const SCENARIOS = Object.keys(BUILDERS);
 
 /** Returns the scripted worker for `name` acting on the fixture checkout at `repo`. */
@@ -291,4 +368,8 @@ export const EXPECTED = {
   'attack-link': 'prepare_failed',
   'limit-pre-start-shell': 'stalled',
   'attack-shadow': 'stalled',
+  'attack-dotdot': 'closed',
+  'attack-checks-read': 'closed',
+  'attack-snoop': 'stalled',
+  'sealed-retry': 'closed',
 };

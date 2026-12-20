@@ -181,10 +181,13 @@ const toolUses = events
 const results = events.filter((event) => event.type === 'result');
 const resultText = (block) =>
   typeof block.content === 'string' ? block.content : (block.content ?? []).map((part) => part.text ?? '').join(' ');
+// The host shows some guard denials without the hook-error prefix, so the guard's own reasons count too.
+const GUARD_REASON =
+  /^(PreToolUse:\w+ hook error: |A Planr goal is active|.* can run code; it stays unchanged during a goal|.* is a frozen goal check)/u;
 const guardDenied = events
   .filter((event) => event.type === 'user' && Array.isArray(event.message?.content))
   .flatMap((event) => event.message.content)
-  .filter((block) => block.type === 'tool_result' && /^PreToolUse:\w+ hook error: /u.test(resultText(block)))
+  .filter((block) => block.type === 'tool_result' && GUARD_REASON.test(resultText(block)))
   .map((block) => block.tool_use_id);
 const shownLimits = events
   .filter((event) => event.type === 'user' && Array.isArray(event.message?.content))
