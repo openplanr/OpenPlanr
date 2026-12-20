@@ -26,30 +26,42 @@ kept under `${XDG_STATE_HOME:-~/.local/state}/openplanr/goals/<session>/`
    directory. `openplanr goal prepare` proves that every acceptance case fails
    on an assertion and every regression passes before any edit, then freezes
    the checks and binds them to the session.
-2. **Continue.** While the goal is armed, shell commands other than
-   `openplanr goal status|cancel` are denied, and the frozen check files cannot
-   be edited. At each Stop the hook runs the checks in a read-only copy with
-   network denied. A failure returns its assertion output (held-out failures
-   name only the case) and the session continues.
+2. **Continue.** From `start` until the goal ends, every tool call in the
+   session is guarded, whatever its working directory:
+   - file tools work only inside the checkout, and cannot change `.claude/`,
+     `.git/`, `.mcp.json` or the frozen check files;
+   - shell commands other than `openplanr goal prepare|status|cancel` are
+     denied, and so are tools outside a short list (for example worktrees,
+     Monitor, skills and MCP tools).
+
+   At each Stop the hook runs the checks in a read-only copy, with network
+   access and reads of the goal and transcript folders denied. Visible checks
+   run before the held-out file is copied in. A failure, including an
+   exception or import error in the patch, returns its output (held-out
+   failures name only the case) and the session continues.
 3. **Close.** When every check passes and no background task is running, the
    same Stop takes a fresh snapshot, reruns every check in a new copy, and
    closes only if the patch is unchanged. Ship discovery is rerun on the final
    diff and any new checks are reported, not run.
 
 Results: `closed`, `blocked` (`APP_BLOCKED`), `stalled` (three failing Stops on
-an unchanged patch), `budget_exhausted` (six failed attempts by default),
-`prepare_failed`, `cancelled` (`/planr:goal cancel`, or the session cleared),
-and `error`. A session that ends without a result, for example after an API
+an unchanged patch, or background tasks still running after three waits),
+`budget_exhausted` (six failed attempts by default; waits do not count),
+`prepare_failed`, `cancelled` (`/planr:goal cancel`, the session cleared, or a
+started or armed goal with no activity for 24 hours), and `error`. A session that ends without a result, for example after an API
 error, leaves the goal `suspended`; the next Stop in that session, such as
 after `claude --resume`, resumes it. The plugin also registers `StopFailure`
 and `Interrupt` hooks that suspend the goal. `openplanr goal status --session <id>`
 reports the result and whether the checkout still matches the closed patch.
 Edits outside the scope are reported, not blocked.
 
-The lockdown and the fresh close protect against shortcuts such as
-special-casing a visible test or a stale patch. They do not protect against a
-session with hooks disabled, hand edits to the goal state, or a shell command
-run before prepare that reaches the goal directory through `~` or `$HOME`.
+Prepare writes the frozen checks to the goal directory and makes it read-only
+until the goal ends; every Stop checks them again. Prepare refuses a checkout
+with a symbolic link into the goal or transcript folders. The guard and the
+fresh close protect against shortcuts such as special-casing a visible test or
+a stale patch. They do not protect against a session with hooks disabled,
+tools approved by another hook, a held-out test read by the code under test
+while it runs, or a user who changes the goal directory with a shell.
 `openplanr goal status --session <id> --verify` reruns the frozen checks on the
 current checkout.
 

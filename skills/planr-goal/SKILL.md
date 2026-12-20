@@ -18,7 +18,9 @@ Otherwise prepare before any edit to the files you will change:
    accept-edits mode. Change no settings yourself.
 2. **Start.** From the repository root, run
    `openplanr goal start --session ${CLAUDE_SESSION_ID}`. It prints the
-   sealed directory for the held-out checks and the manifest path.
+   sealed directory for the held-out checks and the manifest path. From now
+   until the goal ends, file tools work only inside this checkout and shell
+   commands other than the `openplanr goal` commands below are denied.
 3. **Resolve.** Read the relevant code. Name the acceptance criteria as
    `AC-001`, `AC-002`..., the write scope (the files you will change), and the
    checks. Checks are self-contained Python `unittest` files, run as
