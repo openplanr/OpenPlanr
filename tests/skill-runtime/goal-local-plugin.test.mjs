@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import test from 'node:test';
@@ -23,10 +24,7 @@ test('local Claude Goal plugin wires the skill, checks agent and session hooks',
     'Stop',
     'StopFailure',
   ]);
-  assert.equal(
-    hooks.PreToolUse[0].matcher,
-    'Bash|Read|Edit|Write|MultiEdit|NotebookEdit|Grep|Glob',
-  );
+  assert.equal(hooks.PreToolUse[0].matcher, '*');
   assert.equal(hooks.Stop[0].hooks[0].timeout, 240);
   for (const [event] of Object.entries(hooks)) {
     assert.match(
@@ -47,4 +45,28 @@ test('local Claude Goal plugin wires the skill, checks agent and session hooks',
   const agent = read('agents/goal-checks.md');
   assert.match(agent, /^name: goal-checks$/mu);
   assert.match(agent, /^tools: Read, Grep, Glob, Write$/mu);
+});
+
+test('the hook gate starts the CLI only for a session with an active goal', (t) => {
+  const parent = mkdtempSync(join(tmpdir(), 'goal-local-gate-'));
+  t.after(() => rmSync(parent, { recursive: true, force: true }));
+  const output = generateLocalClaudeGoal(root, join(parent, 'goal'));
+  writeFileSync(join(output, 'bin/openplanr'), '#!/bin/sh\ncat >/dev/null\necho ran\n');
+  const home = join(parent, 'home');
+  mkdirSync(join(home, 'active'), { recursive: true });
+  const { hooks } = JSON.parse(readFileSync(join(output, 'hooks/hooks.json'), 'utf8'));
+  const command = hooks.PreToolUse[0].hooks[0].command;
+  const mine = '6f1c2a4e-1b7d-4c5e-9a3f-2d8e7b6c5a41';
+  const other = '0a9b8c7d-6e5f-4a3b-9c2d-1e0f9a8b7c6d';
+  const run = (session) =>
+    execFileSync('sh', ['-c', command], {
+      input: JSON.stringify({ session_id: session, tool_input: { content: '"session_id":"x"' } }),
+      env: { PATH: process.env.PATH, CLAUDE_PLUGIN_ROOT: output, OPENPLANR_GOAL_HOME: home },
+    }).toString();
+  assert.equal(run(mine), '');
+  writeFileSync(join(home, 'active', other), '');
+  assert.equal(run(mine), '');
+  writeFileSync(join(home, 'active', mine), '');
+  assert.equal(run(mine), 'ran\n');
+  assert.equal(run(''), '');
 });

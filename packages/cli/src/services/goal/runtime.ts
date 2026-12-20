@@ -1,6 +1,7 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
+  existsSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
@@ -126,9 +127,23 @@ export interface SealedInputs {
   digests: Record<string, string>;
 }
 
+export interface CheckReceipt {
+  check: string;
+  status: number | null;
+  tests: Record<string, string>;
+}
+
 export interface CheckRun {
   failures: string[];
   details: string[];
+  receipts: CheckReceipt[];
+}
+
+export interface CheckOptions {
+  /** Paths the check process may not read. */
+  denyRead?: readonly string[];
+  /** Report an unusable receipt from a normal exit as a failure instead of throwing. */
+  tolerant?: boolean;
 }
 
 export const SEALED_DIRECTORY = '.planr-goal-sealed';
@@ -154,6 +169,7 @@ function checkReceipt(
   scratch: string,
   profile: string,
   baseline: boolean,
+  tolerant = false,
 ): CheckRun {
   const { argv, cases, sealed } = item;
   const failures: string[] = [];
@@ -178,14 +194,28 @@ function checkReceipt(
       (match) => [match[1], match[2]],
     ),
   );
-  if (
-    run.error ||
-    run.signal ||
+  const receipt = { check: label(item), status: run.status, tests: Object.fromEntries(named) };
+  const tail = () =>
+    `${argv.join(' ')}:\n${(run.stderr ?? '').trimEnd().split('\n').slice(-FEEDBACK_LINES).join('\n')}`;
+  const incomplete =
     !named.size ||
     named.size !== Number(/Ran (\d+) tests?/u.exec(run.stderr ?? '')?.[1]) ||
-    [...named.values()].includes('ERROR') ||
-    ![0, 1].includes(run.status ?? -1)
-  ) {
+    ![0, 1].includes(run.status ?? -1);
+  if (tolerant && !baseline && !run.error && !run.signal) {
+    if (incomplete || [...named.values()].includes('ERROR')) {
+      const failed = Object.entries(cases).filter(([, test]) => named.get(test) !== 'ok');
+      return {
+        failures: sealed
+          ? failed.length
+            ? failed.map(([id]) => `${id} held-out check did not run`)
+            : [`${label(item)} did not run`]
+          : [...failed.map(([id, test]) => `${id} ${test}`), `${label(item)} raised an error`],
+        details: sealed ? [] : [tail()],
+        receipts: [receipt],
+      };
+    }
+  }
+  if (run.error || run.signal || incomplete || [...named.values()].includes('ERROR')) {
     throw new GoalCheckError(
       `Goal check did not produce a complete unittest receipt: ${label(item)}`,
       Boolean(sealed),
@@ -213,13 +243,8 @@ function checkReceipt(
   ) {
     failures.push(label(item));
   }
-  const details =
-    !baseline && !sealed && run.status !== 0
-      ? [
-          `${argv.join(' ')}:\n${(run.stderr ?? '').trimEnd().split('\n').slice(-FEEDBACK_LINES).join('\n')}`,
-        ]
-      : [];
-  return { failures, details };
+  const details = !baseline && !sealed && run.status !== 0 ? [tail()] : [];
+  return { failures, details, receipts: [receipt] };
 }
 
 /** Runs checks against a read-only copy of the candidate under macOS sandbox restrictions. */
@@ -229,6 +254,7 @@ export function runIsolatedChecks(
   candidate: Snapshot,
   baseline: boolean,
   sealed?: SealedInputs,
+  options: CheckOptions = {},
 ): CheckRun {
   if (process.platform !== 'darwin') throw new Error('Local Goal checks require macOS isolation');
   const directory = realpathSync(mkdtempSync(join(tmpdir(), 'openplanr-goal-')));
@@ -245,20 +271,32 @@ export function runIsolatedChecks(
       mkdirSync(dirname(target), { recursive: true });
       writeFileSync(target, bytes, { mode: file.mode, flag: 'wx' });
     }
+    const sealedBytes = Object.entries(sealed?.digests ?? {}).map(([name, digest]) => {
+      const bytes = readFileSync(join(sealed?.directory ?? '', name));
+      if (hash(bytes) !== digest) throw new Error(`Goal held-out check changed: ${name}`);
+      return [name, bytes] as const;
+    });
+    const denied = (options.denyRead ?? [])
+      .filter((path) => existsSync(path))
+      .map((path) => realpathSync(path))
+      .map((path) => ` (deny file-read* (subpath ${JSON.stringify(path)}))`)
+      .join('');
+    const profile = `(version 1) (allow default) (deny network*)${denied} (deny file-write* (require-not (subpath ${JSON.stringify(scratch)})))`;
+    const run = (item: CheckSpec) =>
+      checkReceipt(item, copy, scratch, profile, baseline, options.tolerant);
+    const runs = checks.filter((item) => !item.sealed).map(run);
     if (sealed) {
       mkdirSync(join(copy, SEALED_DIRECTORY));
-      for (const [name, digest] of Object.entries(sealed.digests)) {
-        const bytes = readFileSync(join(sealed.directory, name));
-        if (hash(bytes) !== digest) throw new Error(`Goal held-out check changed: ${name}`);
+      for (const [name, bytes] of sealedBytes) {
         writeFileSync(join(copy, SEALED_DIRECTORY, name), bytes, { mode: 0o444, flag: 'wx' });
       }
     }
-    const profile = `(version 1) (allow default) (deny network*) (deny file-write* (require-not (subpath ${JSON.stringify(scratch)})))`;
-    const runs = checks.map((item) => checkReceipt(item, copy, scratch, profile, baseline));
+    runs.push(...checks.filter((item) => item.sealed).map(run));
     if (!equal(snapshot(root), candidate)) throw new Error('Goal candidate changed during checks');
     return {
-      failures: runs.flatMap((run) => run.failures),
-      details: runs.flatMap((run) => run.details),
+      failures: runs.flatMap((item) => item.failures),
+      details: runs.flatMap((item) => item.details),
+      receipts: runs.flatMap((item) => item.receipts),
     };
   } finally {
     rmSync(directory, { recursive: true, force: true });

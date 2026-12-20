@@ -1,17 +1,21 @@
 import {
+  chmodSync,
   existsSync,
   lstatSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   renameSync,
   rmSync,
+  statSync,
+  utimesSync,
   writeFileSync,
 } from 'node:fs';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { z } from 'zod';
-import { checkSchema, criterion, goalPath, snapshotSchema } from './runtime.js';
+import { checkSchema, criterion, goalPath, hash, snapshotSchema } from './runtime.js';
 
 export const RESULT_STATUSES = [
   'closed',
@@ -51,10 +55,8 @@ const sessionStateSchema = z.strictObject({
   root: z.string(),
   phase: z.enum(['started', 'armed', 'suspended', 'terminal']),
   suspended: z.string().nullable(),
-  manifest: sessionManifestSchema.nullable(),
-  baseline: snapshotSchema.nullable(),
+  frozen: z.string().nullable(),
   protected: z.array(z.string()),
-  sealed: z.record(z.string(), z.string()),
   sealedRetryUsed: z.boolean(),
   attempts: z.array(
     z.strictObject({
@@ -69,6 +71,57 @@ const sessionStateSchema = z.strictObject({
 });
 export type SessionState = z.infer<typeof sessionStateSchema>;
 export type GoalResult = z.infer<typeof resultSchema>;
+
+const frozenSchema = z.strictObject({
+  manifest: sessionManifestSchema,
+  baseline: snapshotSchema,
+  protected: z.array(z.string()),
+  sealed: z.record(z.string(), z.string()),
+});
+export type FrozenGoal = z.infer<typeof frozenSchema>;
+
+const FROZEN = 'frozen.json';
+const IDLE_MS = 24 * 3600 * 1000;
+
+/** Requires a visible and a held-out case for every criterion, and only declared criteria. */
+export function assertGoalCoverage(manifest: SessionManifest): void {
+  const ids = new Set(manifest.criteria.map(({ id }) => id));
+  for (const check of manifest.checks) {
+    for (const id of Object.keys(check.cases)) {
+      if (!ids.has(id)) throw new Error(`Goal check maps an undeclared criterion: ${id}`);
+    }
+  }
+  for (const id of ids) {
+    const mapped = (sealed: boolean) =>
+      manifest.checks.some((check) => Boolean(check.sealed) === sealed && id in check.cases);
+    if (!mapped(false)) throw new Error(`${id} needs a visible acceptance case`);
+    if (!mapped(true)) throw new Error(`${id} needs a held-out case`);
+  }
+}
+
+/** Writes the read-only frozen inputs and returns their digest. */
+export function writeFrozen(directory: string, frozen: FrozenGoal): string {
+  const bytes = Buffer.from(JSON.stringify(frozenSchema.parse(frozen)));
+  writeFileSync(join(directory, FROZEN), bytes, { mode: 0o400, flag: 'wx' });
+  return hash(bytes);
+}
+
+/** Reads the frozen inputs, refusing any that differ from what prepare wrote. */
+export function readFrozen(directory: string, state: SessionState): FrozenGoal {
+  const file = join(directory, FROZEN);
+  const info = lstatSync(file, { throwIfNoEntry: false });
+  const bytes = info?.isFile() ? readFileSync(file) : null;
+  if (!bytes || (info?.mode ?? 0) & 0o377 || hash(bytes) !== state.frozen) {
+    throw new Error(`frozen goal inputs changed: ${file}`);
+  }
+  const frozen = frozenSchema.parse(JSON.parse(bytes.toString('utf8')));
+  assertGoalCoverage(frozen.manifest);
+  const sealed = frozen.manifest.checks.filter((check) => check.sealed);
+  if (!sealed.length || sealed.some(({ argv }) => !frozen.sealed[argv[1]])) {
+    throw new Error(`frozen goal inputs changed: every held-out check needs a digest`);
+  }
+  return frozen;
+}
 
 export function defaultGoalHome(env: NodeJS.ProcessEnv = process.env): string {
   if (env.OPENPLANR_GOAL_HOME) return env.OPENPLANR_GOAL_HOME;
@@ -90,10 +143,8 @@ export function newSessionState(session: string, root: string): SessionState {
     root,
     phase: 'started',
     suspended: null,
-    manifest: null,
-    baseline: null,
+    frozen: null,
     protected: [],
-    sealed: {},
     sealedRetryUsed: false,
     attempts: [],
     verifying: null,
@@ -101,10 +152,16 @@ export function newSessionState(session: string, root: string): SessionState {
   };
 }
 
+/** Writes the state; an armed goal's directory stays read-only between writes. */
 export function writeSessionState(directory: string, state: SessionState): void {
+  chmodSync(directory, 0o700);
   const next = join(directory, 'state.json.next');
-  writeFileSync(next, JSON.stringify(state), { mode: 0o600 });
+  rmSync(next, { force: true });
+  writeFileSync(next, JSON.stringify(state), { mode: 0o400 });
   renameSync(next, join(directory, 'state.json'));
+  const mode = state.phase === 'armed' || state.phase === 'suspended' ? 0o500 : 0o700;
+  chmodSync(join(directory, 'sealed'), mode);
+  chmodSync(directory, mode);
 }
 
 export function readSessionState(directory: string): SessionState {
@@ -125,8 +182,20 @@ function alive(pid: number): boolean {
   }
 }
 
-function acquire(lock: string): void {
-  const deadline = Date.now() + 10_000;
+/** Raised when another live process holds the goal's state lock past the wait. */
+export class GoalLockedError extends Error {
+  constructor(owner: number, lock: string) {
+    super(`Goal state is locked by process ${owner}: ${lock}`);
+  }
+}
+
+function lockPath(directory: string): string {
+  return join(dirname(directory), 'locks', basename(directory));
+}
+
+function acquire(lock: string, wait: number): void {
+  mkdirSync(dirname(lock), { recursive: true, mode: 0o700 });
+  const deadline = Date.now() + wait;
   for (;;) {
     try {
       mkdirSync(lock, { mode: 0o700 });
@@ -142,7 +211,7 @@ function acquire(lock: string): void {
       rmSync(lock, { recursive: true, force: true });
       continue;
     }
-    if (Date.now() > deadline) throw new Error(`Goal state is locked by process ${owner}: ${lock}`);
+    if (Date.now() > deadline) throw new GoalLockedError(owner, lock);
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
   }
 }
@@ -151,9 +220,10 @@ function acquire(lock: string): void {
 export async function withSessionState<T>(
   directory: string,
   action: (state: SessionState, save: () => void) => T | Promise<T>,
+  wait = 10_000,
 ): Promise<T> {
-  const lock = join(directory, 'lock');
-  acquire(lock);
+  const lock = lockPath(directory);
+  acquire(lock, wait);
   try {
     const state = readSessionState(directory);
     return await action(state, () => writeSessionState(directory, state));
@@ -174,4 +244,41 @@ export function finishGoal(
   state.result = { status, reason, at: new Date().toISOString(), evidence };
   rmSync(activeMarker(home, state.session), { force: true });
   return state.result;
+}
+
+/** Marks the session's goal as active now, for the idle expiry. */
+export function touchActive(home: string, session: string): void {
+  const marker = activeMarker(home, session);
+  if (existsSync(marker)) utimesSync(marker, new Date(), new Date());
+}
+
+/** Cancels started or armed goals whose session has had no hook event for 24 hours. */
+export function expireIdleGoals(home: string, now = Date.now()): void {
+  const active = join(home, 'active');
+  if (!existsSync(active)) return;
+  for (const session of readdirSync(active)) {
+    const marker = join(active, session);
+    const directory = goalDirectory(home, session);
+    if (now - statSync(marker).mtimeMs < IDLE_MS || !existsSync(join(directory, 'state.json'))) {
+      continue;
+    }
+    const phase = readSessionState(directory).phase;
+    if (phase !== 'started' && phase !== 'armed') continue;
+    const lock = lockPath(directory);
+    try {
+      acquire(lock, 1000);
+    } catch (error) {
+      if (error instanceof GoalLockedError) continue;
+      throw error;
+    }
+    try {
+      const state = readSessionState(directory);
+      if (state.phase === 'started' || state.phase === 'armed') {
+        finishGoal(home, state, 'cancelled', 'expired after 24 h without activity');
+        writeSessionState(directory, state);
+      }
+    } finally {
+      rmSync(lock, { recursive: true, force: true });
+    }
+  }
 }

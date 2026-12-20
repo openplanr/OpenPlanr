@@ -3,7 +3,6 @@ import { resolve } from 'node:path';
 
 const GOAL_HOME = '${OPENPLANR_GOAL_HOME:-${XDG_STATE_HOME:-$HOME/.local/state}/openplanr/goals}';
 const HOOK_EVENTS = ['Stop', 'StopFailure', 'Interrupt', 'SessionEnd', 'PreToolUse'];
-const GUARDED_TOOLS = 'Bash|Read|Edit|Write|MultiEdit|NotebookEdit|Grep|Glob';
 const HOOK_TIMEOUTS = { Stop: 240, SessionEnd: 5, PreToolUse: 10 };
 
 const CODEX_SKILL = `---
@@ -47,9 +46,11 @@ criteria (AC-001, AC-002, ...), the files under test and a sealed directory.
   else. Never quote the test inputs or the expected values.
 `;
 
+// Starts the CLI only for a session that has an active goal; other sessions pay for one sed.
 function hookCommand(cli) {
-  const gate = `[ -n "\${OPENPLANR_GOAL_STATE:-}" ] || [ -n "$(ls -A "${GOAL_HOME}/active" 2>/dev/null)" ] || exit 0`;
-  return `${gate}; exec "${cli}" goal hook`;
+  const read = `input=$(cat); sid=$(printf '%s' "$input" | sed -n 's/.*"session_id" *: *"\\([0-9a-f-]*\\)".*/\\1/p' | head -n 1)`;
+  const gate = `[ -n "\${OPENPLANR_GOAL_STATE:-}" ] || { [ -n "$sid" ] && [ -e "${GOAL_HOME}/active/$sid" ]; } || exit 0`;
+  return `${read}; ${gate}; printf '%s' "$input" | exec "${cli}" goal hook`;
 }
 
 function claudeHooks() {
@@ -64,7 +65,7 @@ function claudeHooks() {
         },
       ],
     };
-    hooks[event] = [event === 'PreToolUse' ? { matcher: GUARDED_TOOLS, ...entry } : entry];
+    hooks[event] = [event === 'PreToolUse' ? { matcher: '*', ...entry } : entry];
   }
   return { hooks };
 }

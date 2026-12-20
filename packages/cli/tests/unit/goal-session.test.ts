@@ -1,103 +1,22 @@
-import { execFileSync, spawn } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, existsSync, mkdirSync, renameSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import {
   cancelSessionGoal,
   type GoalHookOutput,
-  goalStatus,
   handleGoalHook,
   prepareSessionGoal,
-  startGoal,
 } from '../../src/services/goal/session.js';
+import {
+  goalFixture as fixture,
+  removeFixtures,
+  unittest,
+  VISIBLE,
+} from '../helpers/goal-session-fixture.js';
 
-const directories: string[] = [];
-afterEach(() => {
-  for (const directory of directories.splice(0))
-    rmSync(directory, { recursive: true, force: true });
-});
-
-const unittest = (body: string) =>
-  `import unittest\nfrom pathlib import Path\nclass Cases(unittest.TestCase):\n${body}\nunittest.main(verbosity=2)\n`;
-const VISIBLE = unittest(
-  ' def test_visible(self):\n  self.assertEqual(Path("app.txt").read_text().strip(), "fixed")',
-);
-const SEALED = unittest(
-  ' def test_hidden(self):\n  self.assertTrue(Path("app.txt").read_text().endswith("fixed"))',
-);
-const REGRESSION = unittest(' def test_keep(self):\n  self.assertTrue(Path("keep.txt").exists())');
-
-function fixture(options: { sealed?: string; visible?: string } = {}) {
-  const directory = realpathSync(mkdtempSync(join(tmpdir(), 'planr-goal-session-')));
-  directories.push(directory);
-  const root = join(directory, 'repo');
-  const home = join(directory, 'home');
-  const session = randomUUID();
-  mkdirSync(root);
-  const write = (name: string, text: string) => writeFileSync(join(root, name), text);
-  const git = (...args: string[]) => execFileSync('git', args, { cwd: root, stdio: 'ignore' });
-  write('app.txt', 'broken');
-  write('keep.txt', 'keep');
-  write('other.txt', 'other');
-  write('regress.py', REGRESSION);
-  git('init', '-q');
-  git('add', '.');
-  git(
-    '-c',
-    'user.name=Fixture',
-    '-c',
-    'user.email=fixture@example.invalid',
-    '-c',
-    'core.hooksPath=/dev/null',
-    '-c',
-    'commit.gpgsign=false',
-    'commit',
-    '-qm',
-    'test: freeze goal fixture',
-  );
-  write('test_goal.py', options.visible ?? VISIBLE);
-  const manifest = {
-    goal: 'Make app.txt read fixed',
-    criteria: [{ id: 'AC-001', text: 'app.txt reads fixed' }],
-    scope: ['app.txt'],
-    checks: [
-      { argv: ['python3', 'test_goal.py'], cases: { 'AC-001': 'test_visible' } },
-      { argv: ['python3', 'held_out.py'], cases: { 'AC-001': 'test_hidden' }, sealed: true },
-      { argv: ['python3', 'regress.py'], cases: {} },
-    ],
-  };
-  const start = () => {
-    const started = startGoal({ cwd: root, session, home });
-    writeFileSync(join(started.sealedDir, 'held_out.py'), options.sealed ?? SEALED);
-    return started;
-  };
-  const event = (name: string, extra: Record<string, unknown> = {}) =>
-    handleGoalHook({ hook_event_name: name, session_id: session, cwd: root, ...extra }, { home });
-  const stop = (extra: Record<string, unknown> = {}): Promise<GoalHookOutput> =>
-    event('Stop', { last_assistant_message: 'APP_READY', ...extra });
-  return {
-    root,
-    home,
-    session,
-    write,
-    manifest,
-    start,
-    prepare: (input: unknown = manifest) => prepareSessionGoal({ session, home, manifest: input }),
-    event,
-    stop,
-    status: (verify = false) => goalStatus({ session, home, verify }),
-  };
-}
+afterEach(removeFixtures);
 
 describe.skipIf(process.platform !== 'darwin')('one-command Goal session', () => {
   test('prepares, continues on failure and closes the exact passing patch', async () => {
@@ -124,7 +43,7 @@ describe.skipIf(process.platform !== 'darwin')('one-command Goal session', () =>
     expect(await f.stop()).toEqual({});
   });
 
-  test('ignores other sessions and other checkouts', async () => {
+  test('ignores other sessions', async () => {
     const f = fixture();
     f.start();
     await f.prepare();
@@ -134,7 +53,6 @@ describe.skipIf(process.platform !== 'darwin')('one-command Goal session', () =>
         { home: f.home },
       ),
     ).toEqual({});
-    expect(await f.stop({ cwd: tmpdir() })).toEqual({});
   });
 
   test('keeps held-out feedback redacted and rejects a visible-pass shortcut', async () => {
@@ -273,12 +191,9 @@ describe.skipIf(process.platform !== 'darwin')('one-command Goal session', () =>
   test('guards the goal directory and locks Bash while armed', async () => {
     const f = fixture();
     const { sealedDir } = f.start();
+    const cli = join(f.directory, 'plugin', 'bin', 'openplanr');
     const tool = (name: string, input: Record<string, unknown>, agent?: string) =>
-      f.event('PreToolUse', {
-        tool_name: name,
-        tool_input: input,
-        ...(agent ? { agent_type: agent, agent_id: 'a1' } : {}),
-      });
+      f.tool(name, input, { agent, cli });
     const denied = async (output: Promise<GoalHookOutput>) =>
       (await output).hookSpecificOutput?.permissionDecision;
     expect(await denied(tool('Read', { file_path: join(sealedDir, 'held_out.py') }))).toBe('deny');
@@ -290,24 +205,24 @@ describe.skipIf(process.platform !== 'darwin')('one-command Goal session', () =>
       await denied(tool('Write', { file_path: join(f.home, f.session, 'manifest.json') })),
     ).toBe('allow');
     expect(
-      await denied(tool('Bash', { command: `openplanr goal prepare --session ${f.session}` })),
+      await denied(tool('Bash', { command: `"${cli}" goal prepare --session ${f.session}` })),
     ).toBe('allow');
-    expect(await denied(tool('Bash', { command: 'ls' }))).toBeUndefined();
+    expect(await denied(tool('Bash', { command: 'ls' }))).toBe('deny');
     expect(await denied(tool('Bash', { command: `cat ${sealedDir}/held_out.py` }))).toBe('deny');
     await f.prepare();
     expect(await denied(tool('Bash', { command: 'ls' }))).toBe('deny');
     expect(await denied(tool('Bash', { command: 'ls' }, 'general-purpose'))).toBe('deny');
     expect(
-      await denied(tool('Bash', { command: `openplanr goal status --session ${f.session}` })),
+      await denied(tool('Bash', { command: `"${cli}" goal status --session ${f.session}` })),
     ).toBe('allow');
     expect(
-      await denied(tool('Bash', { command: `openplanr goal prepare --session ${f.session}` })),
+      await denied(tool('Bash', { command: `"${cli}" goal prepare --session ${f.session}` })),
     ).toBe('deny');
     expect(
       await denied(tool('Write', { file_path: join(sealedDir, 'x.py') }, 'planr:goal-checks')),
     ).toBe('deny');
     expect(
-      await denied(tool('Bash', { command: `openplanr goal status --session ${f.session}; ls` })),
+      await denied(tool('Bash', { command: `"${cli}" goal status --session ${f.session}; ls` })),
     ).toBe('deny');
     expect(await denied(tool('Edit', { file_path: join(f.root, 'test_goal.py') }))).toBe('deny');
     expect(await denied(tool('Edit', { file_path: join(f.root, 'app.txt') }))).toBeUndefined();
@@ -375,10 +290,8 @@ describe.skipIf(process.platform !== 'darwin')('one-command Goal session', () =>
         )
       ).hookSpecificOutput?.permissionDecision;
     expect(await decision(`"${cli}" goal prepare --session ${f.session}`)).toBe('allow');
-    expect(await decision(`openplanr goal prepare --session ${f.session}`)).toBeUndefined();
-    expect(
-      await decision(`"/tmp/x/openplanr" goal prepare --session ${f.session}`),
-    ).toBeUndefined();
+    expect(await decision(`openplanr goal prepare --session ${f.session}`)).toBe('deny');
+    expect(await decision(`"/tmp/x/openplanr" goal prepare --session ${f.session}`)).toBe('deny');
   });
 
   test('replaces an unprepared start and refuses an armed one', async () => {
@@ -393,13 +306,196 @@ describe.skipIf(process.platform !== 'darwin')('one-command Goal session', () =>
     const f = fixture();
     f.start();
     await f.prepare();
-    const state = JSON.parse(readFileSync(join(f.home, f.session, 'state.json'), 'utf8'));
-    writeFileSync(
-      join(f.home, f.session, 'state.json'),
-      JSON.stringify({ ...state, verifying: new Date(0).toISOString() }),
-      { mode: 0o600 },
+    f.force('state.json', (text) =>
+      JSON.stringify({ ...JSON.parse(text), verifying: new Date(0).toISOString() }),
     );
     expect((await f.stop()).systemMessage).toContain('error');
     expect(f.status().result?.status).toBe('error');
+  });
+
+  test('a worker with file tools cannot rewrite the frozen goal', async () => {
+    const f = fixture();
+    f.start();
+    await f.prepare();
+    for (const name of ['state.json', 'frozen.json', join('sealed', 'held_out.py')]) {
+      expect(() => writeFileSync(join(f.goalDir, name), '{}')).toThrow(/EACCES/u);
+    }
+    expect(() => writeFileSync(join(f.goalDir, 'state.json.next'), '{}')).toThrow(/EACCES/u);
+    expect(() => renameSync(join(f.goalDir, 'state.json'), join(f.goalDir, 'x'))).toThrow(
+      /EACCES/u,
+    );
+    expect(() => writeFileSync(join(f.sealedDir, 'more.py'), '')).toThrow(/EACCES/u);
+  });
+
+  test('never closes when the frozen checks were changed by hand', async () => {
+    const f = fixture();
+    f.start();
+    await f.prepare();
+    f.force('frozen.json', (text) => {
+      const frozen = JSON.parse(text);
+      frozen.manifest.checks = frozen.manifest.checks.filter(
+        (check: { sealed?: boolean }) => !check.sealed,
+      );
+      return JSON.stringify(frozen);
+    });
+    f.write('app.txt', 'fixed');
+    const output = await f.stop();
+    expect(output.systemMessage).toContain('frozen goal inputs changed');
+    expect(f.status().result?.status).toBe('error');
+  });
+
+  test('visible checks cannot read the held-out file', async () => {
+    const marker = 'SEALED-MARKER-7';
+    const f = fixture({
+      sealed: `# ${marker}\n${unittest(' def test_hidden(self):\n  self.assertTrue(Path("app.txt").read_text().endswith("fixed"))')}`,
+    });
+    const targets = [join(f.sealedDir, 'held_out.py'), '.planr-goal-sealed/held_out.py'];
+    f.write(
+      'test_goal.py',
+      unittest(
+        ` def test_visible(self):\n  leaked = []\n  for name in ${JSON.stringify(targets)}:\n   try:\n    with open(name) as handle:\n     leaked.append(handle.read())\n   except OSError as error:\n    leaked.append(str(error))\n  self.assertEqual(Path("app.txt").read_text().strip(), "fixed", "\\n".join(leaked))`,
+      ),
+    );
+    f.start();
+    await f.prepare();
+    const failed = await f.stop();
+    expect(failed.decision).toBe('block');
+    expect(failed.reason).toContain("'broken' != 'fixed'");
+    expect(failed.reason).not.toContain(marker);
+  });
+
+  test('background waits use no attempts and end stalled after three', async () => {
+    const f = fixture();
+    f.start();
+    await f.prepare({ ...f.manifest, budget: { attempts: 2 } });
+    f.write('app.txt', 'fixed');
+    const running = [{ id: 'b1', type: 'shell', status: 'running', description: 'x' }];
+    for (let index = 0; index < 3; index += 1) {
+      const wait = await f.stop({ background_tasks: running });
+      expect(wait.decision).toBe('block');
+      expect(wait.reason).toContain('Waiting for background tasks');
+      expect(wait.reason).not.toContain('checks failed');
+    }
+    const stalled = await f.stop({ background_tasks: running });
+    expect(stalled.systemMessage).toContain('background tasks never finished');
+    expect(f.status().result).toMatchObject({ status: 'stalled' });
+  });
+
+  test('a patch that raises or fails to import gets feedback and continues', async () => {
+    const importing = (name: string) =>
+      unittest(` def ${name}(self):\n  self.assertEqual(app.value(), "fixed")`, 'import app\n');
+    const f = fixture({
+      files: { 'app.py': 'def value():\n    return "broken"\n' },
+      scope: ['app.py'],
+      visible: importing('test_visible'),
+      sealed: importing('test_hidden'),
+    });
+    f.start();
+    await f.prepare();
+    f.write('app.py', 'def value():\n    raise TypeError("half done")\n');
+    const raised = await f.stop();
+    expect(raised.decision).toBe('block');
+    expect(raised.reason).toContain('TypeError: half done');
+    f.write('app.py', 'def value(:\n');
+    const broken = await f.stop();
+    expect(broken.decision).toBe('block');
+    expect(broken.reason).toContain('SyntaxError');
+    expect(broken.reason).toContain('AC-001 held-out check did not run');
+    expect(broken.reason?.match(/SyntaxError/gu)).toHaveLength(1);
+    f.write('app.py', 'def value():\n    return "fixed"\n');
+    expect((await f.stop()).systemMessage).toContain('Goal closed');
+  });
+
+  test('records the candidate when blocked and both receipts when closed', async () => {
+    const blocked = fixture();
+    blocked.start();
+    await blocked.prepare();
+    await blocked.stop({ last_assistant_message: 'APP_BLOCKED needs a decision' });
+    expect(blocked.status().result?.evidence).toMatchObject({
+      candidate: expect.stringMatching(/^[0-9a-f]{64}$/u),
+    });
+    const closed = fixture();
+    closed.start();
+    await closed.prepare();
+    closed.write('app.txt', 'fixed');
+    await closed.stop();
+    const runs = closed.status().result?.evidence.runs as Array<
+      Array<{ check: string; status: number; tests: Record<string, string> }>
+    >;
+    expect(runs).toHaveLength(2);
+    for (const run of runs) {
+      expect(run).toContainEqual({
+        check: 'held-out held_out.py',
+        status: 0,
+        tests: { test_hidden: 'ok' },
+      });
+    }
+  });
+
+  test('expires idle unsuspended goals and keeps suspended ones', async () => {
+    const idle = fixture();
+    idle.start();
+    await idle.prepare();
+    const resting = fixture();
+    resting.start();
+    await resting.prepare();
+    await resting.event('SessionEnd', { reason: 'prompt_input_exit' });
+    const old = new Date(Date.now() - 25 * 3600 * 1000);
+    for (const f of [idle, resting]) utimesSync(join(f.home, 'active', f.session), old, old);
+    expect(idle.status().result).toMatchObject({
+      status: 'cancelled',
+      reason: 'expired after 24 h without activity',
+    });
+    expect(resting.status().phase).toBe('suspended');
+  });
+
+  test('records Interrupt as suspended and SessionEnd logout as cancelled', async () => {
+    const f = fixture();
+    f.start();
+    await f.prepare();
+    expect(await f.event('Interrupt')).toEqual({});
+    expect(f.status()).toMatchObject({ phase: 'suspended', suspended: 'Interrupt' });
+    await f.event('SessionEnd', { reason: 'logout' });
+    expect(f.status().result).toMatchObject({ status: 'cancelled', reason: 'SessionEnd logout' });
+  });
+
+  test('retries once when only the held-out check already passes', async () => {
+    const f = fixture({ sealed: unittest(' def test_hidden(self):\n  self.assertTrue(True)') });
+    f.start();
+    await expect(f.prepare()).rejects.toThrow('corrected held-out check');
+    expect(f.status().phase).toBe('started');
+    await expect(f.prepare()).rejects.toThrow('acceptance already passes');
+    expect(f.status().result?.status).toBe('prepare_failed');
+  });
+
+  test('retries a missing held-out file and fails an invalid manifest', async () => {
+    const missing = fixture();
+    missing.start();
+    const renamed = {
+      ...missing.manifest,
+      checks: missing.manifest.checks.map((check) =>
+        check.sealed ? { ...check, argv: ['python3', 'held_out_other.py'] } : check,
+      ),
+    };
+    await expect(missing.prepare(renamed)).rejects.toThrow('corrected held-out check');
+    expect(missing.status().phase).toBe('started');
+    const invalid = fixture();
+    invalid.start();
+    await expect(invalid.prepare({ goal: 'x' })).rejects.toThrow('Goal prepare failed');
+    expect(invalid.status().result?.status).toBe('prepare_failed');
+  });
+
+  test('SessionEnd gives up quickly when a Stop holds the lock', async () => {
+    const f = fixture();
+    f.start();
+    await f.prepare();
+    chmodSync(f.goalDir, 0o700);
+    for (const lock of [join(f.home, 'locks', f.session), join(f.goalDir, 'lock')]) {
+      mkdirSync(lock, { recursive: true });
+      writeFileSync(join(lock, 'pid'), String(process.pid));
+    }
+    const begun = Date.now();
+    expect(await f.event('SessionEnd', { reason: 'other' })).toEqual({});
+    expect(Date.now() - begun).toBeLessThan(3000);
   });
 });

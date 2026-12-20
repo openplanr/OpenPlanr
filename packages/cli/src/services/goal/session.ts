@@ -1,4 +1,5 @@
 import {
+  chmodSync,
   existsSync,
   lstatSync,
   mkdirSync,
@@ -7,11 +8,14 @@ import {
   renameSync,
   writeFileSync,
 } from 'node:fs';
-import { isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { homedir } from 'node:os';
+import { isAbsolute, join, relative, sep } from 'node:path';
 import { z } from 'zod';
 import { discoverShipChecks } from '../ship-checks/discover.js';
+import { guardTool, MANIFEST, protectedLinks, protectedRoots } from './guard.js';
 import {
   assertCoverage,
+  type CheckRun,
   equal,
   GoalCheckError,
   git,
@@ -22,14 +26,21 @@ import {
 } from './runtime.js';
 import {
   activeMarker,
+  assertGoalCoverage,
+  expireIdleGoals,
+  type FrozenGoal,
   finishGoal,
+  GoalLockedError,
   goalDirectory,
   newSessionState,
+  readFrozen,
   readSessionState,
   type SessionManifest,
   type SessionState,
   sessionManifestSchema,
+  touchActive,
   withSessionState,
+  writeFrozen,
   writeSessionState,
 } from './session-store.js';
 
@@ -50,10 +61,7 @@ interface Location {
 }
 
 const DEFAULT_ATTEMPTS = 6;
-const CHECKS_AGENT = 'goal-checks';
-const FILE_TOOLS = new Set(['Read', 'Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'Grep', 'Glob']);
-const WRITE_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
-const MANIFEST = 'manifest.json';
+const WAIT_LIMIT = 3;
 const FINISHED_TASKS = new Set(['completed', 'failed', 'killed', 'stopped', 'cancelled']);
 const BLOCKED_LINE = /(?:^|\n)[*_`]*APP_BLOCKED\b/u;
 
@@ -61,6 +69,7 @@ const eventSchema = z.looseObject({
   hook_event_name: z.string(),
   session_id: z.string(),
   cwd: z.string(),
+  transcript_path: z.string().optional(),
   last_assistant_message: z.string().nullish(),
   background_tasks: z
     .array(z.looseObject({ id: z.string(), status: z.string().optional() }))
@@ -86,6 +95,10 @@ function sealedDirectory(home: string, session: string): string {
   return join(goalDirectory(home, session), 'sealed');
 }
 
+function claudeProjects(): string {
+  return join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'projects');
+}
+
 /** Creates the session's goal directory outside the checkout and arms the hook gate. */
 export function startGoal({ cwd, session, home }: Location & { cwd: string }) {
   const root = realpathSync(cwd);
@@ -95,12 +108,14 @@ export function startGoal({ cwd, session, home }: Location & { cwd: string }) {
   mkdirSync(join(home, 'active'), { recursive: true, mode: 0o700 });
   const resolvedHome = realpathSync(home);
   if (inside(root, resolvedHome)) throw new Error('Goal state must be kept outside the checkout');
+  expireIdleGoals(resolvedHome);
   const directory = goalDirectory(resolvedHome, session);
   if (existsSync(directory)) {
     const previous = readSessionState(directory);
     if (previous.phase === 'armed' || previous.phase === 'suspended') {
       throw new Error(`Session ${session} already has an active goal; cancel it first`);
     }
+    chmodSync(directory, 0o700);
     renameSync(directory, `${directory}.${Date.now()}`);
   }
   mkdirSync(join(directory, 'sealed'), { recursive: true, mode: 0o700 });
@@ -114,21 +129,6 @@ export function startGoal({ cwd, session, home }: Location & { cwd: string }) {
   };
 }
 
-function coverage(manifest: SessionManifest): void {
-  const ids = new Set(manifest.criteria.map(({ id }) => id));
-  for (const check of manifest.checks) {
-    for (const id of Object.keys(check.cases)) {
-      if (!ids.has(id)) throw new Error(`Goal check maps an undeclared criterion: ${id}`);
-    }
-  }
-  for (const id of ids) {
-    const mapped = (sealed: boolean) =>
-      manifest.checks.some((check) => Boolean(check.sealed) === sealed && id in check.cases);
-    if (!mapped(false)) throw new Error(`${id} needs a visible acceptance case`);
-    if (!mapped(true)) throw new Error(`${id} needs a held-out case`);
-  }
-}
-
 function sealedDigests(directory: string, manifest: SessionManifest): Record<string, string> {
   const digests: Record<string, string> = {};
   for (const { argv, sealed } of manifest.checks) {
@@ -136,7 +136,10 @@ function sealedDigests(directory: string, manifest: SessionManifest): Record<str
     const name = argv[1];
     const file = join(directory, name);
     if (name.includes('/') || !existsSync(file) || !lstatSync(file).isFile()) {
-      throw new Error(`Held-out check must be a file in the sealed directory: ${name}`);
+      throw new GoalCheckError(
+        `Held-out check must be a file in the sealed directory: ${name}`,
+        true,
+      );
     }
     digests[name] = hash(readFileSync(file));
   }
@@ -151,6 +154,12 @@ function handoff(manifest: SessionManifest): string {
   ].join('\n');
 }
 
+function parseManifest(directory: string, input: unknown): SessionManifest {
+  return sessionManifestSchema.parse(
+    input ?? JSON.parse(readFileSync(join(directory, MANIFEST), 'utf8')),
+  );
+}
+
 /** Freezes the goal's checks after proving that acceptance fails and regressions pass. */
 export async function prepareSessionGoal({
   session,
@@ -160,9 +169,6 @@ export async function prepareSessionGoal({
   const directory = goalDirectory(home, session);
   return withSessionState(directory, async (state, save) => {
     if (state.phase !== 'started') throw new Error(`Goal for session ${session} is ${state.phase}`);
-    const manifest = sessionManifestSchema.parse(
-      input ?? JSON.parse(readFileSync(join(directory, MANIFEST), 'utf8')),
-    );
     const fail = (reason: string): never => {
       finishGoal(home, state, 'prepare_failed', reason);
       save();
@@ -176,18 +182,26 @@ export async function prepareSessionGoal({
         `Goal prepare needs a corrected held-out check: ${reason}. Rewrite it once with goal-checks, then prepare again.`,
       );
     };
+    const manifest = ((): SessionManifest => {
+      try {
+        const parsed = parseManifest(directory, input);
+        assertGoalCoverage(parsed);
+        return parsed;
+      } catch (error) {
+        return fail((error as Error).message);
+      }
+    })();
     const root = state.root;
-    try {
-      coverage(manifest);
-    } catch (error) {
-      fail((error as Error).message);
-    }
     if (
       git(root, 'status', '--porcelain', '--', ...manifest.scope)
         .toString()
         .trim()
     ) {
       fail('a scope file changed before prepare');
+    }
+    const links = protectedLinks(root, [home, claudeProjects()]);
+    if (links.length) {
+      fail(`symbolic links in the checkout reach the goal or session folders: ${links.join(', ')}`);
     }
     const baseline = snapshot(root);
     const visible = manifest.checks.filter((check) => !check.sealed).map(({ argv }) => argv[1]);
@@ -214,13 +228,19 @@ export async function prepareSessionGoal({
         fail((error as Error).message);
       }
     }
-    const sealed = sealedDigests(sealedDirectory(home, session), manifest);
+    const sealedDir = sealedDirectory(home, session);
+    let sealed: Record<string, string> = {};
     let failures: string[] = [];
     try {
-      failures = runIsolatedChecks(root, manifest.checks, baseline, true, {
-        directory: sealedDirectory(home, session),
-        digests: sealed,
-      }).failures;
+      sealed = sealedDigests(sealedDir, manifest);
+      failures = runIsolatedChecks(
+        root,
+        manifest.checks,
+        baseline,
+        true,
+        { directory: sealedDir, digests: sealed },
+        { denyRead: [home, claudeProjects()] },
+      ).failures;
     } catch (error) {
       if (error instanceof GoalCheckError && error.sealed) retry(error.message);
       fail((error as Error).message);
@@ -230,12 +250,12 @@ export async function prepareSessionGoal({
       if (failures.every((failure) => failure.includes(' held-out '))) retry(reason);
       fail(reason);
     }
+    for (const name of Object.keys(sealed)) chmodSync(join(sealedDir, name), 0o400);
+    const frozen: FrozenGoal = { manifest, baseline, protected: protectedFiles, sealed };
     Object.assign(state, {
       phase: 'armed',
-      manifest,
-      baseline,
+      frozen: writeFrozen(directory, frozen),
       protected: protectedFiles,
-      sealed,
     });
     save();
     return {
@@ -246,22 +266,13 @@ export async function prepareSessionGoal({
   });
 }
 
-function armedInputs(state: SessionState): { manifest: SessionManifest; baseline: Snapshot } {
-  if (!state.manifest || !state.baseline) {
-    throw new Error(
-      `Goal for session ${state.session} is ${state.phase} without a frozen manifest`,
-    );
-  }
-  return { manifest: state.manifest, baseline: state.baseline };
-}
-
-function drift(state: SessionState, candidate: Snapshot): string[] {
-  const { baseline } = armedInputs(state);
+function drift(frozen: FrozenGoal, candidate: Snapshot): string[] {
+  const { baseline } = frozen;
   const failures: string[] = [];
   if (candidate.head !== baseline.head || candidate.index !== baseline.index) {
     failures.push('Restore HEAD and the index; do not commit or stage during a goal');
   }
-  for (const name of state.protected) {
+  for (const name of frozen.protected) {
     if (!equal(baseline.files[name], candidate.files[name])) {
       failures.push(`Restore protected file ${name}`);
     }
@@ -286,9 +297,7 @@ async function newShipChecks(root: string, manifest: SessionManifest): Promise<s
 }
 
 function sealedNote(home: string, state: SessionState): string {
-  return Object.keys(state.sealed).length
-    ? ` Held-out checks: ${sealedDirectory(home, state.session)}.`
-    : '';
+  return state.frozen ? ` Held-out checks: ${sealedDirectory(home, state.session)}.` : '';
 }
 
 function terminal(home: string, state: SessionState, message: string): GoalHookOutput {
@@ -298,14 +307,13 @@ function terminal(home: string, state: SessionState, message: string): GoalHookO
 function retryOrEnd(
   home: string,
   state: SessionState,
+  budget: number,
   candidate: string,
   failures: string[],
   details: string[],
-  waiting = false,
 ): GoalHookOutput {
-  state.attempts.push({ candidate, passed: false, failures, ...(waiting ? { waiting } : {}) });
-  const used = state.attempts.filter(({ passed }) => !passed).length;
-  const budget = state.manifest?.budget?.attempts ?? DEFAULT_ATTEMPTS;
+  state.attempts.push({ candidate, passed: false, failures });
+  const used = state.attempts.filter(({ passed, waiting }) => !passed && !waiting).length;
   if (used >= budget) {
     finishGoal(home, state, 'budget_exhausted', `${used} failed attempts`, {
       attempts: state.attempts,
@@ -323,7 +331,47 @@ function retryOrEnd(
   };
 }
 
-async function onStop(home: string, state: SessionState, event: GoalEvent, save: () => void) {
+function waitOrStall(
+  home: string,
+  state: SessionState,
+  candidate: string,
+  running: string[],
+): GoalHookOutput {
+  const trailing = [...state.attempts].reverse();
+  const end = trailing.findIndex((attempt) => !attempt.waiting || attempt.candidate !== candidate);
+  const waits = end === -1 ? trailing.length : end;
+  if (waits >= WAIT_LIMIT) {
+    finishGoal(home, state, 'stalled', 'background tasks never finished', {
+      candidate,
+      tasks: running,
+    });
+    return terminal(home, state, 'Goal stalled: background tasks never finished.');
+  }
+  const failures = [`background tasks still running: ${running.join(', ')}`];
+  state.attempts.push({ candidate, passed: false, failures, waiting: true });
+  return {
+    decision: 'block',
+    reason: [
+      `Waiting for background tasks (wait ${waits + 1} of ${WAIT_LIMIT}); the checks passed.`,
+      `Stop the background tasks still running (${running.join(', ')}) with TaskStop, then finish again; the goal closes only when nothing else can change the patch.`,
+    ].join('\n'),
+  };
+}
+
+function blockedEvidence(root: string): Record<string, unknown> {
+  try {
+    return { candidate: digest(snapshot(root)) };
+  } catch (error) {
+    return { candidateError: (error as Error).message };
+  }
+}
+
+async function onStop(
+  home: string,
+  state: SessionState,
+  event: GoalEvent,
+  save: () => void,
+): Promise<GoalHookOutput> {
   if (state.phase === 'started') return {};
   state.phase = 'armed';
   state.suspended = null;
@@ -342,14 +390,16 @@ async function onStop(home: string, state: SessionState, event: GoalEvent, save:
   }
   const message = event.last_assistant_message ?? '';
   if (BLOCKED_LINE.test(message)) {
-    finishGoal(home, state, 'blocked', message.slice(0, 2000));
+    finishGoal(home, state, 'blocked', message.slice(0, 2000), blockedEvidence(state.root));
     return terminal(home, state, 'Goal blocked by the worker.');
   }
-  const { manifest, baseline } = armedInputs(state);
+  const frozen = readFrozen(goalDirectory(home, state.session), state);
+  const { manifest, baseline } = frozen;
+  const budget = manifest.budget?.attempts ?? DEFAULT_ATTEMPTS;
   const candidate = snapshot(state.root);
   const id = digest(candidate);
-  const drifted = drift(state, candidate);
-  if (drifted.length) return retryOrEnd(home, state, id, drifted, []);
+  const drifted = drift(frozen, candidate);
+  if (drifted.length) return retryOrEnd(home, state, budget, id, drifted, []);
   const trailing = state.attempts.filter((attempt) => !attempt.waiting).reverse();
   const repeats = trailing.findIndex((attempt) => attempt.passed || attempt.candidate !== id);
   if ((repeats === -1 ? trailing.length : repeats) >= 2) {
@@ -364,36 +414,36 @@ async function onStop(home: string, state: SessionState, event: GoalEvent, save:
       'Goal stalled: the patch did not change across three failing checks.',
     );
   }
-  const sealed = { directory: sealedDirectory(home, state.session), digests: state.sealed };
-  state.verifying = new Date().toISOString();
-  save();
-  const first = runIsolatedChecks(state.root, manifest.checks, candidate, false, sealed);
-  state.verifying = null;
-  if (first.failures.length) return retryOrEnd(home, state, id, first.failures, first.details);
-  const running = (event.background_tasks ?? []).filter(
-    (task) => !FINISHED_TASKS.has(String(task.status ?? '')),
-  );
-  if (running.length) {
-    return retryOrEnd(
-      home,
-      state,
-      id,
-      [
-        `Stop the background tasks still running (${running.map((task) => task.id).join(', ')}) with TaskStop, then finish again; the goal closes only when nothing else can change the patch.`,
-      ],
-      [],
-      true,
+  const run = (current: Snapshot): CheckRun => {
+    state.verifying = new Date().toISOString();
+    save();
+    const result = runIsolatedChecks(
+      state.root,
+      manifest.checks,
+      current,
+      false,
+      { directory: sealedDirectory(home, state.session), digests: frozen.sealed },
+      { denyRead: protectedRoots(home, event.transcript_path), tolerant: true },
     );
+    state.verifying = null;
+    return result;
+  };
+  const first = run(candidate);
+  if (first.failures.length) {
+    return retryOrEnd(home, state, budget, id, first.failures, first.details);
   }
+  const running = (event.background_tasks ?? [])
+    .filter((task) => !FINISHED_TASKS.has(String(task.status ?? '')))
+    .map((task) => task.id);
+  if (running.length) return waitOrStall(home, state, id, running);
   const fresh = snapshot(state.root);
   if (!equal(fresh, candidate)) {
-    return retryOrEnd(home, state, id, ['The patch changed after verification'], []);
+    return retryOrEnd(home, state, budget, id, ['The patch changed after verification'], []);
   }
-  state.verifying = new Date().toISOString();
-  save();
-  const second = runIsolatedChecks(state.root, manifest.checks, fresh, false, sealed);
-  state.verifying = null;
-  if (second.failures.length) return retryOrEnd(home, state, id, second.failures, second.details);
+  const second = run(fresh);
+  if (second.failures.length) {
+    return retryOrEnd(home, state, budget, id, second.failures, second.details);
+  }
   state.attempts.push({ candidate: id, passed: true, failures: [] });
   const changed = changedFiles(baseline, fresh);
   const outside = changed.filter((name) => !manifest.scope.includes(name));
@@ -403,6 +453,7 @@ async function onStop(home: string, state: SessionState, event: GoalEvent, save:
     changed,
     outsideScope: outside,
     newShipChecks: newChecks,
+    runs: [first.receipts, second.receipts],
   });
   const report = [
     `Goal closed: all checks passed twice on the exact final patch (${id.slice(0, 12)}).`,
@@ -416,90 +467,6 @@ async function onStop(home: string, state: SessionState, event: GoalEvent, save:
   return terminal(home, state, report.filter(Boolean).join(' '));
 }
 
-function decide(permissionDecision: 'allow' | 'deny', reason: string): GoalHookOutput {
-  return {
-    hookSpecificOutput: {
-      hookEventName: 'PreToolUse',
-      permissionDecision,
-      permissionDecisionReason: reason,
-    },
-  };
-}
-
-const SEALED_ONLY = 'The goal directory holds the held-out checks; leave it to goal-checks.';
-
-/** Parses `<cli> goal <verb> --session <id>` when `<cli>` is exactly the plugin's own CLI. */
-function goalCommand(command: string, cli: string | undefined) {
-  const programs = cli ? [`"${cli}"`, ...(/^[\w./-]+$/u.test(cli) ? [cli] : [])] : ['openplanr'];
-  for (const program of programs) {
-    const prefix = `${program} goal `;
-    if (!command.startsWith(prefix)) continue;
-    const match = /^(start|prepare|status|cancel) --session ([0-9a-f-]{36})$/u.exec(
-      command.slice(prefix.length),
-    );
-    if (match) return { verb: match[1], session: match[2] };
-  }
-  return null;
-}
-
-function onPreToolUse(
-  home: string,
-  state: SessionState,
-  event: GoalEvent,
-  cli: string | undefined,
-): GoalHookOutput {
-  const tool = event.tool_name ?? '';
-  const input = event.tool_input ?? {};
-  const checksAgent =
-    event.agent_type === CHECKS_AGENT || event.agent_type?.endsWith(`:${CHECKS_AGENT}`);
-  const goalDir = goalDirectory(home, state.session);
-  const armed = state.phase === 'armed' || state.phase === 'suspended';
-  if (tool === 'Bash') {
-    const command = String(input.command ?? '').trim();
-    const goal = goalCommand(command, cli);
-    if (goal && goal.session === state.session && !event.agent_type) {
-      const verb = goal.verb;
-      if (verb === 'status' || verb === 'cancel' || (!armed && verb === 'prepare')) {
-        return decide('allow', `Planr goal ${verb} for this session`);
-      }
-    }
-    if (armed && !checksAgent) {
-      return decide(
-        'deny',
-        'Shell commands are off while a Planr goal is armed; the Stop hook runs the checks. Edit the files in scope, then finish your turn.',
-      );
-    }
-    if (command.includes(goalDir) || command.includes(home)) return decide('deny', SEALED_ONLY);
-    return {};
-  }
-  if (!FILE_TOOLS.has(tool)) return {};
-  const paths = ['file_path', 'path', 'notebook_path']
-    .map((key) => input[key])
-    .filter((value): value is string => typeof value === 'string')
-    .map((value) => resolve(event.cwd, value));
-  const sealedDir = sealedDirectory(home, state.session);
-  if (!armed && tool === 'Write' && paths.length === 1) {
-    const [file] = paths;
-    if (checksAgent && inside(sealedDir, file) && file !== sealedDir) {
-      return decide('allow', 'goal-checks writes the held-out checks');
-    }
-    if (!event.agent_type && file === join(goalDir, MANIFEST)) {
-      return decide('allow', 'Planr goal manifest for this session');
-    }
-  }
-  if (paths.some((file) => inside(home, file)) && !(checksAgent && !armed)) {
-    return decide('deny', SEALED_ONLY);
-  }
-  if (armed && WRITE_TOOLS.has(tool)) {
-    const hit = paths.find((file) =>
-      state.protected.some((name) => join(state.root, name) === file),
-    );
-    if (hit)
-      return decide('deny', `${hit} is a frozen goal check; reply APP_BLOCKED if it is wrong.`);
-  }
-  return {};
-}
-
 function suspend(state: SessionState, reason: string): GoalHookOutput {
   if (state.phase === 'armed' || state.phase === 'suspended') {
     state.phase = 'suspended';
@@ -508,51 +475,84 @@ function suspend(state: SessionState, reason: string): GoalHookOutput {
   return {};
 }
 
-/** Handles a Claude Code hook event for the session's goal; other sessions are inert. */
+function guardFailure(error: unknown): GoalHookOutput {
+  return {
+    hookSpecificOutput: {
+      hookEventName: 'PreToolUse',
+      permissionDecision: 'deny',
+      permissionDecisionReason: `The Planr goal guard failed, so the tool is denied: ${(error as Error).message}`,
+    },
+  };
+}
+
+/** Handles a Claude Code hook event for the session's goal, whatever the event's cwd. */
 export async function handleGoalHook(
   input: unknown,
-  { home, cli }: { home: string; cli?: string },
+  { home: given, cli }: { home: string; cli?: string },
 ): Promise<GoalHookOutput> {
   const event = eventSchema.parse(input);
   if (!z.uuid().safeParse(event.session_id).success) return {};
-  if (!existsSync(join(home, event.session_id, 'state.json'))) return {};
+  if (!existsSync(join(given, event.session_id, 'state.json'))) return {};
+  const home = realpathSync(given);
   const directory = goalDirectory(home, event.session_id);
   if (event.hook_event_name === 'PreToolUse') {
-    const state = readSessionState(directory);
-    if (state.phase === 'terminal' || realpathSync(event.cwd) !== state.root) return {};
-    return onPreToolUse(realpathSync(home), state, event, cli);
-  }
-  return withSessionState(directory, async (state, save) => {
-    if (state.phase === 'terminal' || realpathSync(event.cwd) !== state.root) return {};
-    let output: GoalHookOutput = {};
-    switch (event.hook_event_name) {
-      case 'Stop':
-        try {
-          output = await onStop(home, state, event, save);
-        } catch (error) {
-          finishGoal(home, state, 'error', (error as Error).message);
-          output = terminal(home, state, `Goal ended with an error: ${(error as Error).message}`);
-        }
-        break;
-      case 'StopFailure':
-        output = suspend(state, `StopFailure: ${event.error ?? 'unknown'}`);
-        break;
-      case 'Interrupt':
-        output = suspend(state, 'Interrupt');
-        break;
-      case 'SessionEnd':
-        if (event.reason === 'clear' || event.reason === 'logout') {
-          finishGoal(home, state, 'cancelled', `SessionEnd ${event.reason}`);
-        } else {
-          output = suspend(state, event.reason ?? 'SessionEnd');
-        }
-        break;
-      default:
-        return {};
+    try {
+      touchActive(home, event.session_id);
+      expireIdleGoals(home);
+      const state = readSessionState(directory);
+      if (state.phase === 'terminal') return {};
+      return guardTool(home, state, event, cli);
+    } catch (error) {
+      return guardFailure(error);
     }
-    save();
-    return output;
-  });
+  }
+  touchActive(home, event.session_id);
+  expireIdleGoals(home);
+  const ending = event.hook_event_name === 'SessionEnd';
+  try {
+    return await withSessionState(
+      directory,
+      async (state, save) => {
+        if (state.phase === 'terminal') return {};
+        let output: GoalHookOutput = {};
+        switch (event.hook_event_name) {
+          case 'Stop':
+            try {
+              output = await onStop(home, state, event, save);
+            } catch (error) {
+              finishGoal(home, state, 'error', (error as Error).message);
+              output = terminal(
+                home,
+                state,
+                `Goal ended with an error: ${(error as Error).message}`,
+              );
+            }
+            break;
+          case 'StopFailure':
+            output = suspend(state, `StopFailure: ${event.error ?? 'unknown'}`);
+            break;
+          case 'Interrupt':
+            output = suspend(state, 'Interrupt');
+            break;
+          case 'SessionEnd':
+            if (event.reason === 'clear' || event.reason === 'logout') {
+              finishGoal(home, state, 'cancelled', `SessionEnd ${event.reason}`);
+            } else {
+              output = suspend(state, event.reason ?? 'SessionEnd');
+            }
+            break;
+          default:
+            return {};
+        }
+        save();
+        return output;
+      },
+      ending ? 1000 : undefined,
+    );
+  } catch (error) {
+    if (ending && error instanceof GoalLockedError) return {};
+    throw error;
+  }
 }
 
 export async function cancelSessionGoal({ session, home }: Location) {
@@ -565,16 +565,23 @@ export async function cancelSessionGoal({ session, home }: Location) {
 }
 
 export function goalStatus({ session, home, verify = false }: Location & { verify?: boolean }) {
-  const state = readSessionState(goalDirectory(home, session));
+  if (existsSync(home)) expireIdleGoals(realpathSync(home));
+  const directory = goalDirectory(home, session);
+  const state = readSessionState(directory);
   const closed = state.result?.status === 'closed' ? state.result.evidence.candidate : null;
   const current = snapshot(state.root);
-  const checks =
-    verify && state.manifest
-      ? runIsolatedChecks(state.root, state.manifest.checks, current, false, {
-          directory: sealedDirectory(home, session),
-          digests: state.sealed,
-        }).failures
-      : null;
+  let checks: string[] | null = null;
+  if (verify && state.frozen) {
+    const frozen = readFrozen(directory, state);
+    checks = runIsolatedChecks(
+      state.root,
+      frozen.manifest.checks,
+      current,
+      false,
+      { directory: sealedDirectory(home, session), digests: frozen.sealed },
+      { denyRead: [home], tolerant: true },
+    ).failures;
+  }
   return {
     session,
     phase: state.phase,
