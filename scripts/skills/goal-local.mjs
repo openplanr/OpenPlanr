@@ -46,11 +46,13 @@ criteria (AC-001, AC-002, ...), the files under test and a sealed directory.
   else. Never quote the test inputs or the expected values.
 `;
 
-// Starts the CLI only for a session that has an active goal; other sessions pay for one sed.
+// Starts the CLI when any session_id key in the input owns an active goal, so a tool input with
+// its own session_id key cannot hide the real one; other sessions pay for one grep.
 function hookCommand(cli) {
-  const read = `input=$(cat); sid=$(printf '%s' "$input" | sed -n 's/.*"session_id" *: *"\\([0-9a-f-]*\\)".*/\\1/p' | head -n 1)`;
-  const gate = `[ -n "\${OPENPLANR_GOAL_STATE:-}" ] || { [ -n "$sid" ] && [ -e "${GOAL_HOME}/active/$sid" ]; } || exit 0`;
-  return `${read}; ${gate}; printf '%s' "$input" | exec "${cli}" goal hook`;
+  const ids = `printf '%s' "$input" | grep -o '"session_id" *: *"[0-9a-f-]*"' | sed 's/.*"\\([0-9a-f-]*\\)"$/\\1/'`;
+  const scan = `input=$(cat); owned=; for sid in $(${ids}); do [ -e "${GOAL_HOME}/active/$sid" ] && owned=1; done`;
+  const gate = `[ -n "\${OPENPLANR_GOAL_STATE:-}" ] || [ -n "$owned" ] || exit 0`;
+  return `${scan}; ${gate}; printf '%s' "$input" | exec "${cli}" goal hook`;
 }
 
 function claudeHooks() {

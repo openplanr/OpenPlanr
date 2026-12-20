@@ -8,10 +8,12 @@ import {
   type GoalHookOutput,
   handleGoalHook,
   prepareSessionGoal,
+  startGoal,
 } from '../../src/services/goal/session.js';
 import {
   goalFixture as fixture,
   removeFixtures,
+  SEALED,
   unittest,
   VISIBLE,
 } from '../helpers/goal-session-fixture.js';
@@ -497,5 +499,40 @@ describe.skipIf(process.platform !== 'darwin')('one-command Goal session', () =>
     const begun = Date.now();
     expect(await f.event('SessionEnd', { reason: 'other' })).toEqual({});
     expect(Date.now() - begun).toBeLessThan(3000);
+  });
+
+  test('the goal directory stays read-only after the result', async () => {
+    const f = fixture();
+    f.start();
+    await f.prepare();
+    expect((await f.stop()).decision).toBe('block');
+    expect((await f.stop()).decision).toBe('block');
+    expect((await f.stop()).systemMessage).toContain('stalled');
+    expect(() => writeFileSync(join(f.goalDir, 'state.json.next'), '{}')).toThrow(/EACCES/u);
+    expect(() => writeFileSync(join(f.goalDir, 'state.json'), '{}')).toThrow(/EACCES/u);
+  });
+
+  test("another session's unreadable idle goal does not break this session", async () => {
+    const broken = fixture();
+    broken.start();
+    await broken.prepare();
+    broken.force('state.json', () => '{');
+    const old = new Date(Date.now() - 25 * 3600 * 1000);
+    utimesSync(join(broken.home, 'active', broken.session), old, old);
+    const f = fixture();
+    const started = startGoal({ cwd: f.root, session: f.session, home: broken.home });
+    writeFileSync(join(started.sealedDir, 'held_out.py'), SEALED);
+    await prepareSessionGoal({ session: f.session, home: broken.home, manifest: f.manifest });
+    const event = (name: string, extra: Record<string, unknown>) =>
+      handleGoalHook(
+        { hook_event_name: name, session_id: f.session, cwd: f.root, ...extra },
+        { home: broken.home },
+      );
+    const read = await event('PreToolUse', {
+      tool_name: 'Read',
+      tool_input: { file_path: join(f.root, 'app.txt') },
+    });
+    expect(read.hookSpecificOutput).toBeUndefined();
+    expect((await event('Stop', { last_assistant_message: 'APP_READY' })).decision).toBe('block');
   });
 });

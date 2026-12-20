@@ -58,9 +58,9 @@ test('the hook gate starts the CLI only for a session with an active goal', (t) 
   const command = hooks.PreToolUse[0].hooks[0].command;
   const mine = '6f1c2a4e-1b7d-4c5e-9a3f-2d8e7b6c5a41';
   const other = '0a9b8c7d-6e5f-4a3b-9c2d-1e0f9a8b7c6d';
-  const run = (session) =>
+  const run = (session, toolInput = { content: '"session_id":"x"' }) =>
     execFileSync('sh', ['-c', command], {
-      input: JSON.stringify({ session_id: session, tool_input: { content: '"session_id":"x"' } }),
+      input: JSON.stringify({ session_id: session, tool_input: toolInput }),
       env: { PATH: process.env.PATH, CLAUDE_PLUGIN_ROOT: output, OPENPLANR_GOAL_HOME: home },
     }).toString();
   assert.equal(run(mine), '');
@@ -68,5 +68,7 @@ test('the hook gate starts the CLI only for a session with an active goal', (t) 
   assert.equal(run(mine), '');
   writeFileSync(join(home, 'active', mine), '');
   assert.equal(run(mine), 'ran\n');
+  assert.equal(run(mine, { session_id: '' }), 'ran\n');
+  assert.equal(run(mine, { session_id: other }), 'ran\n');
   assert.equal(run(''), '');
 });

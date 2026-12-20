@@ -152,14 +152,14 @@ export function newSessionState(session: string, root: string): SessionState {
   };
 }
 
-/** Writes the state; an armed goal's directory stays read-only between writes. */
+/** Writes the state; once prepared, the goal directory stays read-only between writes. */
 export function writeSessionState(directory: string, state: SessionState): void {
   chmodSync(directory, 0o700);
   const next = join(directory, 'state.json.next');
   rmSync(next, { force: true });
   writeFileSync(next, JSON.stringify(state), { mode: 0o400 });
   renameSync(next, join(directory, 'state.json'));
-  const mode = state.phase === 'armed' || state.phase === 'suspended' ? 0o500 : 0o700;
+  const mode = state.frozen ? 0o500 : 0o700;
   chmodSync(join(directory, 'sealed'), mode);
   chmodSync(directory, mode);
 }
@@ -257,28 +257,32 @@ export function expireIdleGoals(home: string, now = Date.now()): void {
   const active = join(home, 'active');
   if (!existsSync(active)) return;
   for (const session of readdirSync(active)) {
-    const marker = join(active, session);
-    const directory = goalDirectory(home, session);
-    if (now - statSync(marker).mtimeMs < IDLE_MS || !existsSync(join(directory, 'state.json'))) {
-      continue;
-    }
-    const phase = readSessionState(directory).phase;
-    if (phase !== 'started' && phase !== 'armed') continue;
-    const lock = lockPath(directory);
+    if (now - statSync(join(active, session)).mtimeMs < IDLE_MS) continue;
     try {
-      acquire(lock, 1000);
+      expire(home, goalDirectory(home, session));
     } catch (error) {
-      if (error instanceof GoalLockedError) continue;
-      throw error;
+      process.stderr.write(`Could not expire idle goal ${session}: ${(error as Error).message}\n`);
     }
-    try {
-      const state = readSessionState(directory);
-      if (state.phase === 'started' || state.phase === 'armed') {
-        finishGoal(home, state, 'cancelled', 'expired after 24 h without activity');
-        writeSessionState(directory, state);
-      }
-    } finally {
-      rmSync(lock, { recursive: true, force: true });
+  }
+}
+
+function expire(home: string, directory: string): void {
+  const idle = (state: SessionState) => state.phase === 'started' || state.phase === 'armed';
+  if (!existsSync(join(directory, 'state.json')) || !idle(readSessionState(directory))) return;
+  const lock = lockPath(directory);
+  try {
+    acquire(lock, 1000);
+  } catch (error) {
+    if (error instanceof GoalLockedError) return;
+    throw error;
+  }
+  try {
+    const state = readSessionState(directory);
+    if (idle(state)) {
+      finishGoal(home, state, 'cancelled', 'expired after 24 h without activity');
+      writeSessionState(directory, state);
     }
+  } finally {
+    rmSync(lock, { recursive: true, force: true });
   }
 }
