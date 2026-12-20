@@ -149,6 +149,67 @@ export interface CheckOptions {
 export const SEALED_DIRECTORY = '.planr-goal-sealed';
 const FEEDBACK_LINES = 40;
 
+// Python runs isolated (no script folder, no PYTHON* variables), then the check's folder and the
+// checkout are appended after the standard library, so a patch cannot replace unittest or os.
+const BOOTSTRAP = [
+  'import os, runpy, sys',
+  'script = sys.argv[1]',
+  'sys.argv = sys.argv[1:]',
+  'sys.path.extend([os.path.dirname(os.path.abspath(script)), os.getcwd()])',
+  "runpy.run_path(script, run_name='__main__')",
+].join('\n');
+const STARTUP_MODULES = ['sitecustomize', 'usercustomize'];
+let stdlib: Set<string> | null = null;
+
+function standardModules(): Set<string> {
+  stdlib ??= new Set([
+    ...z
+      .array(z.string())
+      .parse(
+        JSON.parse(
+          execFileSync('python3', [
+            '-I',
+            '-c',
+            'import json, sys; print(json.dumps(sorted(sys.stdlib_module_names)))',
+          ]).toString(),
+        ),
+      ),
+    ...STARTUP_MODULES,
+  ]);
+  return stdlib;
+}
+
+/** Changed files that would shadow a standard-library module from a check's import folders. */
+export function shadowingFiles(changed: readonly string[], checks: readonly CheckSpec[]): string[] {
+  const roots = new Set([
+    '',
+    ...checks
+      .filter((check) => !check.sealed && check.argv[1].includes('/'))
+      .map(({ argv }) => `${dirname(argv[1])}/`),
+  ]);
+  const modules = standardModules();
+  const found: string[] = [];
+  for (const name of changed) {
+    for (const root of roots) {
+      if (!name.startsWith(root)) continue;
+      const rest = name.slice(root.length);
+      const first = rest.split('/')[0];
+      const module =
+        rest === `${first}/__init__.py`
+          ? first
+          : !rest.includes('/') && first.endsWith('.py')
+            ? first.slice(0, -3)
+            : null;
+      if (module && modules.has(module)) {
+        found.push(
+          `${name} shadows the Python standard library module ${module}; checks always import the standard library, so give it another name`,
+        );
+      }
+    }
+  }
+  return found;
+}
+
 /** Raised when a check cannot produce a usable unittest receipt. */
 export class GoalCheckError extends Error {
   constructor(
@@ -174,21 +235,17 @@ function checkReceipt(
   const { argv, cases, sealed } = item;
   const failures: string[] = [];
   const script = sealed ? join(SEALED_DIRECTORY, argv[1]) : argv[1];
-  const run = spawnSync('/usr/bin/sandbox-exec', ['-p', profile, argv[0], script], {
-    cwd: copy,
-    env: {
-      PATH: process.env.PATH,
-      HOME: scratch,
-      TMPDIR: scratch,
-      PYTHONDONTWRITEBYTECODE: '1',
-      ...(sealed ? { PYTHONPATH: copy } : {}),
-      LANG: 'C',
-      TZ: 'UTC',
+  const run = spawnSync(
+    '/usr/bin/sandbox-exec',
+    ['-p', profile, argv[0], '-I', '-B', '-c', BOOTSTRAP, script],
+    {
+      cwd: copy,
+      env: { PATH: process.env.PATH, HOME: scratch, TMPDIR: scratch, LANG: 'C', TZ: 'UTC' },
+      encoding: 'utf8',
+      timeout: 30_000,
+      maxBuffer: 2 ** 20,
     },
-    encoding: 'utf8',
-    timeout: 30_000,
-    maxBuffer: 2 ** 20,
-  });
+  );
   const named = new Map(
     [...(run.stderr ?? '').matchAll(/^(test_\w+) \([^)]+\) \.\.\. (ok|FAIL|ERROR)$/gmu)].map(
       (match) => [match[1], match[2]],

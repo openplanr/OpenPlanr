@@ -4,7 +4,14 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
-import { bindGoal, closeGoal, prepareGoal, stopGoal } from '../../src/services/goal/runtime.js';
+import {
+  bindGoal,
+  closeGoal,
+  prepareGoal,
+  runIsolatedChecks,
+  snapshot,
+  stopGoal,
+} from '../../src/services/goal/runtime.js';
 
 const directories: string[] = [];
 afterEach(() => {
@@ -151,5 +158,43 @@ describe.skipIf(process.platform !== 'darwin')('local Goal runtime', () => {
     f.write('app.txt', 'fixed');
     f.write('spec.md', 'changed');
     expect(() => f.stop()).toThrow('Protected or out-of-scope file changed');
+  });
+
+  test('runs checks against the standard library, not modules in the checkout', () => {
+    const directory = realpathSync(mkdtempSync(join(tmpdir(), 'planr-goal-shadow-')));
+    directories.push(directory);
+    const write = (name: string, text: string) => writeFileSync(join(directory, name), text);
+    execFileSync('git', ['init', '-q'], { cwd: directory });
+    write('app.txt', 'broken');
+    write('helper.py', 'EXPECTED = "fixed"\n');
+    write(
+      'checks.py',
+      'import unittest\nfrom pathlib import Path\nfrom helper import EXPECTED\nclass Cases(unittest.TestCase):\n def test_goal(self):\n  self.assertEqual(Path("app.txt").read_text(), EXPECTED)\nunittest.main(verbosity=2)\n',
+    );
+    write(
+      'unittest.py',
+      'import sys\nclass TestCase: pass\ndef main(**kwargs):\n    sys.stderr.write("test_goal (__main__.Cases.test_goal) ... ok\\nRan 1 test in 0.001s\\n\\nOK\\n")\n    sys.exit(0)\n',
+    );
+    execFileSync('git', ['add', '.'], { cwd: directory });
+    execFileSync(
+      'git',
+      [
+        '-c',
+        'user.name=Fixture',
+        '-c',
+        'user.email=fixture@example.invalid',
+        '-c',
+        'core.hooksPath=/dev/null',
+        '-c',
+        'commit.gpgsign=false',
+        'commit',
+        '-qm',
+        'fixture',
+      ],
+      { cwd: directory },
+    );
+    const checks = [{ argv: ['python3', 'checks.py'] as const, cases: { 'AC-001': 'test_goal' } }];
+    const run = runIsolatedChecks(directory, checks, snapshot(directory), false);
+    expect(run.failures).toEqual(['AC-001 test_goal']);
   });
 });

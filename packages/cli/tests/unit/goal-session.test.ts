@@ -20,6 +20,18 @@ import {
 
 afterEach(removeFixtures);
 
+const FAKE_UNITTEST = [
+  'import sys',
+  'class TestCase: pass',
+  'def main(**kwargs):',
+  '    cases = getattr(sys.modules["__main__"], "Cases", None)',
+  '    names = [n for n in dir(cases) if n.startswith("test_")] if cases else []',
+  '    for n in names: sys.stderr.write(f"{n} (__main__.Cases.{n}) ... ok\\n")',
+  '    sys.stderr.write(f"Ran {len(names)} tests in 0.001s\\n\\nOK\\n")',
+  '    sys.exit(0)',
+  '',
+].join('\n');
+
 describe.skipIf(process.platform !== 'darwin')('one-command Goal session', () => {
   test('prepares, continues on failure and closes the exact passing patch', async () => {
     const f = fixture();
@@ -534,5 +546,20 @@ describe.skipIf(process.platform !== 'darwin')('one-command Goal session', () =>
     });
     expect(read.hookSpecificOutput).toBeUndefined();
     expect((await event('Stop', { last_assistant_message: 'APP_READY' })).decision).toBe('block');
+  });
+
+  test('a patch that shadows the test runner or a standard module never closes', async () => {
+    const f = fixture();
+    f.start();
+    await f.prepare();
+    f.write('unittest.py', FAKE_UNITTEST);
+    const shadowed = await f.stop();
+    expect(shadowed.decision).toBe('block');
+    expect(shadowed.reason).toContain(
+      'unittest.py shadows the Python standard library module unittest',
+    );
+    expect(f.status().result).toBeNull();
+    f.write('app.txt', 'fixed');
+    expect((await f.stop()).decision).toBe('block');
   });
 });

@@ -22,6 +22,7 @@ import {
   hash,
   runIsolatedChecks,
   type Snapshot,
+  shadowingFiles,
   snapshot,
 } from './runtime.js';
 import {
@@ -414,6 +415,8 @@ async function onStop(
       'Goal stalled: the patch did not change across three failing checks.',
     );
   }
+  const shadows = shadowingFiles(changedFiles(baseline, candidate), manifest.checks);
+  if (shadows.length) return retryOrEnd(home, state, budget, id, shadows, []);
   const run = (current: Snapshot): CheckRun => {
     state.verifying = new Date().toISOString();
     save();
