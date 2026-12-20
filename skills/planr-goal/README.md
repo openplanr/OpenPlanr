@@ -55,9 +55,9 @@ and `Interrupt` hooks that suspend the goal. `openplanr goal status --session <i
 reports the result and whether the checkout still matches the closed patch.
 Edits outside the scope are reported, not blocked.
 
-Prepare writes the frozen checks to the goal directory and makes it read-only
-until the goal ends; every Stop checks them again. Prepare refuses a checkout
-with a symbolic link into the goal or transcript folders. The guard and the
+Prepare writes the frozen checks to the goal directory and makes it read-only;
+every Stop checks them again. Prepare refuses a checkout with a symbolic
+link into the goal or transcript folders. The guard and the
 fresh close protect against shortcuts such as special-casing a visible test or
 a stale patch. They do not protect against a session with hooks disabled,
 tools approved by another hook, a held-out test read by the code under test
