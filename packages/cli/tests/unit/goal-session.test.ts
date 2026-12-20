@@ -388,6 +388,37 @@ describe.skipIf(process.platform !== 'darwin')('one-command Goal session', () =>
     expect(failed.reason).not.toContain(marker);
   });
 
+  test('status --verify cannot read the session transcript folder', async () => {
+    const previous = process.env.CLAUDE_CONFIG_DIR;
+    const f = fixture();
+    process.env.CLAUDE_CONFIG_DIR = join(f.directory, 'config');
+    try {
+      const subagent = join(f.projects, f.session, 'subagents', 'agent-1.jsonl');
+      f.write(
+        'test_goal.py',
+        unittest(
+          ` def test_visible(self):\n  try:\n   Path(${JSON.stringify(subagent)}).read_text()\n   readable = True\n  except OSError:\n   readable = False\n  self.assertFalse(readable)\n  self.assertEqual(Path("app.txt").read_text().strip(), "fixed")`,
+        ),
+      );
+      f.start();
+      await f.prepare();
+      f.write('app.txt', 'fixed');
+      expect((await f.stop()).systemMessage).toContain('Goal closed');
+      expect(f.status(true).verified).toEqual({ passed: true, failures: [] });
+    } finally {
+      if (previous === undefined) delete process.env.CLAUDE_CONFIG_DIR;
+      else process.env.CLAUDE_CONFIG_DIR = previous;
+    }
+  });
+
+  test('ends prepare_failed when the symbolic link scan fails', async () => {
+    const f = fixture();
+    f.start();
+    mkdirSync(join(f.root, 'locked'), { mode: 0o000 });
+    await expect(f.prepare()).rejects.toThrow('Goal prepare failed');
+    expect(f.status().result?.status).toBe('prepare_failed');
+  });
+
   test('background waits use no attempts and end stalled after three', async () => {
     const f = fixture();
     f.start();

@@ -208,7 +208,13 @@ export async function prepareSessionGoal({
     ) {
       fail('a scope file changed before prepare');
     }
-    const links = protectedLinks(root, [home, claudeProjects()]);
+    const links = (() => {
+      try {
+        return protectedLinks(root, [home, claudeProjects()]);
+      } catch (error) {
+        return fail(`the symbolic link scan failed: ${(error as Error).message}`);
+      }
+    })();
     if (links.length) {
       fail(`symbolic links in the checkout reach the goal or session folders: ${links.join(', ')}`);
     }
@@ -526,13 +532,23 @@ export async function handleGoalHook(
   input: unknown,
   { home: given, cli }: { home: string; cli?: string },
 ): Promise<GoalHookOutput> {
-  const event = eventSchema.parse(input);
+  const parsed = eventSchema.safeParse(input);
+  if (!parsed.success) {
+    const tool =
+      typeof input === 'object' &&
+      input !== null &&
+      'hook_event_name' in input &&
+      input.hook_event_name === 'PreToolUse';
+    if (tool) return guardFailure(parsed.error);
+    throw parsed.error;
+  }
+  const event = parsed.data;
   if (!z.uuid().safeParse(event.session_id).success) return {};
   if (!existsSync(join(given, event.session_id, 'state.json'))) return {};
-  const home = realpathSync(given);
-  const directory = goalDirectory(home, event.session_id);
   if (event.hook_event_name === 'PreToolUse') {
     try {
+      const home = realpathSync(given);
+      const directory = goalDirectory(home, event.session_id);
       touchActive(home, event.session_id);
       expireIdleGoals(home);
       const state = readSessionState(directory);
@@ -542,6 +558,8 @@ export async function handleGoalHook(
       return guardFailure(error);
     }
   }
+  const home = realpathSync(given);
+  const directory = goalDirectory(home, event.session_id);
   touchActive(home, event.session_id);
   expireIdleGoals(home);
   const ending = event.hook_event_name === 'SessionEnd';
@@ -615,7 +633,7 @@ export function goalStatus({ session, home, verify = false }: Location & { verif
       current,
       false,
       { directory: sealedDirectory(home, session), digests: frozen.sealed },
-      { denyRead: [home], tolerant: true },
+      { denyRead: [home, claudeProjects()], tolerant: true },
     ).failures;
   }
   return {

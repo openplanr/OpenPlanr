@@ -236,6 +236,13 @@ describe.skipIf(process.platform !== 'darwin')('Goal PreToolUse guard', () => {
     ).toBeUndefined();
   });
 
+  test('fails closed on a malformed tool event', async () => {
+    const f = goalFixture();
+    f.start();
+    const output = await f.event('PreToolUse', { tool_name: 'Read', tool_input: 'not an object' });
+    expect(output.hookSpecificOutput?.permissionDecision).toBe('deny');
+  });
+
   test('fails closed when the guard cannot read the goal state', async () => {
     const f = goalFixture();
     f.start();
