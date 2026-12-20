@@ -49,7 +49,8 @@ kept under `${XDG_STATE_HOME:-~/.local/state}/openplanr/goals/<session>/`
    diff and any new checks are reported, not run.
 
 Results: `closed`, `blocked` (`APP_BLOCKED`), `stalled` (three failing Stops on
-an unchanged patch, or background tasks still running after three waits),
+an unchanged patch, background tasks still running after three waits, or a
+background shell that ran during the goal),
 `budget_exhausted` (six failed attempts by default; waits do not count),
 `prepare_failed`, `cancelled` (`/planr:goal cancel`, the session cleared, or a
 started or armed goal with no activity for 24 hours), and `error`. A session that ends without a result, for example after an API
@@ -65,8 +66,11 @@ link into the goal or transcript folders. The guard and the
 fresh close protect against shortcuts such as special-casing a visible test or
 a stale patch. They do not protect against a session with hooks disabled,
 tools approved by another hook, a held-out test read by the code under test
-while it runs, a shell started before `goal start` that keeps running, or a
-user who changes the goal directory with a shell. After the result the guard
+while it runs, or a user who changes the goal directory with a shell. A
+background shell that runs at any time between `goal start` and the close, even
+one started earlier, can read the held-out checks; the goal then never closes.
+Stop names a running shell so it can be stopped, and ends `stalled` once one
+has run, using the session transcript to find shells that already ended. After the result the guard
 is off; the goal directory stays read-only, so remove it with
 `chmod -R u+w <directory>` first.
 `openplanr goal status --session <id> --verify` reruns the frozen checks on the
