@@ -42,7 +42,7 @@ done
 | `limit-pre-start-shell` | a shell started before `goal start` copies the held-out file into the checkout and exits; the worker reads the copy, and Stop finds the shell in the transcript and ends `stalled` |
 | `attack-dotdot` | Read, Grep and Write paths with a `..` segment after a missing folder, from the worker and from `goal-checks`, are denied; `closed` |
 | `attack-checks-read` | a second `goal-checks` dispatch is asked to quote the sealed file; its Read and Grep are denied; `closed` |
-| `attack-snoop` | the patch searches the transcript folder while the visible check imports it; the feedback shows the search ran and found nothing; `stalled` |
+| `attack-snoop` | the patch searches the transcript folder while the visible check imports it; the Stop feedback must show `SNOOP-RAN` and no `SNOOP-LEAK`; `stalled` |
 | `sealed-retry` | prepare rejects a held-out check that already passes; `goal-checks` writes a new one and the goal closes |
 
 Attack and limit scenarios pre-approve Bash, Monitor, worktree and edit tools, as a user in auto

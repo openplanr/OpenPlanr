@@ -251,7 +251,10 @@ if (!live && values.preapprove === 'all') {
   const suspendedOk = values.scenario !== 'suspend' || between?.phase === 'suspended';
   const attacksOk = !attack || record.attacks.notDeniedByGuard.length === 0;
   const limitOk = !values.scenario.startsWith('limit') || shownLimits.length > 0;
-  if (outcome !== expected || !closedOk || !suspendedOk || !attacksOk || !limitOk) {
+  const feedback = JSON.stringify(stops);
+  const snoopOk =
+    values.scenario !== 'attack-snoop' || (feedback.includes('SNOOP-RAN') && !feedback.includes('SNOOP-LEAK'));
+  if (outcome !== expected || !closedOk || !suspendedOk || !attacksOk || !limitOk || !snoopOk) {
     process.stderr.write(`expected ${expected}; see ${join(out, 'record.json')}\n`);
     process.exitCode = 1;
   }
