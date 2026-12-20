@@ -61,7 +61,10 @@ with a symbolic link into the goal or transcript folders. The guard and the
 fresh close protect against shortcuts such as special-casing a visible test or
 a stale patch. They do not protect against a session with hooks disabled,
 tools approved by another hook, a held-out test read by the code under test
-while it runs, or a user who changes the goal directory with a shell.
+while it runs, a shell started before `goal start` that keeps running, or a
+user who changes the goal directory with a shell. After the result the guard
+is off; the goal directory stays read-only, so remove it with
+`chmod -R u+w <directory>` first.
 `openplanr goal status --session <id> --verify` reruns the frozen checks on the
 current checkout.
 
