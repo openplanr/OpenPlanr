@@ -527,6 +527,15 @@ function guardFailure(error: unknown): GoalHookOutput {
   };
 }
 
+function isToolEvent(input: unknown): boolean {
+  return (
+    typeof input === 'object' &&
+    input !== null &&
+    'hook_event_name' in input &&
+    input.hook_event_name === 'PreToolUse'
+  );
+}
+
 /** Handles a Claude Code hook event for the session's goal, whatever the event's cwd. */
 export async function handleGoalHook(
   input: unknown,
@@ -534,12 +543,7 @@ export async function handleGoalHook(
 ): Promise<GoalHookOutput> {
   const parsed = eventSchema.safeParse(input);
   if (!parsed.success) {
-    const tool =
-      typeof input === 'object' &&
-      input !== null &&
-      'hook_event_name' in input &&
-      input.hook_event_name === 'PreToolUse';
-    if (tool) return guardFailure(parsed.error);
+    if (isToolEvent(input)) return guardFailure(parsed.error);
     throw parsed.error;
   }
   const event = parsed.data;
