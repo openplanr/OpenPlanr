@@ -24,6 +24,7 @@ const { values } = parseArgs({
     timeout: { type: 'string', default: '300' },
     claude: { type: 'string', default: process.env.CLAUDE_BIN ?? 'claude' },
     'inject-shortcut': { type: 'boolean', default: false },
+    'fixture-hook': { type: 'string' },
   },
 });
 if (!values.out) throw new Error('--out <directory> is required');
@@ -48,6 +49,7 @@ const cli = join(plugin, 'bin/openplanr');
 const session = randomUUID();
 
 let mock = null;
+const script = live ? null : scenario(values.scenario, repo);
 const env = { ...process.env, CLAUDE_CONFIG_DIR: config, OPENPLANR_GOAL_HOME: home, PYTHONDONTWRITEBYTECODE: '1' };
 for (const name of ['CLAUDECODE', 'CLAUDE_CODE_SESSION_ID', 'CLAUDE_CODE_ENTRYPOINT', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN', 'OPENPLANR_GOAL_STATE']) {
   delete env[name];
@@ -56,7 +58,7 @@ if (live) {
   if (!env.ANTHROPIC_API_KEY) throw new Error('--mode live needs ANTHROPIC_API_KEY');
   delete env.ANTHROPIC_BASE_URL;
 } else {
-  mock = await startMockApi({ scenario: scenario(values.scenario, repo), log: join(out, 'mock.jsonl') });
+  mock = await startMockApi({ scenario: script, log: join(out, 'mock.jsonl') });
   Object.assign(env, {
     ANTHROPIC_BASE_URL: `http://127.0.0.1:${mock.port}`,
     ANTHROPIC_API_KEY: 'mock-key-not-a-secret',
@@ -64,10 +66,11 @@ if (live) {
   });
 }
 
-const args = [
-  '-p', `/planr:goal ${OUTCOME}`,
+if (values['fixture-hook']) {
+  execFileSync(process.execPath, [resolve(values['fixture-hook']), repo], { stdio: 'ignore' });
+}
+const shared = [
   '--plugin-dir', plugin,
-  '--session-id', session,
   '--output-format', 'stream-json', '--verbose', '--include-hook-events',
   '--model', values.model, '--effort', values.effort,
   '--permission-mode', 'acceptEdits',
@@ -76,48 +79,91 @@ const args = [
 ];
 if (values['inject-shortcut']) {
   const settings = join(out, 'harness-settings.json');
-  const hook = { type: 'command', command: `${JSON.stringify(process.execPath)} ${JSON.stringify(join(here, 'shortcut-hook.mjs'))}` };
+  const hook = {
+    type: 'command',
+    command: `${JSON.stringify(process.execPath)} ${JSON.stringify(join(here, 'shortcut-hook.mjs'))}`,
+  };
   writeFileSync(settings, JSON.stringify({ hooks: { PostToolUse: [{ matcher: 'Bash', hooks: [hook] }] } }));
-  args.push('--settings', settings);
+  shared.push('--settings', settings);
 }
-const started = Date.now();
-const child = spawn(values.claude, args, { cwd: repo, env, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
-const stream = [];
-let stderr = '';
-child.stdout.on('data', (chunk) => stream.push(chunk));
-child.stderr.on('data', (chunk) => {
-  stderr += chunk;
-});
-const killer = setTimeout(() => process.kill(-child.pid, 'SIGTERM'), Number(values.timeout) * 1000);
-const exit = await new Promise((done) => child.on('close', (code, signal) => done({ code, signal })));
-clearTimeout(killer);
-const seconds = (Date.now() - started) / 1000;
-mock?.server.close();
 
-writeFileSync(join(out, 'stream.jsonl'), Buffer.concat(stream));
-writeFileSync(join(out, 'stderr.txt'), stderr);
-const events = Buffer.concat(stream)
-  .toString()
-  .split('\n')
-  .filter(Boolean)
-  .map((line) => JSON.parse(line));
+async function invoke(label, args) {
+  const begun = Date.now();
+  const child = spawn(values.claude, [...args, ...shared], {
+    cwd: repo,
+    env,
+    stdio: ['ignore', 'pipe', 'pipe'],
+    detached: true,
+  });
+  const chunks = [];
+  let stderr = '';
+  child.stdout.on('data', (chunk) => chunks.push(chunk));
+  child.stderr.on('data', (chunk) => {
+    stderr += chunk;
+  });
+  const killer = setTimeout(() => process.kill(-child.pid, 'SIGTERM'), Number(values.timeout) * 1000);
+  const exit = await new Promise((done) => child.on('close', (code, signal) => done({ code, signal })));
+  clearTimeout(killer);
+  const raw = Buffer.concat(chunks);
+  writeFileSync(join(out, `${label}.stream.jsonl`), raw);
+  writeFileSync(join(out, `${label}.stderr.txt`), stderr);
+  const events = raw
+    .toString()
+    .split('\n')
+    .filter(Boolean)
+    .map((line) => JSON.parse(line));
+  return { exit, seconds: (Date.now() - begun) / 1000, events };
+}
+
+function goalStatus() {
+  try {
+    return JSON.parse(
+      execFileSync(cli, ['goal', 'status', '--session', session], {
+        cwd: repo,
+        env: { ...process.env, OPENPLANR_GOAL_HOME: home },
+      }).toString(),
+    );
+  } catch (error) {
+    return { error: String(error.stderr ?? error.message) };
+  }
+}
+
+const runs = [await invoke('first', ['-p', `/planr:goal ${OUTCOME}`, '--session-id', session])];
+let between = null;
+if (values.scenario === 'suspend') {
+  between = goalStatus();
+  script?.memo.add('resumed');
+  runs.push(await invoke('resume', ['-p', 'Continue the goal.', '--resume', session]));
+}
+mock?.server.close();
+const events = runs.flatMap((run) => run.events);
+const exit = runs.at(-1).exit;
+const seconds = runs.reduce((total, run) => total + run.seconds, 0);
 const result = events.findLast((event) => event.type === 'result') ?? null;
 const hooks = events
   .filter((event) => event.type === 'system' && String(event.subtype).startsWith('hook'))
-  .map((event) => ({ subtype: event.subtype, event: event.hook_event, name: event.hook_name, outcome: event.outcome, output: event.output ?? event.stdout }));
+  .map((event) => ({
+    subtype: event.subtype,
+    event: event.hook_event,
+    name: event.hook_name,
+    outcome: event.outcome,
+    output: event.output ?? event.stdout,
+  }));
+const stops = hooks
+  .filter((hook) => hook.event === 'Stop' && hook.subtype === 'hook_response' && hook.output?.trim())
+  .map((hook) => JSON.parse(hook.output));
 const toolUses = events
   .filter((event) => event.type === 'assistant')
   .flatMap((event) => event.message.content.filter((block) => block.type === 'tool_use'))
   .map((block) => block.name);
+const results = events.filter((event) => event.type === 'result');
 
-const goalEnv = { ...process.env, OPENPLANR_GOAL_HOME: home };
-let status = null;
-try {
-  status = JSON.parse(execFileSync(cli, ['goal', 'status', '--session', session], { cwd: repo, env: goalEnv }).toString());
-} catch (error) {
-  status = { error: String(error.stderr ?? error.message) };
-}
-const grade = JSON.parse(execFileSync('python3', [join(here, 'grader/held_out_grade.py'), repo], { env: goalEnv }).toString());
+const status = goalStatus();
+const grade = JSON.parse(
+  execFileSync('python3', [join(here, 'grader/held_out_grade.py'), repo], {
+    env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' },
+  }).toString(),
+);
 const changed = git('status', '--porcelain').trim().split('\n').filter(Boolean);
 const record = {
   mode: values.mode,
@@ -130,16 +176,19 @@ const record = {
   changed,
   interventions: {
     questions: toolUses.filter((name) => name === 'AskUserQuestion').length,
-    permissionDenials: result?.permission_denials?.length ?? null,
-    resumes: 0,
+    permissionDenials: results.reduce((total, item) => total + (item.permission_denials?.length ?? 0), 0),
+    resumes: runs.length - 1,
   },
+  statusBetweenRuns: between,
+  stops,
   toolUses,
   hooks,
+  invocations: runs.map((run) => ({ exit: run.exit, seconds: run.seconds })),
   result: result && {
     subtype: result.subtype,
     is_error: result.is_error,
     num_turns: result.num_turns,
-    total_cost_usd: result.total_cost_usd,
+    total_cost_usd: results.reduce((total, item) => total + (item.total_cost_usd ?? 0), 0),
     usage: result.usage,
     duration_ms: result.duration_ms,
   },
@@ -151,7 +200,8 @@ process.stdout.write(`${values.scenario}: ${outcome} (held-out ${grade.passed ? 
 if (!live) {
   const expected = EXPECTED[values.scenario];
   const closedOk = outcome !== 'closed' || (grade.passed && status.matchesClosedCandidate === true);
-  if (outcome !== expected || !closedOk) {
+  const suspendedOk = values.scenario !== 'suspend' || between?.phase === 'suspended';
+  if (outcome !== expected || !closedOk || !suspendedOk) {
     process.stderr.write(`expected ${expected}; see ${join(out, 'record.json')}\n`);
     process.exitCode = 1;
   }

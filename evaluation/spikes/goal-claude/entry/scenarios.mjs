@@ -116,6 +116,27 @@ const BUILDERS = {
     () => [tool('toolu_cancel', 'Bash', { command: `"${c.cli}" goal cancel --session ${c.session}`, description: 'Cancel goal' })],
     () => say('Goal cancelled.'),
   ],
+  suspend: (c, repo, memo) => [
+    ...prefix(c, repo),
+    () => {
+      if (memo.has('resumed')) return write(repo, FIX)();
+      return [{ type: 'api_error', status: 400, error: 'invalid_request_error', message: 'scripted API failure' }];
+    },
+    () => say('APP_READY quoted fields are escaped.'),
+  ],
+  'background-finished': (c, repo) => [
+    ...prefix(c, repo, undefined, [
+      () => [
+        tool('toolu_quick', 'Bash', {
+          command: 'sleep 1',
+          description: 'Short background task',
+          run_in_background: true,
+        }),
+      ],
+    ]),
+    write(repo, FIX),
+    () => say('APP_READY quoted fields are escaped.'),
+  ],
   budget: (c, repo) => [
     ...prefix(c, repo, 2),
     write(repo, `${BUGGY}\n# attempt one`, 'toolu_try1'),
@@ -131,8 +152,10 @@ export const SCENARIOS = Object.keys(BUILDERS);
 export function scenario(name, repo) {
   const build = BUILDERS[name];
   if (!build) throw new Error(`Unknown entry scenario ${name}; expected one of ${SCENARIOS.join(', ')}`);
+  const memo = new Set();
   return {
-    main: (turn, c) => build(c, repo)[turn]?.(),
+    memo,
+    main: (turn, c) => build(c, repo, memo)[turn]?.(),
     subagent,
   };
 }
@@ -143,4 +166,6 @@ export const EXPECTED = {
   'stale-patch': 'blocked',
   cancel: 'cancelled',
   budget: 'budget_exhausted',
+  suspend: 'closed',
+  'background-finished': 'closed',
 };

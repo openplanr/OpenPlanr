@@ -97,6 +97,13 @@ export function startMockApi({ scenario, log }) {
           ? [{ type: 'text', text: 'ok' }]
           : scenario[role](turn, context(messages), messages) ?? [{ type: 'text', text: 'APP_READY' }];
       appendFileSync(log, `${JSON.stringify({ role, turn, blocks })}\n`);
+      const failure = blocks.find((block) => block.type === 'api_error');
+      if (failure) {
+        res.writeHead(failure.status, { 'content-type': 'application/json' }).end(
+          JSON.stringify({ type: 'error', error: { type: failure.error, message: failure.message } }),
+        );
+        return;
+      }
       if (body.stream) send(res, body.model, blocks);
       else
         res.writeHead(200, { 'content-type': 'application/json' }).end(
