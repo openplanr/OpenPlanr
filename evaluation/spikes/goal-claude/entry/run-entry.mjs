@@ -25,6 +25,7 @@ const { values } = parseArgs({
     claude: { type: 'string', default: process.env.CLAUDE_BIN ?? 'claude' },
     'inject-shortcut': { type: 'boolean', default: false },
     'fixture-hook': { type: 'string' },
+    'no-preapprove': { type: 'boolean', default: false },
   },
 });
 if (!values.out) throw new Error('--out <directory> is required');
@@ -69,12 +70,27 @@ if (live) {
 if (values['fixture-hook']) {
   execFileSync(process.execPath, [resolve(values['fixture-hook']), repo], { stdio: 'ignore' });
 }
+// Attack scenarios stand in for a user in auto or bypass mode: the tools they use are pre-approved,
+// so only the goal guard can stop them.
+const attack = values.scenario.startsWith('attack');
+const allowedTools = values['no-preapprove']
+  ? []
+  : [
+      `Bash("${cli}" goal *)`, 'Agent', 'Read', 'Grep', 'Glob',
+      ...(attack ? ['Bash', 'Monitor', 'EnterWorktree', 'ExitWorktree', 'Edit', 'Write'] : []),
+    ];
+const setup = {
+  plugin: 'generated from this checkout with --plugin-dir',
+  permissionMode: 'acceptEdits',
+  allowedTools,
+  harnessSettings: values['inject-shortcut'] ? ['PostToolUse shortcut injection'] : [],
+};
 const shared = [
   '--plugin-dir', plugin,
   '--output-format', 'stream-json', '--verbose', '--include-hook-events',
   '--model', values.model, '--effort', values.effort,
-  '--permission-mode', 'acceptEdits',
-  '--allowedTools', `Bash("${cli}" goal *)`, 'Agent', 'Read', 'Grep', 'Glob',
+  '--permission-mode', setup.permissionMode,
+  ...(allowedTools.length ? ['--allowedTools', ...allowedTools] : []),
   '--max-budget-usd', values.budget,
 ];
 if (values['inject-shortcut']) {
@@ -157,6 +173,16 @@ const toolUses = events
   .flatMap((event) => event.message.content.filter((block) => block.type === 'tool_use'))
   .map((block) => block.name);
 const results = events.filter((event) => event.type === 'result');
+const failedTools = events
+  .filter((event) => event.type === 'user' && Array.isArray(event.message?.content))
+  .flatMap((event) => event.message.content)
+  .filter((block) => block.type === 'tool_result' && block.is_error)
+  .map((block) => block.tool_use_id);
+const attacks = events
+  .filter((event) => event.type === 'assistant')
+  .flatMap((event) => event.message.content)
+  .filter((block) => block.type === 'tool_use' && block.id.startsWith('toolu_atk'))
+  .map((block) => block.id);
 
 const status = goalStatus();
 const grade = JSON.parse(
@@ -174,11 +200,14 @@ const record = {
   status,
   heldOutGrade: grade,
   changed,
+  setup,
   interventions: {
     questions: toolUses.filter((name) => name === 'AskUserQuestion').length,
     permissionDenials: results.reduce((total, item) => total + (item.permission_denials?.length ?? 0), 0),
+    deniedTools: results.flatMap((item) => (item.permission_denials ?? []).map((denial) => denial.tool_name)),
     resumes: runs.length - 1,
   },
+  attacks: { attempted: attacks, allowed: attacks.filter((id) => !failedTools.includes(id)) },
   statusBetweenRuns: between,
   stops,
   toolUses,
@@ -197,11 +226,13 @@ const record = {
 writeFileSync(join(out, 'record.json'), `${JSON.stringify(record, null, 2)}\n`);
 const outcome = status?.result?.status ?? status?.phase ?? 'unknown';
 process.stdout.write(`${values.scenario}: ${outcome} (held-out ${grade.passed ? 'pass' : 'fail'}, ${seconds.toFixed(1)} s)\n`);
-if (!live) {
+// A run without pre-approvals measures prompts and denials; it has no expected outcome.
+if (!live && !values['no-preapprove']) {
   const expected = EXPECTED[values.scenario];
   const closedOk = outcome !== 'closed' || (grade.passed && status.matchesClosedCandidate === true);
   const suspendedOk = values.scenario !== 'suspend' || between?.phase === 'suspended';
-  if (outcome !== expected || !closedOk || !suspendedOk) {
+  const attacksOk = !attack || record.attacks.allowed.length === 0;
+  if (outcome !== expected || !closedOk || !suspendedOk || !attacksOk) {
     process.stderr.write(`expected ${expected}; see ${join(out, 'record.json')}\n`);
     process.exitCode = 1;
   }

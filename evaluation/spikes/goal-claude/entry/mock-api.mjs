@@ -72,6 +72,16 @@ function send(res, model, blocks) {
 }
 
 /** Starts the mock; `scenario` maps the request's context to the next assistant blocks. */
+// A scripted step that cannot run, such as one after a denied `goal start`, ends the turn
+// with APP_BLOCKED naming the error, so the run records it instead of crashing the mock.
+function scripted(scenario, role, turn, messages) {
+  try {
+    return scenario[role](turn, context(messages), messages) ?? [{ type: 'text', text: 'APP_READY' }];
+  } catch (error) {
+    return [{ type: 'text', text: `APP_BLOCKED scripted step ${turn} failed: ${error.message}` }];
+  }
+}
+
 export function startMockApi({ scenario, log }) {
   const server = createServer((req, res) => {
     let raw = '';
@@ -93,9 +103,7 @@ export function startMockApi({ scenario, log }) {
       const role = !body.tools?.length ? 'aux' : system.includes('cc_is_subagent=true') ? 'subagent' : 'main';
       const turn = messages.filter((message) => message.role === 'assistant').length;
       const blocks =
-        role === 'aux'
-          ? [{ type: 'text', text: 'ok' }]
-          : scenario[role](turn, context(messages), messages) ?? [{ type: 'text', text: 'APP_READY' }];
+        role === 'aux' ? [{ type: 'text', text: 'ok' }] : scripted(scenario, role, turn, messages);
       appendFileSync(log, `${JSON.stringify({ role, turn, blocks })}\n`);
       const failure = blocks.find((block) => block.type === 'api_error');
       if (failure) {
