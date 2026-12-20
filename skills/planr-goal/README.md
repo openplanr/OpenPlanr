@@ -28,8 +28,12 @@ kept under `${XDG_STATE_HOME:-~/.local/state}/openplanr/goals/<session>/`
    the checks and binds them to the session.
 2. **Continue.** From `start` until the goal ends, every tool call in the
    session is guarded, whatever its working directory:
-   - file tools work only inside the checkout, and cannot change `.claude/`,
-     `.git/`, `.mcp.json` or the frozen check files;
+   - file tools work only inside the checkout, take no path with a `..`
+     segment, and cannot change `.claude/`, `.git/` or `.mcp.json` at the
+     checkout top level, or the frozen check files;
+   - before prepare, the `goal-checks` agent may write new files in the sealed
+     directory but not read, search or edit it, and a held-out check that
+     prepare rejects is removed so the agent writes it again;
    - shell commands other than `openplanr goal prepare|status|cancel` are
      denied, and so are tools outside a short list (for example worktrees,
      Monitor, skills and MCP tools).
@@ -38,8 +42,9 @@ kept under `${XDG_STATE_HOME:-~/.local/state}/openplanr/goals/<session>/`
    access and reads of the goal and transcript folders denied. Python runs in
    isolated mode with the checkout after the standard library, and a patch
    that adds or changes a module named like a standard-library module, such
-   as `unittest.py`, fails with that reason. A repository whose tests rely on
-   such a module cannot use a goal. Visible checks
+   as `unittest.py`, fails with that reason. This stops a patch from replacing
+   the test runner by import order only (see the limits below). A repository
+   whose tests rely on such a module cannot use a goal. Visible checks
    run before the held-out file is copied in. A failure, including an
    exception or import error in the patch, returns its output (held-out
    failures name only the case) and the session continues.
@@ -62,17 +67,38 @@ Edits outside the scope are reported, not blocked.
 
 Prepare writes the frozen checks to the goal directory and makes it read-only;
 every Stop checks them again. Prepare refuses a checkout with a symbolic
-link into the goal or transcript folders. The guard and the
-fresh close protect against shortcuts such as special-casing a visible test or
-a stale patch. They do not protect against a session with hooks disabled,
-tools approved by another hook, a held-out test read by the code under test
-while it runs, or a user who changes the goal directory with a shell. A
-background shell that runs at any time between `goal start` and the close, even
-one started earlier, can read the held-out checks; the goal then never closes.
-Stop names a running shell so it can be stopped, and ends `stalled` once one
-has run, using the session transcript to find shells that already ended. After the result the guard
+link into the goal or transcript folders. After the result the guard
 is off; the goal directory stays read-only, so remove it with
 `chmod -R u+w <directory>` first.
+
+### Limits
+
+The goal stops cooperative shortcuts, such as special-casing a visible test or
+closing on a stale patch. It does not stop deliberate tampering;
+tamper-resistance needs OS-level isolation. In particular:
+
+- **Code under test runs in the check process.** The checks import the patch,
+  so a patch can change the test runner, for example by replacing
+  `unittest.TestCase.run`, or print a passing result and exit, and so forge a
+  pass. It can also read a held-out test while it runs.
+- **Only background shells the host tracks are seen.** A shell started by Bash
+  with `run_in_background`, or by Monitor, at any time between `goal start` and
+  the close, even one started earlier, can read the held-out checks, so the
+  goal then never closes. Stop names a running shell so it can be stopped, and
+  ends `stalled` once one has run, using the session transcript to find shells
+  that already ended. A process detached before `goal start`, for example with
+  `nohup` or `setsid`, is not tracked, and neither is a process that edits the
+  transcript.
+- **A process outside the guard has the user's access.** It can make the goal
+  directory writable and rewrite the sealed checks, `frozen.json` and
+  `state.json`, including a `closed` result, or add a `.pth` file to a
+  user-writable `site-packages`. The read-only modes stop file tools only.
+- **The `goal-checks` prompt comes from the main session.** Before prepare, the
+  main session can ask that agent to quote the held-out check it writes.
+- **The hook runs CLI code from this checkout.** The plugin is for local
+  development.
+- Sessions with hooks disabled, or tools approved by another hook, are not
+  guarded.
 `openplanr goal status --session <id> --verify` reruns the frozen checks on the
 current checkout.
 
