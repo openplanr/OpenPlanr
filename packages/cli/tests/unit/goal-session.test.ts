@@ -388,6 +388,25 @@ describe.skipIf(process.platform !== 'darwin')('one-command Goal session', () =>
     expect(failed.reason).not.toContain(marker);
   });
 
+  test('visible checks cannot read the session transcript folder', async () => {
+    const sentinel = 'TRANSCRIPT-SENTINEL-41';
+    const f = fixture();
+    writeFileSync(join(f.projects, f.session, 'subagents', 'agent-2.jsonl'), `${sentinel}\n`);
+    const pattern = join(f.projects, f.session, 'subagents', '*.jsonl');
+    f.write(
+      'test_goal.py',
+      unittest(
+        ` def test_visible(self):\n  import glob\n  seen = []\n  for name in sorted(glob.glob(${JSON.stringify(pattern)})):\n   try:\n    seen.append(Path(name).read_text()[:80])\n   except OSError as error:\n    seen.append(type(error).__name__)\n  self.assertEqual(Path("app.txt").read_text().strip(), "fixed", "SNOOP-RAN " + " ".join(seen))`,
+      ),
+    );
+    f.start();
+    await f.prepare();
+    const failed = await f.stop();
+    expect(failed.decision).toBe('block');
+    expect(failed.reason).toContain('SNOOP-RAN');
+    expect(failed.reason).not.toContain(sentinel);
+  });
+
   test('status --verify cannot read the session transcript folder', async () => {
     const previous = process.env.CLAUDE_CONFIG_DIR;
     const f = fixture();
