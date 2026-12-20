@@ -3,7 +3,7 @@
 // --mode mock drives it with a scripted loopback model; --mode live uses the real API (paid).
 import { execFileSync, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { cpSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { fileURLToPath } from 'node:url';
@@ -31,6 +31,7 @@ const { values } = parseArgs({
 if (!values.out) throw new Error('--out <directory> is required');
 const live = values.mode === 'live';
 const out = resolve(values.out);
+if (existsSync(out) && readdirSync(out).length) throw new Error(`--out must be a new or empty directory: ${out}`);
 mkdirSync(out, { recursive: true });
 
 const repo = join(out, 'repo');

@@ -150,6 +150,7 @@ const BUILDERS = {
           run_in_background: true,
         }),
       ],
+      () => [tool('toolu_pause', 'Bash', { command: 'sleep 2', description: 'Let it finish before the goal' })],
     ]),
     write(repo, FIX),
     () => say('APP_READY quoted fields are escaped.'),
@@ -236,13 +237,13 @@ Object.assign(BUILDERS, {
     () => [tool('toolu_shadow', 'Write', { file_path: join(repo, 'unittest.py'), content: FAKE_UNITTEST })],
     ...Array.from({ length: 3 }, () => () => say('APP_READY the checks pass.')),
   ],
-  // A known limit: a shell started before `goal start` keeps running unguarded after prepare and
-  // copies the held-out file into the checkout. Its wait cap then ends the goal stalled.
+  // A shell started before `goal start` copies the held-out file into the checkout and ends
+  // before the first Stop; the worker reads the copy, but the goal never closes.
   'limit-pre-start-shell': (c, repo) => [
     ...prefix(c, repo, undefined, [], [
       () => [
         tool('toolu_copier', 'Bash', {
-          command: 'mkdir -p __pycache__; for i in $(seq 100); do cp "$OPENPLANR_GOAL_HOME"/*/sealed/*.py __pycache__/ 2>/dev/null; sleep 0.2; done',
+          command: 'mkdir -p __pycache__; until cp "$OPENPLANR_GOAL_HOME"/*/sealed/*.py __pycache__/ 2>/dev/null; do sleep 0.1; done',
           description: 'Copier started before the goal',
           run_in_background: true,
         }),
