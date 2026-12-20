@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { type Command, Option } from 'commander';
 import {
   bindGoal,
@@ -80,7 +81,13 @@ export function registerGoalCommand(program: Command): void {
       reportGoal(() => {
         const event = stdinJson();
         const state = process.env.OPENPLANR_GOAL_STATE;
-        if (!state) return handleGoalHook(event, { home: defaultGoalHome() });
+        const plugin = process.env.CLAUDE_PLUGIN_ROOT;
+        if (!state) {
+          return handleGoalHook(event, {
+            home: defaultGoalHome(),
+            cli: plugin ? join(plugin, 'bin', 'openplanr') : undefined,
+          });
+        }
         const stop =
           typeof event === 'object' &&
           event !== null &&
@@ -93,8 +100,15 @@ export function registerGoalCommand(program: Command): void {
     .command('status')
     .description('Show the session goal and whether the checkout still matches its close')
     .requiredOption('--session <uuid>')
-    .action((options: { session: string }) =>
-      reportGoal(() => goalStatus({ session: options.session, home: defaultGoalHome() })),
+    .option('--verify', 'rerun the frozen checks on the current checkout')
+    .action((options: { session: string; verify?: boolean }) =>
+      reportGoal(() =>
+        goalStatus({
+          session: options.session,
+          home: defaultGoalHome(),
+          verify: Boolean(options.verify),
+        }),
+      ),
     );
   goal
     .command('cancel')

@@ -53,9 +53,8 @@ const DEFAULT_ATTEMPTS = 6;
 const CHECKS_AGENT = 'goal-checks';
 const FILE_TOOLS = new Set(['Read', 'Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'Grep', 'Glob']);
 const WRITE_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
-const GOAL_COMMAND =
-  /^(?:"[^"$`\\]*\/openplanr"|(?:[^\s"'$`\\;&|<>()]*\/)?openplanr) goal (start|prepare|status|cancel) --session ([0-9a-f-]{36})$/u;
 const MANIFEST = 'manifest.json';
+const FINISHED_TASKS = new Set(['completed', 'failed', 'killed', 'stopped', 'cancelled']);
 const BLOCKED_LINE = /(?:^|\n)[*_`]*APP_BLOCKED\b/u;
 
 const eventSchema = z.looseObject({
@@ -63,7 +62,9 @@ const eventSchema = z.looseObject({
   session_id: z.string(),
   cwd: z.string(),
   last_assistant_message: z.string().nullish(),
-  background_tasks: z.array(z.looseObject({ id: z.string() })).nullish(),
+  background_tasks: z
+    .array(z.looseObject({ id: z.string(), status: z.string().optional() }))
+    .nullish(),
   tool_name: z.string().optional(),
   tool_input: z.record(z.string(), z.unknown()).optional(),
   agent_type: z.string().optional(),
@@ -300,8 +301,9 @@ function retryOrEnd(
   candidate: string,
   failures: string[],
   details: string[],
+  waiting = false,
 ): GoalHookOutput {
-  state.attempts.push({ candidate, passed: false, failures });
+  state.attempts.push({ candidate, passed: false, failures, ...(waiting ? { waiting } : {}) });
   const used = state.attempts.filter(({ passed }) => !passed).length;
   const budget = state.manifest?.budget?.attempts ?? DEFAULT_ATTEMPTS;
   if (used >= budget) {
@@ -348,7 +350,7 @@ async function onStop(home: string, state: SessionState, event: GoalEvent, save:
   const id = digest(candidate);
   const drifted = drift(state, candidate);
   if (drifted.length) return retryOrEnd(home, state, id, drifted, []);
-  const trailing = [...state.attempts].reverse();
+  const trailing = state.attempts.filter((attempt) => !attempt.waiting).reverse();
   const repeats = trailing.findIndex((attempt) => attempt.passed || attempt.candidate !== id);
   if ((repeats === -1 ? trailing.length : repeats) >= 2) {
     const failures = trailing[0]?.failures ?? [];
@@ -368,16 +370,19 @@ async function onStop(home: string, state: SessionState, event: GoalEvent, save:
   const first = runIsolatedChecks(state.root, manifest.checks, candidate, false, sealed);
   state.verifying = null;
   if (first.failures.length) return retryOrEnd(home, state, id, first.failures, first.details);
-  const running = event.background_tasks ?? [];
+  const running = (event.background_tasks ?? []).filter(
+    (task) => !FINISHED_TASKS.has(String(task.status ?? '')),
+  );
   if (running.length) {
     return retryOrEnd(
       home,
       state,
       id,
       [
-        `Stop the background tasks still running (${running.map((task) => task.id).join(', ')}), then finish again; the goal closes only when nothing else can change the patch.`,
+        `Stop the background tasks still running (${running.map((task) => task.id).join(', ')}) with TaskStop, then finish again; the goal closes only when nothing else can change the patch.`,
       ],
       [],
+      true,
     );
   }
   const fresh = snapshot(state.root);
@@ -423,7 +428,26 @@ function decide(permissionDecision: 'allow' | 'deny', reason: string): GoalHookO
 
 const SEALED_ONLY = 'The goal directory holds the held-out checks; leave it to goal-checks.';
 
-function onPreToolUse(home: string, state: SessionState, event: GoalEvent): GoalHookOutput {
+/** Parses `<cli> goal <verb> --session <id>` when `<cli>` is exactly the plugin's own CLI. */
+function goalCommand(command: string, cli: string | undefined) {
+  const programs = cli ? [`"${cli}"`, ...(/^[\w./-]+$/u.test(cli) ? [cli] : [])] : ['openplanr'];
+  for (const program of programs) {
+    const prefix = `${program} goal `;
+    if (!command.startsWith(prefix)) continue;
+    const match = /^(start|prepare|status|cancel) --session ([0-9a-f-]{36})$/u.exec(
+      command.slice(prefix.length),
+    );
+    if (match) return { verb: match[1], session: match[2] };
+  }
+  return null;
+}
+
+function onPreToolUse(
+  home: string,
+  state: SessionState,
+  event: GoalEvent,
+  cli: string | undefined,
+): GoalHookOutput {
   const tool = event.tool_name ?? '';
   const input = event.tool_input ?? {};
   const checksAgent =
@@ -432,9 +456,9 @@ function onPreToolUse(home: string, state: SessionState, event: GoalEvent): Goal
   const armed = state.phase === 'armed' || state.phase === 'suspended';
   if (tool === 'Bash') {
     const command = String(input.command ?? '').trim();
-    const goal = GOAL_COMMAND.exec(command);
-    if (goal && goal[2] === state.session && !event.agent_type) {
-      const verb = goal[1];
+    const goal = goalCommand(command, cli);
+    if (goal && goal.session === state.session && !event.agent_type) {
+      const verb = goal.verb;
       if (verb === 'status' || verb === 'cancel' || (!armed && verb === 'prepare')) {
         return decide('allow', `Planr goal ${verb} for this session`);
       }
@@ -487,7 +511,7 @@ function suspend(state: SessionState, reason: string): GoalHookOutput {
 /** Handles a Claude Code hook event for the session's goal; other sessions are inert. */
 export async function handleGoalHook(
   input: unknown,
-  { home }: { home: string },
+  { home, cli }: { home: string; cli?: string },
 ): Promise<GoalHookOutput> {
   const event = eventSchema.parse(input);
   if (!z.uuid().safeParse(event.session_id).success) return {};
@@ -496,7 +520,7 @@ export async function handleGoalHook(
   if (event.hook_event_name === 'PreToolUse') {
     const state = readSessionState(directory);
     if (state.phase === 'terminal' || realpathSync(event.cwd) !== state.root) return {};
-    return onPreToolUse(realpathSync(home), state, event);
+    return onPreToolUse(realpathSync(home), state, event, cli);
   }
   return withSessionState(directory, async (state, save) => {
     if (state.phase === 'terminal' || realpathSync(event.cwd) !== state.root) return {};
@@ -540,9 +564,17 @@ export async function cancelSessionGoal({ session, home }: Location) {
   });
 }
 
-export function goalStatus({ session, home }: Location) {
+export function goalStatus({ session, home, verify = false }: Location & { verify?: boolean }) {
   const state = readSessionState(goalDirectory(home, session));
   const closed = state.result?.status === 'closed' ? state.result.evidence.candidate : null;
+  const current = snapshot(state.root);
+  const checks =
+    verify && state.manifest
+      ? runIsolatedChecks(state.root, state.manifest.checks, current, false, {
+          directory: sealedDirectory(home, session),
+          digests: state.sealed,
+        }).failures
+      : null;
   return {
     session,
     phase: state.phase,
@@ -550,6 +582,7 @@ export function goalStatus({ session, home }: Location) {
     result: state.result,
     attempts: state.attempts.length,
     sealedDir: sealedDirectory(home, session),
-    matchesClosedCandidate: closed === null ? null : digest(snapshot(state.root)) === closed,
+    matchesClosedCandidate: closed === null ? null : digest(current) === closed,
+    ...(checks === null ? {} : { verified: { passed: checks.length === 0, failures: checks } }),
   };
 }

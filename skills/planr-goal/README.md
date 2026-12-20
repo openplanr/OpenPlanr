@@ -39,14 +39,24 @@ kept under `${XDG_STATE_HOME:-~/.local/state}/openplanr/goals/<session>/`
 Results: `closed`, `blocked` (`APP_BLOCKED`), `stalled` (three failing Stops on
 an unchanged patch), `budget_exhausted` (six failed attempts by default),
 `prepare_failed`, `cancelled` (`/planr:goal cancel`, or the session cleared),
-and `error`. An interrupt, an API error or a session exit suspends the goal;
-the next Stop in that session resumes it. `openplanr goal status --session <id>`
+and `error`. A session that ends without a result, for example after an API
+error, leaves the goal `suspended`; the next Stop in that session, such as
+after `claude --resume`, resumes it. The plugin also registers `StopFailure`
+and `Interrupt` hooks that suspend the goal. `openplanr goal status --session <id>`
 reports the result and whether the checkout still matches the closed patch.
 Edits outside the scope are reported, not blocked.
 
 The lockdown and the fresh close protect against shortcuts such as
 special-casing a visible test or a stale patch. They do not protect against a
-session with hooks disabled or hand edits to the goal state.
+session with hooks disabled, hand edits to the goal state, or a shell command
+run before prepare that reaches the goal directory through `~` or `$HOME`.
+`openplanr goal status --session <id> --verify` reruns the frozen checks on the
+current checkout.
+
+While a goal is active, the hook approves its own `prepare` (before arming),
+`status` and `cancel` commands, the `goal-checks` writes into the sealed
+directory and the session's manifest write, so these do not prompt. Allow
+`openplanr goal start` yourself, or approve it once.
 
 ## Operator mode
 

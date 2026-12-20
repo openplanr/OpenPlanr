@@ -57,7 +57,12 @@ const sessionStateSchema = z.strictObject({
   sealed: z.record(z.string(), z.string()),
   sealedRetryUsed: z.boolean(),
   attempts: z.array(
-    z.strictObject({ candidate: z.string(), passed: z.boolean(), failures: z.array(z.string()) }),
+    z.strictObject({
+      candidate: z.string(),
+      passed: z.boolean(),
+      failures: z.array(z.string()),
+      waiting: z.boolean().optional(),
+    }),
   ),
   verifying: z.string().nullable(),
   result: resultSchema.nullable(),

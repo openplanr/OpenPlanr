@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import {
   existsSync,
@@ -95,7 +95,7 @@ function fixture(options: { sealed?: string; visible?: string } = {}) {
     prepare: (input: unknown = manifest) => prepareSessionGoal({ session, home, manifest: input }),
     event,
     stop,
-    status: () => goalStatus({ session, home }),
+    status: (verify = false) => goalStatus({ session, home, verify }),
   };
 }
 
@@ -118,6 +118,7 @@ describe.skipIf(process.platform !== 'darwin')('one-command Goal session', () =>
     const status = f.status();
     expect(status.result?.status).toBe('closed');
     expect(status.matchesClosedCandidate).toBe(true);
+    expect(f.status(true).verified).toEqual({ passed: true, failures: [] });
     f.write('app.txt', 'fixed\n');
     expect(f.status().matchesClosedCandidate).toBe(false);
     expect(await f.stop()).toEqual({});
@@ -218,7 +219,7 @@ describe.skipIf(process.platform !== 'darwin')('one-command Goal session', () =>
     expect((await f.stop({ background_tasks: [] })).systemMessage).toContain('Goal closed');
   });
 
-  test('requires fail-first on visible and held-out acceptance', async () => {
+  test('requires scope files unchanged before prepare', async () => {
     const f = fixture();
     f.start();
     f.write('app.txt', 'fixed');
@@ -325,6 +326,59 @@ describe.skipIf(process.platform !== 'darwin')('one-command Goal session', () =>
     f.start();
     await expect(f.prepare()).rejects.toThrow('acceptance already passes');
     expect(f.status().result?.status).toBe('prepare_failed');
+  });
+
+  test('waits for running background tasks without counting toward a stall', async () => {
+    const f = fixture();
+    f.start();
+    await f.prepare();
+    f.write('app.txt', 'fixed');
+    const running = [{ id: 'b1', type: 'shell', status: 'running', description: 'x' }];
+    for (let index = 0; index < 3; index += 1) {
+      expect((await f.stop({ background_tasks: running })).decision).toBe('block');
+    }
+    const finished = [{ ...running[0], status: 'completed' }];
+    expect((await f.stop({ background_tasks: finished })).systemMessage).toContain('Goal closed');
+  });
+
+  test('never closes a patch that changes while the checks run', async () => {
+    const f = fixture({
+      visible: unittest(
+        ' def test_visible(self):\n  import time; time.sleep(1.5)\n  self.assertEqual(Path("app.txt").read_text().strip(), "fixed")',
+      ),
+    });
+    f.start();
+    await f.prepare();
+    f.write('app.txt', 'fixed');
+    const writer = spawn('sh', ['-c', 'sleep 0.5; printf late >> app.txt'], { cwd: f.root });
+    const output = await f.stop();
+    await new Promise((done) => writer.on('close', done));
+    expect(output.systemMessage).toContain('changed during checks');
+    expect(f.status().result?.status).toBe('error');
+  });
+
+  test('allows goal commands only through the plugin CLI', async () => {
+    const f = fixture();
+    f.start();
+    const cli = join(f.home, 'plugin', 'bin', 'openplanr');
+    const decision = async (command: string) =>
+      (
+        await handleGoalHook(
+          {
+            hook_event_name: 'PreToolUse',
+            session_id: f.session,
+            cwd: f.root,
+            tool_name: 'Bash',
+            tool_input: { command },
+          },
+          { home: f.home, cli },
+        )
+      ).hookSpecificOutput?.permissionDecision;
+    expect(await decision(`"${cli}" goal prepare --session ${f.session}`)).toBe('allow');
+    expect(await decision(`openplanr goal prepare --session ${f.session}`)).toBeUndefined();
+    expect(
+      await decision(`"/tmp/x/openplanr" goal prepare --session ${f.session}`),
+    ).toBeUndefined();
   });
 
   test('replaces an unprepared start and refuses an armed one', async () => {
