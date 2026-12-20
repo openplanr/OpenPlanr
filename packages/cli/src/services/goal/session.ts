@@ -44,6 +44,7 @@ import {
   writeFrozen,
   writeSessionState,
 } from './session-store.js';
+import { shellsSince } from './shells.js';
 
 export interface GoalHookOutput {
   decision?: 'block';
@@ -73,7 +74,9 @@ const eventSchema = z.looseObject({
   transcript_path: z.string().optional(),
   last_assistant_message: z.string().nullish(),
   background_tasks: z
-    .array(z.looseObject({ id: z.string(), status: z.string().optional() }))
+    .array(
+      z.looseObject({ id: z.string(), type: z.string().optional(), status: z.string().optional() }),
+    )
     .nullish(),
   tool_name: z.string().optional(),
   tool_input: z.record(z.string(), z.unknown()).optional(),
@@ -337,6 +340,7 @@ function waitOrStall(
   state: SessionState,
   candidate: string,
   running: string[],
+  shells: boolean,
 ): GoalHookOutput {
   const trailing = [...state.attempts].reverse();
   const end = trailing.findIndex((attempt) => !attempt.waiting || attempt.candidate !== candidate);
@@ -355,6 +359,11 @@ function waitOrStall(
     reason: [
       `Waiting for background tasks (wait ${waits + 1} of ${WAIT_LIMIT}); the checks passed.`,
       `Stop the background tasks still running (${running.join(', ')}) with TaskStop, then finish again; the goal closes only when nothing else can change the patch.`,
+      ...(shells
+        ? [
+            'A shell that runs during a goal prevents its close: once it has run, the goal ends stalled.',
+          ]
+        : []),
     ].join('\n'),
   };
 }
@@ -435,10 +444,29 @@ async function onStop(
   if (first.failures.length) {
     return retryOrEnd(home, state, budget, id, first.failures, first.details);
   }
-  const running = (event.background_tasks ?? [])
-    .filter((task) => !FINISHED_TASKS.has(String(task.status ?? '')))
-    .map((task) => task.id);
-  if (running.length) return waitOrStall(home, state, id, running);
+  const running = (event.background_tasks ?? []).filter(
+    (task) => !FINISHED_TASKS.has(String(task.status ?? '')),
+  );
+  const runningShells = running.filter((task) => task.type !== 'subagent').map((task) => task.id);
+  state.shells = [...new Set([...state.shells, ...runningShells])];
+  if (running.length) {
+    return waitOrStall(
+      home,
+      state,
+      id,
+      running.map((task) => task.id),
+      runningShells.length > 0,
+    );
+  }
+  if (!event.transcript_path) {
+    throw new Error('The Stop input has no transcript, so background shells cannot be checked');
+  }
+  const shells = shellsSince(event.transcript_path, state.startedAt, state.shells);
+  if (shells.length) {
+    const reason = `background shell ${shells.join(', ')} ran during the goal; its effect on the patch cannot be ruled out`;
+    finishGoal(home, state, 'stalled', reason, { candidate: id, shells });
+    return terminal(home, state, `Goal stalled: ${reason}.`);
+  }
   const fresh = snapshot(state.root);
   if (!equal(fresh, candidate)) {
     return retryOrEnd(home, state, budget, id, ['The patch changed after verification'], []);

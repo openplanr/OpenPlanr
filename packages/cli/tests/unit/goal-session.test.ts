@@ -1,6 +1,14 @@
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, renameSync, utimesSync, writeFileSync } from 'node:fs';
+import {
+  appendFileSync,
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  renameSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import {
@@ -143,7 +151,7 @@ describe.skipIf(process.platform !== 'darwin')('one-command Goal session', () =>
     await f.prepare();
     f.write('app.txt', 'fixed');
     const busy = await f.stop({
-      background_tasks: [{ id: 'b1', type: 'shell', status: 'running', description: 'x' }],
+      background_tasks: [{ id: 'b1', type: 'subagent', status: 'running', description: 'x' }],
     });
     expect(busy.decision).toBe('block');
     expect(busy.reason).toContain('background');
@@ -262,7 +270,7 @@ describe.skipIf(process.platform !== 'darwin')('one-command Goal session', () =>
     f.start();
     await f.prepare();
     f.write('app.txt', 'fixed');
-    const running = [{ id: 'b1', type: 'shell', status: 'running', description: 'x' }];
+    const running = [{ id: 'b1', type: 'subagent', status: 'running', description: 'x' }];
     for (let index = 0; index < 3; index += 1) {
       expect((await f.stop({ background_tasks: running })).decision).toBe('block');
     }
@@ -561,5 +569,91 @@ describe.skipIf(process.platform !== 'darwin')('one-command Goal session', () =>
     expect(f.status().result).toBeNull();
     f.write('app.txt', 'fixed');
     expect((await f.stop()).decision).toBe('block');
+  });
+
+  test('never closes after a background shell ran during the goal', async () => {
+    const shell = (f: ReturnType<typeof fixture>, launched: Date, ended: Date | null) => {
+      const entries: unknown[] = [
+        {
+          type: 'assistant',
+          timestamp: launched.toISOString(),
+          message: {
+            content: [
+              {
+                type: 'tool_use',
+                id: 'toolu_copy',
+                name: 'Bash',
+                input: { command: 'cp', run_in_background: true },
+              },
+            ],
+          },
+        },
+        {
+          type: 'user',
+          timestamp: launched.toISOString(),
+          message: {
+            content: [
+              {
+                type: 'tool_result',
+                tool_use_id: 'toolu_copy',
+                content:
+                  'Command running in background with ID: bcopy1. Output is being written to: x',
+              },
+            ],
+          },
+        },
+      ];
+      if (ended) {
+        entries.push({
+          type: 'queue-operation',
+          operation: 'enqueue',
+          timestamp: ended.toISOString(),
+          content:
+            '<task-notification>\n<task-id>bcopy1</task-id>\n<tool-use-id>toolu_copy</tool-use-id>\n<status>completed</status>\n</task-notification>',
+        });
+      }
+      appendFileSync(f.transcript, `${entries.map((entry) => JSON.stringify(entry)).join('\n')}\n`);
+    };
+    const before = new Date(Date.now() - 60_000);
+    const during = fixture();
+    shell(during, before, null);
+    during.start();
+    await during.prepare();
+    appendFileSync(
+      during.transcript,
+      `${JSON.stringify({ type: 'queue-operation', operation: 'enqueue', timestamp: new Date().toISOString(), content: '<task-notification>\n<task-id>bcopy1</task-id>\n<tool-use-id>toolu_copy</tool-use-id>\n<status>completed</status>\n</task-notification>' })}\n`,
+    );
+    during.write('app.txt', 'fixed');
+    const refused = await during.stop();
+    expect(refused.systemMessage).toContain('background shell bcopy1 ran during the goal');
+    expect(during.status().result).toMatchObject({ status: 'stalled' });
+    const earlier = fixture();
+    shell(earlier, before, new Date(Date.now() - 30_000));
+    earlier.start();
+    await earlier.prepare();
+    earlier.write('app.txt', 'fixed');
+    expect((await earlier.stop()).systemMessage).toContain('Goal closed');
+  });
+
+  test('names a running shell, then refuses to close once it has run', async () => {
+    const f = fixture();
+    f.start();
+    await f.prepare();
+    f.write('app.txt', 'fixed');
+    const running = [{ id: 'b1', type: 'shell', status: 'running', description: 'copier' }];
+    const wait = await f.stop({ background_tasks: running });
+    expect(wait.reason).toContain('b1');
+    expect(wait.reason).toContain('A shell that runs during a goal prevents its close');
+    const after = await f.stop({ background_tasks: [] });
+    expect(after.systemMessage).toContain('background shell b1 ran during the goal');
+  });
+
+  test('ends with an error when the Stop input has no transcript', async () => {
+    const f = fixture();
+    f.start();
+    await f.prepare();
+    f.write('app.txt', 'fixed');
+    expect((await f.stop({ transcript_path: undefined })).systemMessage).toContain('transcript');
+    expect(f.status().result?.status).toBe('error');
   });
 });
