@@ -28,9 +28,10 @@ kept under `${XDG_STATE_HOME:-~/.local/state}/openplanr/goals/<session>/`
    the checks and binds them to the session.
 2. **Continue.** From `start` until the goal ends, every tool call in the
    session is guarded, whatever its working directory:
-   - file tools work only inside the checkout, take no path with a `..`
-     segment, and cannot change `.claude/`, `.git/` or `.mcp.json` at the
-     checkout top level, or the frozen check files;
+   - file tools work only inside the checkout; a path that still has a `..`
+     segment when it reaches the guard is denied; file tools cannot change
+     `.claude/`, `.git/` or `.mcp.json` at the checkout top level, or the
+     frozen check files;
    - before prepare, the `goal-checks` agent may write new files in the sealed
      directory but not read, search or edit it, and a held-out check that
      prepare rejects is removed so the agent writes it again;
