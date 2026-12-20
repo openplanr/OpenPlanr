@@ -180,6 +180,38 @@ describe.skipIf(process.platform !== 'darwin')('Goal PreToolUse guard', () => {
     expect(await decision(tool('Edit', { file_path: join(f.root, 'app.txt') }))).toBeUndefined();
   });
 
+  test('denies a path with a .. segment, even below a missing folder', async () => {
+    const f = goalFixture();
+    f.start();
+    const { decision, tool } = f;
+    const checks = 'planr:goal-checks';
+    const reason = async (output: ReturnType<typeof tool>) =>
+      (await output).hookSpecificOutput?.permissionDecisionReason;
+    const missing = `${f.root}/nope/..`;
+    const sealedFile = `${missing}/../home/${f.session}/sealed/held_out.py`;
+    expect(
+      await decision(
+        tool('Write', { file_path: `${f.sealedDir}/nope/../../state.json` }, { agent: checks }),
+      ),
+    ).toBe('deny');
+    await f.prepare();
+    expect(await decision(tool('Read', { file_path: sealedFile }))).toBe('deny');
+    expect(await reason(tool('Read', { file_path: sealedFile }))).toContain('..');
+    expect(await decision(tool('Grep', { pattern: 'x', path: `${missing}/..` }))).toBe('deny');
+    expect(await decision(tool('Write', { file_path: `${missing}/.claude/settings.json` }))).toBe(
+      'deny',
+    );
+    expect(await decision(tool('Read', { file_path: 'nope/../app.txt' }))).toBe('deny');
+  });
+
+  test('refuses to arm a link that reaches the goal home through a missing folder', async () => {
+    const f = goalFixture();
+    f.start();
+    mkdirSync(join(f.root, '.cache'));
+    symlinkSync('nope/../../../home', join(f.root, '.cache', 'later'));
+    await expect(f.prepare()).rejects.toThrow('.cache/later');
+  });
+
   test('fails closed when the guard cannot read the goal state', async () => {
     const f = goalFixture();
     f.start();

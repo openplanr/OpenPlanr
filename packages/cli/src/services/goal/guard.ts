@@ -56,7 +56,7 @@ function canonical(input: string, depth = 0): Canonical {
     }
     const next = existing === '/' ? `/${part}` : `${existing}/${part}`;
     const info = lstatSync(next, { throwIfNoEntry: false });
-    if (!info) return { existing, tail: parts.slice(index) };
+    if (!info) return missing(existing, parts.slice(index), depth);
     if (info.isSymbolicLink()) {
       const target = readlinkSync(next);
       const rest = parts.slice(index + 1).join('/');
@@ -66,6 +66,20 @@ function canonical(input: string, depth = 0): Canonical {
     existing = next;
   }
   return { existing, tail: [] };
+}
+
+/** Cancels a `..` against the missing components before it, then resumes the physical walk. */
+function missing(existing: string, parts: string[], depth: number): Canonical {
+  const tail: string[] = [];
+  for (let index = 0; index < parts.length; index += 1) {
+    if (parts[index] !== '..') {
+      tail.push(parts[index]);
+      continue;
+    }
+    tail.pop();
+    if (!tail.length) return canonical([existing, ...parts.slice(index + 1)].join('/'), depth);
+  }
+  return { existing, tail };
 }
 
 function absolute(cwd: string, value: string): string {
@@ -118,6 +132,8 @@ function decide(permissionDecision: 'allow' | 'deny', reason: string): GuardDeci
 
 const OUTSIDE =
   'A Planr goal is active: file tools may use only this checkout, and the goal directory holds the held-out checks.';
+const PARENT =
+  'A Planr goal is active: a file path may not contain a ".." segment, because the guard cannot tell which file the host would open. Use the full path without "..".';
 
 /** Parses `"<cli>" goal <verb> --session <id>` when `<cli>` is exactly the plugin's own CLI. */
 function goalCommand(command: string, cli: string | undefined) {
@@ -148,12 +164,16 @@ function patternBases(tool: string, input: Record<string, unknown>, cwd: string)
   };
 }
 
-function targets(tool: string, input: Record<string, unknown>, cwd: string): string[] {
-  const named = ['file_path', 'notebook_path', 'path']
+function named(input: Record<string, unknown>): string[] {
+  return ['file_path', 'notebook_path', 'path']
     .map((key) => input[key])
     .filter((value): value is string => typeof value === 'string' && value !== '');
-  if (!named.length && (tool === 'Grep' || tool === 'Glob')) named.push('.');
-  return named.map((value) => absolute(cwd, value));
+}
+
+function targets(tool: string, input: Record<string, unknown>, cwd: string): string[] {
+  const values = named(input);
+  if (!values.length && (tool === 'Grep' || tool === 'Glob')) values.push('.');
+  return values.map((value) => absolute(cwd, value));
 }
 
 /** Folders whose content would reveal the held-out checks. */
@@ -173,6 +193,7 @@ function onFile(
   const checksAgent = event.agent_type === CHECKS_AGENT;
   const goalDir = goalDirectory(home, state.session);
   const sealedDir = join(goalDir, 'sealed');
+  if (named(input).some((value) => value.split('/').includes('..'))) return decide('deny', PARENT);
   const { bases, unsafe } = patternBases(tool, input, event.cwd);
   if (unsafe) return decide('deny', OUTSIDE);
   const paths = [...targets(tool, input, event.cwd), ...bases].map((path) => canonical(path));
