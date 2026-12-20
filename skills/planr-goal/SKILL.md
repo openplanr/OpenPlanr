@@ -1,14 +1,58 @@
 ---
 name: planr-goal
-description: Implement an approved plan using a prepared Claude Code Goal verifier.
+description: Reach a stated outcome in this Claude Code session, with checks frozen before the first edit and verified on the exact final patch.
 license: MIT
 ---
 
-Use the approved-plan handoff in $ARGUMENTS. If the brief does not identify
-the approved files and write scope, report APP_BLOCKED and request a prepared
-handoff. Read the named spec and plan once. Implement only the approved change.
+Goal: $ARGUMENTS
 
-Leave tests to the Stop hook. Respond APP_READY with a short summary for
-verification. If a check fails, use the hook's feedback to correct the patch.
-Respond APP_BLOCKED with the concrete reason if you cannot proceed. The operator
-accepts the patch after the independent close check.
+If the goal is `cancel`, run `openplanr goal cancel --session ${CLAUDE_SESSION_ID}`
+and report its result. If it is `status`, run
+`openplanr goal status --session ${CLAUDE_SESSION_ID}` and report it.
+
+Otherwise prepare before any edit to the files you will change:
+
+1. **Preflight.** State the permission mode. Edits to the write scope and the
+   `openplanr goal` commands must run without approval prompts; if they would
+   prompt, show the user the allow rule `Bash(openplanr goal *)` or suggest
+   accept-edits mode. Change no settings yourself.
+2. **Start.** From the repository root, run
+   `openplanr goal start --session ${CLAUDE_SESSION_ID}`. It prints the
+   sealed directory for the held-out checks and the manifest path.
+3. **Resolve.** Read the relevant code. Name the acceptance criteria as
+   `AC-001`, `AC-002`..., the write scope (the files you will change), and the
+   checks. Checks are self-contained Python `unittest` files, run as
+   `python3 <file>` from the repository root with `unittest.main(verbosity=2)`.
+   Reuse the repository's own test for this behavior when one exists;
+   otherwise write a small visible test outside the write scope. Every
+   criterion needs a visible test that fails now on an assertion. Add existing
+   passing tests as regression checks. Use at most two visible check files.
+   If a criterion depends on a product decision you cannot infer, ask the user
+   one question before continuing.
+4. **Held-out cases.** Dispatch the `goal-checks` agent with
+   `run_in_background: false`, giving it the goal, the criteria, the files
+   under test and the sealed directory. It returns a file name and one test
+   name per criterion. Never read the sealed directory yourself.
+5. **Prepare.** Write the goal JSON with the Write tool to the `manifest` path
+   that start printed, then run
+   `openplanr goal prepare --session ${CLAUDE_SESSION_ID}`:
+
+   ```json
+   {"goal": "<outcome>",
+    "criteria": [{"id": "AC-001", "text": "<behavior>"}],
+    "scope": ["<file to change>"],
+    "checks": [
+      {"argv": ["python3", "<visible test file>"], "cases": {"AC-001": "<test name>"}},
+      {"argv": ["python3", "<held-out file>"], "cases": {"AC-001": "<test name>"}, "sealed": true},
+      {"argv": ["python3", "<regression test file>"], "cases": {}}]}
+   ```
+
+   If prepare asks for a corrected held-out check, dispatch `goal-checks` once
+   more with that reason, then prepare again. Any other prepare failure ends the
+   goal: report it.
+6. **Implement.** Follow the handoff prepare prints. Edit only the files in
+   scope and run no tests or shell commands. End your turn with `APP_READY` and
+   a short summary, or `APP_BLOCKED` and the concrete reason. The Stop hook runs
+   the checks; when it returns failures, fix the patch and finish again. The
+   goal closes on its own when every check passes twice on the exact final
+   patch.

@@ -15,32 +15,32 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { z } from 'zod';
 import { discoverShipChecks } from '../ship-checks/discover.js';
 
-const path = z
+export const goalPath = z
   .string()
   .regex(/^[\w.-]+(?:\/[\w.-]+)*$/u)
   .refine((value) =>
     value.split('/').every((part) => part !== '.' && part !== '..' && part !== '.git'),
   );
-const criterion = z.string().regex(/^AC-\d+$/u);
-const check = z.strictObject({
+export const criterion = z.string().regex(/^AC-\d+$/u);
+export const checkSchema = z.strictObject({
   argv: z.tuple([
     z.literal('python3'),
-    path.refine((name) => name.endsWith('.py') && !name.startsWith('-')),
+    goalPath.refine((name) => name.endsWith('.py') && !name.startsWith('-')),
   ]),
   cases: z.record(criterion, z.string().regex(/^test_\w+$/u)),
 });
 const manifestSchema = z.strictObject({
-  spec: path,
-  plan: path,
-  task: path,
-  scope: z.array(path).min(1),
+  spec: goalPath,
+  plan: goalPath,
+  task: goalPath,
+  scope: z.array(goalPath).min(1),
   criteria: z.array(criterion).min(1),
-  checks: z.array(check).min(1),
+  checks: z.array(checkSchema).min(1),
 });
-const snapshotSchema = z.strictObject({
+export const snapshotSchema = z.strictObject({
   head: z.string(),
   index: z.string(),
-  files: z.record(path, z.strictObject({ digest: z.string(), mode: z.number() })),
+  files: z.record(goalPath, z.strictObject({ digest: z.string(), mode: z.number() })),
 });
 const receiptSchema = z.strictObject({
   snapshot: snapshotSchema,
@@ -58,27 +58,27 @@ const stateSchema = z.strictObject({
   closed: z.boolean(),
 });
 
-type Snapshot = z.infer<typeof snapshotSchema>;
-type Manifest = z.infer<typeof manifestSchema>;
+export type Snapshot = z.infer<typeof snapshotSchema>;
+export type Manifest = z.infer<typeof manifestSchema>;
 type GoalState = z.infer<typeof stateSchema>;
 export type GoalHost = GoalState['host'];
 
-function hash(bytes: Buffer): string {
+export function hash(bytes: Buffer): string {
   return createHash('sha256').update(bytes).digest('hex');
 }
 
-function git(root: string, ...args: string[]): Buffer {
+export function git(root: string, ...args: string[]): Buffer {
   return execFileSync('git', args, { cwd: root, timeout: 5000, maxBuffer: 2 ** 22 });
 }
 
-function snapshot(root: string): Snapshot {
+export function snapshot(root: string): Snapshot {
   const paths = git(root, 'ls-files', '--cached', '--others', '--exclude-standard', '-z')
     .toString()
     .split('\0')
     .filter(Boolean);
   const files: Snapshot['files'] = Object.create(null);
   for (const name of [...new Set(paths)].sort()) {
-    path.parse(name);
+    goalPath.parse(name);
     const absolute = join(root, name);
     const info = lstatSync(absolute, { throwIfNoEntry: false });
     if (!info) continue;
@@ -94,7 +94,7 @@ function snapshot(root: string): Snapshot {
   };
 }
 
-function equal(a: unknown, b: unknown): boolean {
+export function equal(a: unknown, b: unknown): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
 }
 
@@ -115,21 +115,57 @@ function assertScope(state: GoalState, candidate: Snapshot): void {
   }
 }
 
+export interface CheckSpec {
+  argv: readonly [string, string];
+  cases: Record<string, string>;
+  sealed?: boolean;
+}
+
+export interface SealedInputs {
+  directory: string;
+  digests: Record<string, string>;
+}
+
+export interface CheckRun {
+  failures: string[];
+  details: string[];
+}
+
+export const SEALED_DIRECTORY = '.planr-goal-sealed';
+const FEEDBACK_LINES = 40;
+
+/** Raised when a check cannot produce a usable unittest receipt. */
+export class GoalCheckError extends Error {
+  constructor(
+    message: string,
+    readonly sealed: boolean,
+  ) {
+    super(message);
+  }
+}
+
+function label({ argv, sealed }: CheckSpec): string {
+  return sealed ? `held-out ${argv[1]}` : argv.join(' ');
+}
+
 function checkReceipt(
-  { argv, cases }: Manifest['checks'][number],
+  item: CheckSpec,
   copy: string,
   scratch: string,
   profile: string,
   baseline: boolean,
-): string[] {
+): CheckRun {
+  const { argv, cases, sealed } = item;
   const failures: string[] = [];
-  const run = spawnSync('/usr/bin/sandbox-exec', ['-p', profile, ...argv], {
+  const script = sealed ? join(SEALED_DIRECTORY, argv[1]) : argv[1];
+  const run = spawnSync('/usr/bin/sandbox-exec', ['-p', profile, argv[0], script], {
     cwd: copy,
     env: {
       PATH: process.env.PATH,
       HOME: scratch,
       TMPDIR: scratch,
       PYTHONDONTWRITEBYTECODE: '1',
+      ...(sealed ? { PYTHONPATH: copy } : {}),
       LANG: 'C',
       TZ: 'UTC',
     },
@@ -150,30 +186,50 @@ function checkReceipt(
     [...named.values()].includes('ERROR') ||
     ![0, 1].includes(run.status ?? -1)
   ) {
-    throw new Error(`Goal check did not produce a complete unittest receipt: ${argv.join(' ')}`);
+    throw new GoalCheckError(
+      `Goal check did not produce a complete unittest receipt: ${label(item)}`,
+      Boolean(sealed),
+    );
   }
   if ((run.status === 0) !== [...named.values()].every((value) => value === 'ok')) {
-    throw new Error(`Goal check exit disagrees with the unittest receipt: ${argv.join(' ')}`);
+    throw new GoalCheckError(
+      `Goal check exit disagrees with the unittest receipt: ${label(item)}`,
+      Boolean(sealed),
+    );
   }
   const mappedTests = new Set(Object.values(cases));
   if (baseline && [...named].some(([test, value]) => value === 'FAIL' && !mappedTests.has(test))) {
-    throw new Error(`Goal baseline regression failed: ${argv.join(' ')}`);
+    throw new GoalCheckError(`Goal baseline regression failed: ${label(item)}`, Boolean(sealed));
   }
   for (const [id, test] of Object.entries(cases)) {
     const expected = baseline ? 'FAIL' : 'ok';
-    if (named.get(test) !== expected) failures.push(`${id} ${test}`);
+    if (named.get(test) !== expected)
+      failures.push(sealed ? `${id} held-out ${test}` : `${id} ${test}`);
   }
   if (
     !baseline &&
     run.status !== 0 &&
     Object.values(cases).every((test) => named.get(test) === 'ok')
   ) {
-    failures.push(argv.join(' '));
+    failures.push(label(item));
   }
-  return failures;
+  const details =
+    !baseline && !sealed && run.status !== 0
+      ? [
+          `${argv.join(' ')}:\n${(run.stderr ?? '').trimEnd().split('\n').slice(-FEEDBACK_LINES).join('\n')}`,
+        ]
+      : [];
+  return { failures, details };
 }
 
-function isolatedChecks(state: GoalState, candidate: Snapshot, baseline: boolean): string[] {
+/** Runs checks against a read-only copy of the candidate under macOS sandbox restrictions. */
+export function runIsolatedChecks(
+  root: string,
+  checks: readonly CheckSpec[],
+  candidate: Snapshot,
+  baseline: boolean,
+  sealed?: SealedInputs,
+): CheckRun {
   if (process.platform !== 'darwin') throw new Error('Local Goal checks require macOS isolation');
   const directory = realpathSync(mkdtempSync(join(tmpdir(), 'openplanr-goal-')));
   const copy = join(directory, 'checkout');
@@ -182,26 +238,38 @@ function isolatedChecks(state: GoalState, candidate: Snapshot, baseline: boolean
     mkdirSync(copy);
     mkdirSync(scratch);
     for (const [name, file] of Object.entries(candidate.files)) {
-      const bytes = readFileSync(join(state.root, name));
+      const bytes = readFileSync(join(root, name));
       if (hash(bytes) !== file.digest)
         throw new Error(`Goal candidate changed while copying ${name}`);
       const target = join(copy, name);
       mkdirSync(dirname(target), { recursive: true });
       writeFileSync(target, bytes, { mode: file.mode, flag: 'wx' });
     }
+    if (sealed) {
+      mkdirSync(join(copy, SEALED_DIRECTORY));
+      for (const [name, digest] of Object.entries(sealed.digests)) {
+        const bytes = readFileSync(join(sealed.directory, name));
+        if (hash(bytes) !== digest) throw new Error(`Goal held-out check changed: ${name}`);
+        writeFileSync(join(copy, SEALED_DIRECTORY, name), bytes, { mode: 0o444, flag: 'wx' });
+      }
+    }
     const profile = `(version 1) (allow default) (deny network*) (deny file-write* (require-not (subpath ${JSON.stringify(scratch)})))`;
-    const failures = state.manifest.checks.flatMap((item) =>
-      checkReceipt(item, copy, scratch, profile, baseline),
-    );
-    if (!equal(snapshot(state.root), candidate))
-      throw new Error('Goal candidate changed during checks');
-    return failures;
+    const runs = checks.map((item) => checkReceipt(item, copy, scratch, profile, baseline));
+    if (!equal(snapshot(root), candidate)) throw new Error('Goal candidate changed during checks');
+    return {
+      failures: runs.flatMap((run) => run.failures),
+      details: runs.flatMap((run) => run.details),
+    };
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
 }
 
-function statePath(root: string, input: string): string {
+function isolatedChecks(state: GoalState, candidate: Snapshot, baseline: boolean): string[] {
+  return runIsolatedChecks(state.root, state.manifest.checks, candidate, baseline).failures;
+}
+
+export function statePath(root: string, input: string): string {
   const parent = realpathSync(dirname(resolve(input)));
   const absolute = join(parent, input.split(sep).at(-1) ?? '');
   const rel = relative(root, absolute);
@@ -211,7 +279,7 @@ function statePath(root: string, input: string): string {
   return absolute;
 }
 
-async function assertCoverage(root: string, manifest: Manifest): Promise<void> {
+export async function assertCoverage(root: string, manifest: Manifest): Promise<void> {
   const discovery = await discoverShipChecks({
     projectDir: root,
     task: manifest.task,

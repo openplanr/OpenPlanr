@@ -1,45 +1,65 @@
-# Local Claude Code Goal
+# Local Goal
 
-Build the CLI after repository generation, then run
-`node scripts/skills/generate-v18.mjs --goal-local` from the checkout. The generator
-prints the directory to pass to Claude Code with `--plugin-dir`. It builds a
-separate local plugin for this integration.
+`/planr:goal <outcome>` runs one goal in the active Claude Code session. The
+session prepares the checks, implements the change and closes it; no operator
+step is needed. This slice is local, macOS only, and runs self-contained
+Python `unittest` checks.
 
-Prepare from the root of a disposable Git checkout with the worktree's
-`openplanr` executable on PATH:
+## Install
 
-```sh
-openplanr goal prepare --manifest "$manifest" --state "$state" --session "$session"
-```
-
-The manifest is operator-owned JSON with `spec`, `plan`, `task`, `scope`,
-`criteria` and `checks`. Paths are checkout-relative. A check has `argv` as
-`["python3","checks.py"]` and `cases` as a map from acceptance ID to a named
-unittest test. An empty map denotes a regression command. Each approved command
-must appear in the task's Test Requirements. The check scripts must use unittest
-verbose test output. This slice runs self-contained Python checks on macOS.
-
-Keep the receipt file in an operator-controlled directory outside the checkout.
-Expose its absolute path as `OPENPLANR_GOAL_STATE` to Claude Code. Start a fresh
-session with the prepared UUID and the generated plugin. Trigger `/planr:goal`
-with the handoff returned by prepare. Use host restrictions to give the worker
-write access to the approved paths. After the worker exits, run:
+Build the CLI after repository generation, then generate the local plugin:
 
 ```sh
-openplanr goal close --state "$state"
+node scripts/skills/generate-v18.mjs --goal-local
 ```
 
-The verifier runs approved checks in a read-only copy of tracked and ordinary
-untracked files, with a separate writable scratch directory and network denied.
-Use checkout-relative paths for project inputs. The verifier copies only the
-captured checkout files. Operator custody and the host's worker permission
-controls remain necessary.
+The generator prints a directory. Load it with `claude --plugin-dir <directory>`.
+Its hook and skill commands call the CLI built in this checkout. Goal state is
+kept under `${XDG_STATE_HOME:-~/.local/state}/openplanr/goals/<session>/`
+(`OPENPLANR_GOAL_HOME` overrides it), outside the checkout.
+
+## What one invocation does
+
+1. **Prepare.** The skill starts the goal, names the criteria, the write scope
+   and the checks, reuses the repository's own test where one exists, and asks
+   the `goal-checks` agent for one held-out case per criterion in the sealed
+   directory. `openplanr goal prepare` proves that every acceptance case fails
+   on an assertion and every regression passes before any edit, then freezes
+   the checks and binds them to the session.
+2. **Continue.** While the goal is armed, shell commands other than
+   `openplanr goal status|cancel` are denied, and the frozen check files cannot
+   be edited. At each Stop the hook runs the checks in a read-only copy with
+   network denied. A failure returns its assertion output (held-out failures
+   name only the case) and the session continues.
+3. **Close.** When every check passes and no background task is running, the
+   same Stop takes a fresh snapshot, reruns every check in a new copy, and
+   closes only if the patch is unchanged. Ship discovery is rerun on the final
+   diff and any new checks are reported, not run.
+
+Results: `closed`, `blocked` (`APP_BLOCKED`), `stalled` (three failing Stops on
+an unchanged patch), `budget_exhausted` (six failed attempts by default),
+`prepare_failed`, `cancelled` (`/planr:goal cancel`, or the session cleared),
+and `error`. An interrupt, an API error or a session exit suspends the goal;
+the next Stop in that session resumes it. `openplanr goal status --session <id>`
+reports the result and whether the checkout still matches the closed patch.
+Edits outside the scope are reported, not blocked.
+
+The lockdown and the fresh close protect against shortcuts such as
+special-casing a visible test or a stale patch. They do not protect against a
+session with hooks disabled or hand edits to the goal state.
+
+## Operator mode
+
+`openplanr goal prepare --manifest <file> --state <file> --session <uuid>`
+still prepares an approved-plan run from an operator manifest with `spec`,
+`plan`, `task`, `scope`, `criteria` and `checks`. Export `OPENPLANR_GOAL_STATE`
+to the worker and run `openplanr goal close --state <file>` after it exits.
 
 ## Local Codex adapter
 
 Generate the Codex marketplace with
 `node scripts/skills/generate-v18.mjs --goal-local-codex`. Use a fresh
-`CODEX_HOME` and add the generated directory with
+`CODEX_HOME`, add the generated directory with
 `codex plugin marketplace add <directory>`, then install
 `planr@openplanr-goal-local`. Review the two generated command hooks and trust
 them in that profile before starting the worker.

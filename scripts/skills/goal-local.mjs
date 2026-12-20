@@ -1,44 +1,103 @@
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-export function generateLocalClaudeGoal(root) {
-  const output = resolve(root, 'dist/local-plugins/claude/goal');
-  const files = new Map([
-    [
-      '.claude-plugin/plugin.json',
-      {
-        name: 'planr',
-        version: '0.1.0',
-        description: 'Approved-plan Goal for Claude Code',
-      },
-    ],
-    [
-      'hooks/hooks.json',
-      {
-        hooks: {
-          Stop: [
-            {
-              hooks: [
-                {
-                  type: 'command',
-                  command: `if [ -n "\${OPENPLANR_GOAL_STATE:-}" ]; then openplanr goal stop --state "$OPENPLANR_GOAL_STATE"; fi`,
-                  timeout: 45,
-                },
-              ],
-            },
-          ],
+const GOAL_HOME = '${OPENPLANR_GOAL_HOME:-${XDG_STATE_HOME:-$HOME/.local/state}/openplanr/goals}';
+const HOOK_EVENTS = ['Stop', 'StopFailure', 'Interrupt', 'SessionEnd', 'PreToolUse'];
+const GUARDED_TOOLS = 'Bash|Read|Edit|Write|MultiEdit|NotebookEdit|Grep|Glob';
+const HOOK_TIMEOUTS = { Stop: 240, SessionEnd: 5, PreToolUse: 10 };
+
+const CODEX_SKILL = `---
+name: goal
+description: Implement an approved plan using a prepared Codex Goal verifier.
+license: MIT
+---
+
+Use the approved-plan handoff in the user prompt. If the brief does not identify
+the approved files and write scope, report APP_BLOCKED and request a prepared
+handoff. Read the named spec and plan once. Implement only the approved change.
+
+Leave tests to the Stop hook. Respond APP_READY with a short summary for
+verification. If a check fails, use the hook's feedback to correct the patch.
+Respond APP_BLOCKED with the concrete reason if you cannot proceed. The operator
+accepts the patch after the independent close check.
+`;
+
+const CHECKS_AGENT = `---
+name: goal-checks
+description: Writes held-out Python unittest cases for a Planr goal into its sealed directory. Use only when /planr:goal asks for it.
+tools: Read, Grep, Glob, Write
+---
+
+You write held-out acceptance tests for a goal. You receive the goal, its
+criteria (AC-001, AC-002, ...), the files under test and a sealed directory.
+
+- Read the code under test and the visible tests. Edit nothing outside the
+  sealed directory.
+- Write one file in the sealed directory, named \`held_out_<topic>.py\`, with
+  one \`unittest\` test per criterion, named \`test_<criterion>_<behavior>\`.
+  Use inputs that differ from the visible tests, so a patch that special-cases
+  the visible inputs fails. Assert only the behavior each criterion states.
+- The file runs with the repository root as the working directory and on
+  \`PYTHONPATH\`; import project modules as the visible tests do. Use the
+  standard library only, no network, and write only to a temporary directory.
+  End with \`unittest.main(verbosity=2)\`.
+- Each test must fail on the current code on an assertion, not on an import
+  or setup error.
+- Reply with the file name and the test name for each criterion, and nothing
+  else. Never quote the test inputs or the expected values.
+`;
+
+function hookCommand(cli) {
+  const gate = `[ -n "\${OPENPLANR_GOAL_STATE:-}" ] || [ -n "$(ls -A "${GOAL_HOME}/active" 2>/dev/null)" ] || exit 0`;
+  return `${gate}; exec "${cli}" goal hook`;
+}
+
+function claudeHooks() {
+  const hooks = {};
+  for (const event of HOOK_EVENTS) {
+    const entry = {
+      hooks: [
+        {
+          type: 'command',
+          command: hookCommand('${CLAUDE_PLUGIN_ROOT}/bin/openplanr'),
+          timeout: HOOK_TIMEOUTS[event] ?? 30,
         },
-      },
-    ],
-    [
-      'skills/goal/SKILL.md',
-      readFileSync(resolve(root, 'skills/planr-goal/SKILL.md'), 'utf8').replace(
-        /^name: planr-goal$/mu,
-        'name: goal\ndisable-model-invocation: true',
-      ),
-    ],
-  ]);
-  return writeLocalPlugin(output, files);
+      ],
+    };
+    hooks[event] = [event === 'PreToolUse' ? { matcher: GUARDED_TOOLS, ...entry } : entry];
+  }
+  return { hooks };
+}
+
+/** Writes the local Claude Code Goal plugin; its scripts call the CLI built in `root`. */
+export function generateLocalClaudeGoal(
+  root,
+  output = resolve(root, 'dist/local-plugins/claude/goal'),
+) {
+  const cli = resolve(output, 'bin/openplanr');
+  const skill = readFileSync(resolve(root, 'skills/planr-goal/SKILL.md'), 'utf8')
+    .replace(/^name: planr-goal$/mu, 'name: goal\ndisable-model-invocation: true')
+    .replaceAll('`openplanr goal', `\`"${cli}" goal`)
+    .replaceAll('Bash(openplanr goal *)', `Bash("${cli}" goal *)`);
+  rmSync(output, { recursive: true, force: true });
+  writeLocalPlugin(
+    output,
+    new Map([
+      [
+        '.claude-plugin/plugin.json',
+        { name: 'planr', version: '0.2.0', description: 'One-command Goal for Claude Code' },
+      ],
+      [
+        'bin/openplanr',
+        `#!/bin/sh\nexec node ${JSON.stringify(resolve(root, 'packages/cli/bin/openplanr.js'))} "$@"\n`,
+      ],
+      ['hooks/hooks.json', claudeHooks()],
+      ['agents/goal-checks.md', CHECKS_AGENT],
+      ['skills/goal/SKILL.md', skill],
+    ]),
+  );
+  chmodSync(cli, 0o755);
+  return output;
 }
 
 function writeLocalPlugin(output, files) {
@@ -56,10 +115,6 @@ function writeLocalPlugin(output, files) {
 export function generateLocalCodexGoal(root) {
   const output = resolve(root, 'dist/local-plugins/codex/goal');
   const description = 'Approved-plan Goal for Codex';
-  const skill = readFileSync(resolve(root, 'skills/planr-goal/SKILL.md'), 'utf8')
-    .replace(/^name: planr-goal$/mu, 'name: goal')
-    .replace('Claude Code Goal verifier', 'Codex Goal verifier')
-    .replace('$ARGUMENTS', 'the user prompt');
   const command = (action) => ({
     type: 'command',
     command: `if [ -n "\${OPENPLANR_GOAL_STATE:-}" ]; then openplanr goal ${action} --state "$OPENPLANR_GOAL_STATE"; else printf '{}\\n'; fi`,
@@ -82,7 +137,7 @@ export function generateLocalCodexGoal(root) {
         'planr/.codex-plugin/plugin.json',
         { name: 'planr', version: '0.1.0', description, skills: './skills/' },
       ],
-      ['planr/skills/goal/SKILL.md', skill],
+      ['planr/skills/goal/SKILL.md', CODEX_SKILL],
       ['planr/skills/goal/agents/openai.yaml', 'policy:\n  allow_implicit_invocation: false\n'],
       [
         'planr/hooks/hooks.json',

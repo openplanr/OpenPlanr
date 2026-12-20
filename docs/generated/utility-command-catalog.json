@@ -830,7 +830,23 @@
       "classification": "deterministic-preserved"
     },
     {
+      "path": "goal start",
+      "classification": "deterministic-preserved"
+    },
+    {
       "path": "goal prepare",
+      "classification": "deterministic-preserved"
+    },
+    {
+      "path": "goal hook",
+      "classification": "deterministic-preserved"
+    },
+    {
+      "path": "goal status",
+      "classification": "deterministic-preserved"
+    },
+    {
+      "path": "goal cancel",
       "classification": "deterministic-preserved"
     },
     {
