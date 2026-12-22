@@ -197,6 +197,26 @@ export function codeFixture(options: Pick<FixtureOptions, 'files'> = {}) {
   };
 }
 
+/** Puts a `python3` first on PATH that reports the given version and otherwise runs the real one. */
+export function reportPythonVersion(directory: string, version: [number, number, number]): string {
+  const real = execFileSync('python3', ['-I', '-c', 'import sys; print(sys.executable)'])
+    .toString()
+    .trim();
+  const folder = join(directory, 'python-bin');
+  mkdirSync(folder);
+  // Only a probe (python3 -I -c <code>) sees the version; a check runs with more arguments.
+  writeFileSync(
+    join(folder, 'python3'),
+    `#!/bin/sh
+[ $# = 3 ] || exec "${real}" "$@"
+exec "${real}" -I -c 'import sys; sys.version_info = (${version.join(', ')}); exec(sys.argv[1])' "$3"
+`,
+    { mode: 0o755 },
+  );
+  vi.stubEnv('PATH', `${folder}:${process.env.PATH}`);
+  return real;
+}
+
 /** Runs `goal prepare --session` through the command and returns what it prints to stderr. */
 export async function printedPrepare(f: ReturnType<typeof goalFixture>): Promise<string> {
   vi.stubEnv('OPENPLANR_GOAL_HOME', f.home);

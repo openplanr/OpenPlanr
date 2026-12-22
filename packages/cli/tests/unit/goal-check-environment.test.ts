@@ -1,9 +1,20 @@
-import { existsSync } from 'node:fs';
+import { existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterEach, describe, expect, test } from 'vitest';
-import { codeFixture, removeFixtures } from '../helpers/goal-session-fixture.js';
+import { afterEach, describe, expect, test, vi } from 'vitest';
+import {
+  codeFixture,
+  goalFixture,
+  printedPrepare,
+  removeFixtures,
+  reportPythonVersion,
+} from '../helpers/goal-session-fixture.js';
 
-afterEach(removeFixtures);
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllEnvs();
+  process.exitCode = undefined;
+  removeFixtures();
+});
 
 describe.skipIf(process.platform !== 'darwin')('Goal check environment', () => {
   test.each([
@@ -40,5 +51,25 @@ describe.skipIf(process.platform !== 'darwin')('Goal check environment', () => {
     f.patch({ top, value: 'return allowed()', hidden: 'return allowed()' });
     expect((await f.stop()).systemMessage).toContain('Goal closed');
     expect(existsSync(outside)).toBe(false);
+  });
+
+  test('prepare refuses a Python older than 3.10 and names it', async () => {
+    const f = goalFixture();
+    const real = reportPythonVersion(f.directory, [3, 9, 6]);
+    f.start();
+    writeFileSync(join(f.goalDir, 'manifest.json'), JSON.stringify(f.manifest));
+    expect(await printedPrepare(f)).toContain(
+      'Goal checks need Python 3.10 or later, but python3 is Python 3.9.6 at <path>',
+    );
+    expect(f.status().result?.status).toBe('prepare_failed');
+    expect(f.status().result?.reason).toContain(`python3 is Python 3.9.6 at ${real}`);
+  });
+
+  test('prepare accepts Python 3.10', async () => {
+    const f = goalFixture();
+    reportPythonVersion(f.directory, [3, 10, 0]);
+    f.start();
+    await f.prepare();
+    expect(f.status().phase).toBe('armed');
   });
 });

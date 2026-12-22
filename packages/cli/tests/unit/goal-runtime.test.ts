@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import {
   bindGoal,
   closeGoal,
@@ -12,9 +12,11 @@ import {
   snapshot,
   stopGoal,
 } from '../../src/services/goal/runtime.js';
+import { reportPythonVersion } from '../helpers/goal-session-fixture.js';
 
 const directories: string[] = [];
 afterEach(() => {
+  vi.unstubAllEnvs();
   for (const directory of directories.splice(0))
     rmSync(directory, { recursive: true, force: true });
 });
@@ -205,6 +207,14 @@ describe.skipIf(process.platform !== 'darwin')('local Goal runtime', () => {
       'python3 checks.py: an error was raised in the setup or teardown of a class or module, or inside subTest';
     await expect(f.prepare()).rejects.toThrow(reason);
     await expect(f.prepareCodex()).rejects.toThrow(reason);
+    expect(existsSync(f.state)).toBe(false);
+  });
+
+  test('prepare refuses a Python older than 3.10, for Claude and Codex', async () => {
+    const f = fixture();
+    reportPythonVersion(f.directory, [3, 9, 6]);
+    await expect(f.prepare()).rejects.toThrow('need Python 3.10 or later');
+    await expect(f.prepareCodex()).rejects.toThrow('need Python 3.10 or later');
     expect(existsSync(f.state)).toBe(false);
   });
 

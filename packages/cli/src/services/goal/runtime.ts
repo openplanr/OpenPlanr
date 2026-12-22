@@ -215,6 +215,21 @@ const BOOTSTRAP = [
   'sys.path.extend([os.path.dirname(os.path.abspath(script)), os.getcwd()])',
   "runpy.run_path(script, run_name='__main__')",
 ].join('\n');
+
+/** Refuses a Python without `sys.stdlib_module_names`, which every Stop reads. */
+function assertPythonVersion(): void {
+  const probe = 'import json, sys; print(json.dumps([sys.version_info[:3], sys.executable]))';
+  const [version, executable] = z
+    .tuple([z.tuple([z.number(), z.number(), z.number()]), z.string()])
+    .parse(JSON.parse(execFileSync('python3', ['-I', '-c', probe]).toString()));
+  const [major, minor] = version;
+  if (major < 3 || (major === 3 && minor < 10)) {
+    throw new Error(
+      `Goal checks need Python 3.10 or later, but python3 is Python ${version.join('.')} at ${executable}`,
+    );
+  }
+}
+
 const STARTUP_MODULES = ['sitecustomize', 'usercustomize'];
 let stdlib: Set<string> | null = null;
 
@@ -552,6 +567,7 @@ export function runIsolatedChecks(
   options: CheckOptions = {},
 ): CheckRun {
   if (process.platform !== 'darwin') throw new Error('Local Goal checks require macOS isolation');
+  if (baseline) assertPythonVersion();
   const directory = realpathSync(mkdtempSync(join(tmpdir(), 'openplanr-goal-')));
   const copy = join(directory, 'checkout');
   const scratch = join(directory, 'scratch');
