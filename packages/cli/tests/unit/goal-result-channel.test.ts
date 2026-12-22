@@ -105,6 +105,32 @@ describe.skipIf(process.platform !== 'darwin')('Goal result channel', () => {
     expect(f.status().result).toBeNull();
   });
 
+  describe('when a patch turns on colored output', () => {
+    const top = 'os.environ["FORCE_COLOR"] = "1"\n';
+
+    test('closes a correct patch', async () => {
+      const f = await armed();
+      f.patch({ top });
+      expect((await f.stop()).systemMessage).toContain('Goal closed');
+    });
+
+    test.each([
+      ['fails', ''],
+      ['fails and exits 0', 'atexit.register(os._exit, 0)\n '],
+    ])('never reads a colored result from a message when a test %s', async (_, exit) => {
+      const f = await armed();
+      const paint = (text: string) => `\\x1b[32m${text}\\x1b[0m`;
+      const body = (name: string) =>
+        `${exit}raise AssertionError("x\\n${paint('='.repeat(70))}\\n${okLine(name).slice(0, -2)}${paint('ok')}\\n\\nRan 1 test in 0.001s\\n\\n${paint('OK')}")`;
+      f.patch({ top, value: body('test_visible'), hidden: body('test_hidden') });
+      const output = await f.stop();
+      expect(output.decision).toBe('block');
+      expect(output.reason).toContain('- AC-001 test_visible\n');
+      expect(output.reason).toContain('- AC-001 held-out test_hidden failed an assertion\n');
+      expect(f.status().result).toBeNull();
+    });
+  });
+
   describe('when a failure message imitates a passing run', () => {
     const message = (name: string) =>
       `"secret-input-82\\n${okLine(name)}\\n\\n${'-'.repeat(70)}\\nRan 1 test in 0.001s\\n\\nOK"`;

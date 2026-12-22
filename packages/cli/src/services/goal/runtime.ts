@@ -338,8 +338,12 @@ interface Results {
   otherRun: boolean;
 }
 
+/** Color codes, which Python 3.14 adds to its results when the environment asks for them. */
+const COLORS = new RegExp(`${String.fromCharCode(27)}\\[[\\d;]*m`, 'gu');
+
 /** Reads the runner's text: result lines first, then error reports in the tests' words, then a summary. */
-function parseResults(text: string): Results {
+function parseResults(output: string): Results {
+  const text = output.replace(COLORS, '');
   const lines = [
     ...text.split(/^={70}$/mu)[0].matchAll(/^((test_\w+) \([^)]+\)) \.\.\. (ok|FAIL|ERROR)$/gmu),
   ];
