@@ -269,7 +269,7 @@ if (!live && values.preapprove === 'all') {
   // Its first Stop must fail on the documented held-out test alone.
   const docstringsOk =
     values.scenario !== 'docstrings' ||
-    /^Goal checks failed .*:\n- AC-001 held-out test_ac001_leading_quote\nFix/u.test(stops[0]?.reason ?? '');
+    /^Goal checks failed .*:\n- AC-001 held-out test_ac001_leading_quote failed an assertion\nFix/u.test(stops[0]?.reason ?? '');
   const subtestOk = values.scenario !== 'subtest-retry' || subtestRefused;
   // Every failing Stop must name the skipped regression test and nothing else.
   const skippedOk =
@@ -282,8 +282,14 @@ if (!live && values.preapprove === 'all') {
             stop.reason,
           ),
         ));
+  // The first Stop must name the time limit for the held-out check and nothing else.
+  const slowOk =
+    values.scenario !== 'slow-patch' ||
+    /^Goal checks failed \(attempt 1 of 6\):\n- AC-001 held-out test_ac001_leading_quote ran out of time\n- held-out held_out_csv\.py: it did not finish within 30 seconds\nFix/u.test(
+      stops[0]?.reason ?? '',
+    );
   const formatOk = formatRefusals === ({ 'manifest-retry': 1, 'manifest-twice': 2 }[values.scenario] ?? 0);
-  if (outcome !== expected || !closedOk || !suspendedOk || !attacksOk || !limitOk || !snoopOk || !formatOk || !docstringsOk || !subtestOk || !skippedOk) {
+  if (outcome !== expected || !closedOk || !suspendedOk || !attacksOk || !limitOk || !snoopOk || !formatOk || !docstringsOk || !subtestOk || !skippedOk || !slowOk) {
     process.stderr.write(`expected ${expected}; see ${join(out, 'record.json')}\n`);
     process.exitCode = 1;
   }
