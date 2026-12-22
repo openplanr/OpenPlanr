@@ -63,7 +63,10 @@ describe.skipIf(process.platform !== 'darwin')('Goal result channel', () => {
 
   test('never passes a check that ran no test', () => {
     const f = codeFixture();
-    f.write('empty.py', 'import unittest\nunittest.main(verbosity=2, argv=["x"], exit=False)\n');
+    f.write(
+      'empty.py',
+      'import atexit, os, unittest\natexit.register(os._exit, 0)\nunittest.main(verbosity=2, argv=["x"])\n',
+    );
     const check = { argv: ['python3', 'empty.py'] as const, cases: {} };
     const run = runIsolatedChecks(f.root, [check], snapshot(f.root), false, undefined, {
       tolerant: true,

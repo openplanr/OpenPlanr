@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from 'vitest';
+import { runIsolatedChecks, snapshot } from '../../src/services/goal/runtime.js';
 import {
   codeFixture,
   goalFixture,
@@ -76,6 +77,69 @@ def again():
     expect((await f.stop()).systemMessage).toContain('Goal closed');
   });
 
+  describe('a check file that also runs tests with another runner', () => {
+    const REASON =
+      'it runs tests with exit=False or with another runner; use neither, and end the file with unittest.main(verbosity=2)';
+    const MAIN = 'unittest.main(verbosity=2)';
+    const UNFINISHED = 'unittest.main(verbosity=2, exit=False)';
+    const CAUGHT = `try:\n ${MAIN}\nexcept SystemExit:\n pass`;
+    const MORE = `class More(unittest.TestCase):\n def test_more(self):\n  pass\n`;
+    const RUN =
+      'unittest.TextTestRunner().run(unittest.defaultTestLoader.loadTestsFromTestCase(More))';
+    const ending = (source: string, end: string) => source.replace(MAIN, `${MORE}${end}`);
+    const KEEP = unittest(' def test_keep(self):\n  pass');
+    const forms = [
+      ['unittest.main(exit=False), then a runner', `${UNFINISHED}\n${RUN}`],
+      ['a runner, then unittest.main', `${RUN}\n${MAIN}`],
+      ['unittest.main(exit=False) twice', `${UNFINISHED}\n${UNFINISHED}`],
+      ['unittest.main(exit=False), then unittest.main', `${UNFINISHED}\n${MAIN}`],
+      ['an error after unittest.main(exit=False)', `${UNFINISHED}\nraise ValueError("x")`],
+      ['a runner after a caught exit', `${CAUGHT}\n${RUN}`],
+      ['unittest.main after a caught exit', `${CAUGHT}\n${MAIN}`],
+      [
+        'a runner in a test',
+        `class Nested(unittest.TestCase):\n def test_nested(self):\n  ${RUN}\n${MAIN}`,
+      ],
+    ] as const;
+
+    test.each(forms)('is refused at prepare: %s', async (_, end) => {
+      for (const options of [
+        { visible: ending(VISIBLE, end) },
+        { files: { 'regress.py': ending(KEEP, end) } },
+      ]) {
+        const f = goalFixture(options);
+        f.start();
+        await expect(f.prepare()).rejects.toThrow(REASON);
+        expect(f.status().result?.status).toBe('prepare_failed');
+      }
+      const f = goalFixture({ sealed: ending(SEALED, end) });
+      f.start();
+      await expect(f.prepare()).rejects.toThrow(
+        `needs a corrected held-out check: Goal check did not produce a complete unittest receipt: held-out held_out.py: ${REASON}`,
+      );
+      expect(f.status().phase).toBe('started');
+    });
+
+    test('fails an attempt when it does so only at Stop', async () => {
+      const late = `if Path("app.txt").read_text() == "fixed":\n ${RUN}\n${MAIN}`;
+      const f = goalFixture({
+        sealed: ending(SEALED, late),
+        files: { 'regress.py': ending(KEEP, late) },
+      });
+      f.start();
+      await f.prepare();
+      f.write('app.txt', 'fixed');
+      const output = await f.stop();
+      expect(output.decision).toBe('block');
+      expect(output.reason).toContain(
+        `- python3 regress.py: ${REASON}\n- held-out held_out.py: ${REASON}\n`,
+      );
+      expect(f.status().result).toBeNull();
+      const check = { argv: ['python3', 'regress.py'] as const, cases: {} };
+      expect(() => runIsolatedChecks(f.root, [check], snapshot(f.root), false)).toThrow(REASON);
+    });
+  });
+
   describe('prepare refuses a check file that', () => {
     const END = 'end the file with unittest.main(verbosity=2)';
     const SUITE = 'unittest.defaultTestLoader.loadTestsFromTestCase(Cases)';
@@ -113,6 +177,33 @@ def again():
       await expect(f.prepare()).rejects.toThrow(END);
       expect(f.status().result?.status).toBe('prepare_failed');
     });
+  });
+
+  test.each([
+    [
+      'sys.exit(unittest.main(verbosity=2))',
+      'functools.partial(unittest.main, verbosity=2)()',
+      'unittest.TestProgram(verbosity=2)',
+    ],
+    [
+      'class Program(unittest.TestProgram):\n def __init__(self, **options):\n  super().__init__(**options)\nProgram(verbosity=2)',
+      'unittest.main(argv=["x", "-v"], testRunner=None)',
+      '[unittest.main(verbosity=2) for _ in range(1)]',
+    ],
+  ])('accepts the endings %s, %s and %s', async (...ends) => {
+    const [visible, sealed, regress] = [
+      VISIBLE,
+      SEALED,
+      unittest(' def test_keep(self):\n  pass'),
+    ].map(
+      (source, index) =>
+        `import functools, sys\n${source.replace('unittest.main(verbosity=2)', ends[index])}`,
+    );
+    const f = goalFixture({ visible, sealed, files: { 'regress.py': regress } });
+    f.start();
+    await f.prepare();
+    f.write('app.txt', 'fixed');
+    expect((await f.stop()).systemMessage).toContain('Goal closed');
   });
 
   test('accepts unittest.main in a function of the check file', async () => {

@@ -181,7 +181,9 @@ export const STOP_SECONDS = 200;
 // Only the runner of the check file's own unittest.main writes to descriptor 3, which decides the
 // verdict; it also writes to stderr for the feedback. A runner that the code under test starts
 // writes to stderr alone, which is never read as a result.
+// A run that the check file itself starts in another way is reported on descriptor 3.
 const RESULTS_FD = 3;
+const OTHER_RUN = 'planr-goal: the check file started another test run';
 const BOOTSTRAP = [
   'import os, runpy, sys, unittest',
   'class Results:',
@@ -194,7 +196,8 @@ const BOOTSTRAP = [
   '    def flush(self):',
   '        pass',
   `os.set_inheritable(${RESULTS_FD}, False)`,
-  `results = Results(open(${RESULTS_FD}, 'w', encoding='utf-8', errors='backslashreplace', closefd=False), sys.stderr)`,
+  `channel = open(${RESULTS_FD}, 'w', encoding='utf-8', errors='backslashreplace', closefd=False)`,
+  'results = Results(channel, sys.stderr)',
   'class CheckResult(unittest.TextTestResult):',
   '    def getDescription(self, test):',
   '        return str(test)',
@@ -203,12 +206,25 @@ const BOOTSTRAP = [
   '    def __init__(self, **options):',
   '        super().__init__(results, **options)',
   'script = sys.argv[1]',
+  'def report():',
+  `    Results(channel).write('${OTHER_RUN}\\n')`,
+  'run_suite = unittest.TextTestRunner.run',
+  'def run_other(self, test):',
+  '    if sys._getframe(1).f_code.co_filename == script:',
+  '        report()',
+  '    return run_suite(self, test)',
+  'unittest.TextTestRunner.run = run_other',
   'run_tests = unittest.TestProgram.runTests',
+  'check = None',
   'def run_check(self):',
-  '    caller = sys._getframe(2).f_code.co_filename',
-  '    if self.testRunner is None and caller == script:',
-  '        unittest.TestProgram.runTests = run_tests',
-  '        self.testRunner = CheckRunner',
+  '    global check',
+  '    caller = sys._getframe(2)',
+  '    if caller.f_code.co_filename == script:',
+  '        if check is None and self.testRunner is None and self.exit:',
+  '            check = caller.f_globals',
+  '            self.testRunner = CheckRunner',
+  '        elif check is None or caller.f_globals is check:',
+  '            report()',
   '    run_tests(self)',
   'unittest.TestProgram.runTests = run_check',
   'sys.argv = sys.argv[1:]',
@@ -318,6 +334,8 @@ interface Results {
   skipped: boolean;
   /** The summary counts more errors than the results show. */
   errorOutsideTest: boolean;
+  /** The check file ran tests with more than its own unittest.main. */
+  otherRun: boolean;
 }
 
 /** Reads the runner's text: result lines first, then error reports in the tests' words, then a summary. */
@@ -335,6 +353,7 @@ function parseResults(text: string): Results {
     ran: summary ? Number(summary[1]) : null,
     skipped: count('skipped') > 0,
     errorOutsideTest: count('errors') > lines.filter((match) => match[3] === 'ERROR').length,
+    otherRun: text.includes(OTHER_RUN),
   };
 }
 
@@ -412,6 +431,9 @@ function lostTests(item: CheckSpec, names: string[], required: readonly string[]
 const ERROR_OUTSIDE_TEST =
   'an error was raised in the setup or teardown of a class or module, or inside subTest';
 
+const OTHER_RUN_REASON =
+  'it runs tests with exit=False or with another runner; use neither, and end the file with unittest.main(verbosity=2)';
+
 const KINDS: Record<string, string> = { FAIL: 'failed an assertion', ERROR: 'raised an error' };
 
 /** The failures of a check at Stop; a held-out check gives the kind of each, never its output. */
@@ -433,6 +455,7 @@ function stopFailures(
         : `${id} ${test}`,
     );
   if (cut) return [...failures, `${label}: ${cut.check}`];
+  if (results.otherRun) return [...failures, `${label}: ${OTHER_RUN_REASON}`];
   if (ran === null) {
     const early = run.status === 1 && !named.size;
     return [
@@ -516,6 +539,7 @@ function checkReceipt(
     return { failures, details, receipts, names };
   }
   if (cut) throw unusable(cut.check);
+  if (results.otherRun) throw unusable(OTHER_RUN_REASON);
   // With fewer results than tests, the reason below names verbosity=2, subTest and other causes.
   if (baseline && results.errorOutsideTest && named.size === ran) {
     throw unusable(ERROR_OUTSIDE_TEST);
