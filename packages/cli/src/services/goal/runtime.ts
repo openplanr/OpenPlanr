@@ -162,6 +162,8 @@ export interface CheckOptions {
   tolerant?: boolean;
   /** Tests that must have a result, by check label. */
   required?: Readonly<Record<string, readonly string[]>>;
+  /** Refuse a check that skips a test, class or module. */
+  refuseSkips?: boolean;
   /** Time in epoch milliseconds by which every check must end. */
   deadline?: number;
 }
@@ -287,6 +289,7 @@ interface Results {
   fullNames: string[];
   /** The number of tests Python says it ran, or null without a summary. */
   ran: number | null;
+  skipped: boolean;
   /** The summary counts more errors than the results show. */
   errorOutsideTest: boolean;
 }
@@ -304,6 +307,7 @@ function parseResults(text: string): Results {
     named,
     fullNames: [...new Map(lines.map((match) => [match[2], match[1]])).values()],
     ran: summary ? Number(summary[1]) : null,
+    skipped: count('skipped') > 0,
     errorOutsideTest: count('errors') > lines.filter((match) => match[3] === 'ERROR').length,
   };
 }
@@ -439,7 +443,7 @@ function checkReceipt(
   scratch: string,
   profile: string,
   baseline: boolean,
-  { tolerant = false, required, deadline }: CheckOptions,
+  { tolerant = false, required, refuseSkips = false, deadline }: CheckOptions,
 ): CheckRun {
   const { argv, cases, sealed } = item;
   const label = checkLabel(item);
@@ -485,6 +489,9 @@ function checkReceipt(
     return { failures, details, receipts, names };
   }
   if (cut) throw unusable(cut.check);
+  if (refuseSkips && results.skipped) {
+    throw unusable('a test, class or module is skipped, and prepare needs every test to run');
+  }
   if (
     !named.size ||
     named.size !== ran ||

@@ -263,7 +263,7 @@ export async function prepareSessionGoal({
         baseline,
         true,
         { directory: sealedDir, digests: sealed },
-        { denyRead: [home, claudeProjects()] },
+        { denyRead: [home, claudeProjects()], refuseSkips: true },
       );
       failures = run.failures;
       tests = run.names;

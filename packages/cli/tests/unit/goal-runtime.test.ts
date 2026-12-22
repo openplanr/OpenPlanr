@@ -189,6 +189,13 @@ describe.skipIf(process.platform !== 'darwin')('local Goal runtime', () => {
     expect(closeGoal(f.state)).toMatchObject({ status: 'pass' });
   });
 
+  test('still prepares a file with a class that skips', async () => {
+    const f = fixture(
+      'class More(unittest.TestCase):\n @classmethod\n def setUpClass(cls):\n  raise unittest.SkipTest("x")\n def test_more(self):\n  pass',
+    );
+    expect((await f.prepare()).failFirst).toEqual(['AC-001']);
+  });
+
   test('rejects protected file drift', async () => {
     const f = fixture();
     await f.prepare();

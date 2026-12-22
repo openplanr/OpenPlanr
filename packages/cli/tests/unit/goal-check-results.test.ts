@@ -137,6 +137,30 @@ describe.skipIf(process.platform !== 'darwin')('Goal check results', () => {
     expect(silent).toContain('it ran no tests; end the file with unittest.main(verbosity=2)');
   });
 
+  const SKIPPED_CLASS =
+    'class More(unittest.TestCase):\n @classmethod\n def setUpClass(cls):\n  raise unittest.SkipTest("secret-input-45")\n def test_more(self):\n  self.fail()';
+  const SKIPPED_MODULE = 'def setUpModule():\n raise unittest.SkipTest("secret-input-46")\n';
+  const SKIPS = 'a test, class or module is skipped, and prepare needs every test to run';
+
+  test('sends back a held-out check that skips a class or its module', async () => {
+    const hidden = ` def test_hidden(self):\n  ${HIDDEN_BODY}\n`;
+    for (const sealed of [unittest(hidden + SKIPPED_CLASS), unittest(hidden, SKIPPED_MODULE)]) {
+      const reason = await heldOutReason(sealed);
+      expect(reason).toContain(`held-out held_out.py: ${SKIPS}`);
+      expect(reason).not.toMatch(/secret-input|More/u);
+    }
+  });
+
+  test('refuses a regression file that skips a class or its module', async () => {
+    const keep = ' def test_keep(self):\n  pass\n';
+    for (const regress of [unittest(keep + SKIPPED_CLASS), unittest(keep, SKIPPED_MODULE)]) {
+      const f = goalFixture({ files: { 'regress.py': regress } });
+      f.start();
+      await expect(f.prepare()).rejects.toThrow(`python3 regress.py: ${SKIPS}`);
+      expect(f.status().result?.status).toBe('prepare_failed');
+    }
+  });
+
   test('gives the reason for a visible check that has no usable result', async () => {
     const f = goalFixture({ visible: 'import missing_module_44\n' });
     f.start();
