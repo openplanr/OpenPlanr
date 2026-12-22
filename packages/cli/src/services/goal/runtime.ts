@@ -241,8 +241,18 @@ function label({ argv, sealed }: CheckSpec): string {
   return sealed ? `held-out ${argv[1]}` : argv.join(' ');
 }
 
-/** Why a check run has no usable receipt, in words that never quote the check or its output. */
+/** Test names for a message; held-out tests that no criterion maps are counted, not named. */
+function shownTests({ cases, sealed }: CheckSpec, tests: string[]): string {
+  const mapped = new Set(Object.values(cases));
+  const named = tests.filter((test) => !sealed || mapped.has(test));
+  const hidden = tests.length - named.length;
+  const count = hidden ? [`${hidden} test${hidden > 1 ? 's' : ''} that no criterion names`] : [];
+  return [...named, ...count].join(', ');
+}
+
+/** Why a check run has no usable receipt, without the check's text, output or unmapped held-out names. */
 function receiptProblem(
+  item: CheckSpec,
   run: SpawnSyncReturns<string>,
   named: ReadonlyMap<string, string>,
   ran: number | null,
@@ -258,7 +268,7 @@ function receiptProblem(
   }
   const raised = [...named].filter(([, value]) => value === 'ERROR').map(([test]) => test);
   if (raised.length) {
-    return `${raised.join(', ')} raised an exception instead of failing an assertion`;
+    return `${shownTests(item, raised)} raised an exception instead of failing an assertion`;
   }
   if (named.size !== ran) {
     return `only ${named.size} of ${ran} tests gave a readable result; end the file with unittest.main(verbosity=2), do not use subTest, give each test its own name, skip no test, and write nothing to stderr while a test runs, Python warnings included`;
@@ -315,7 +325,7 @@ function checkReceipt(
   }
   if (run.error || run.signal || incomplete || [...named.values()].includes('ERROR')) {
     throw new GoalCheckError(
-      `Goal check did not produce a complete unittest receipt: ${label(item)}: ${receiptProblem(run, named, ran ? Number(ran) : null)}`,
+      `Goal check did not produce a complete unittest receipt: ${label(item)}: ${receiptProblem(item, run, named, ran ? Number(ran) : null)}`,
       Boolean(sealed),
     );
   }
@@ -328,9 +338,12 @@ function checkReceipt(
   const mappedTests = new Set(Object.values(cases));
   const unmapped = [...named].filter(([test, value]) => value === 'FAIL' && !mappedTests.has(test));
   if (baseline && unmapped.length) {
-    const tests = unmapped.map(([test]) => test).join(', ');
+    const many = unmapped.length > 1;
+    const tests = sealed
+      ? `${unmapped.length} test${many ? 's' : ''}`
+      : unmapped.map(([test]) => test).join(', ');
     throw new GoalCheckError(
-      `Goal baseline regression failed: ${label(item)}: ${tests} fails on the unchanged code but no criterion names it`,
+      `Goal baseline regression failed: ${label(item)}: ${tests} ${many ? 'fail' : 'fails'} on the unchanged code but no criterion names ${many ? 'them' : 'it'}`,
       Boolean(sealed),
     );
   }

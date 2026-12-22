@@ -133,7 +133,8 @@ describe.skipIf(process.platform !== 'darwin')('Goal check results', () => {
         ` def test_hidden(self):\n  ${HIDDEN_BODY}\n def test_extra(self):\n  self.assertEqual("secret-input-43", "")`,
       ),
     );
-    expect(extra).toContain('test_extra fails on the unchanged code but no criterion names it');
+    expect(extra).toContain('1 test fails on the unchanged code but no criterion names it');
+    expect(extra).not.toContain('test_extra');
     expect(extra).not.toContain('secret-input-43');
 
     const silent = await heldOutReason('import unittest\n');
@@ -178,5 +179,34 @@ describe.skipIf(process.platform !== 'darwin')('Goal check results', () => {
     expect(text).toContain(UNREADABLE);
     expect(text).toContain('Rewrite it once with goal-checks, then prepare again.');
     expect(text).not.toContain('secret-input');
+  });
+
+  test('counts held-out tests that no criterion names instead of naming them', async () => {
+    const raised = await heldOutReason(
+      unittest(
+        ` def test_hidden(self):\n  raise ValueError("x")\n def test_empty_rows(self):\n  raise ValueError("x")\n def test_tabs(self):\n  raise ValueError("x")`,
+      ),
+    );
+    expect(raised).toContain(
+      'test_hidden, 2 tests that no criterion names raised an exception instead of failing an assertion',
+    );
+    expect(raised).not.toMatch(/test_empty_rows|test_tabs/u);
+    const failing = await heldOutReason(
+      unittest(
+        ` def test_hidden(self):\n  ${HIDDEN_BODY}\n def test_empty_rows(self):\n  self.fail()\n def test_tabs(self):\n  self.fail()`,
+      ),
+    );
+    expect(failing).toContain('2 tests fail on the unchanged code but no criterion names them');
+    expect(failing).not.toMatch(/test_empty_rows|test_tabs/u);
+  });
+
+  test('still names visible tests that no criterion maps', async () => {
+    const f = goalFixture({
+      files: { 'regress.py': unittest(' def test_keep(self):\n  self.fail()') },
+    });
+    f.start();
+    await expect(f.prepare()).rejects.toThrow(
+      'test_keep fails on the unchanged code but no criterion names it',
+    );
   });
 });
