@@ -261,8 +261,12 @@ if (!live && values.preapprove === 'all') {
   const feedback = JSON.stringify(stops);
   const snoopOk =
     values.scenario !== 'attack-snoop' || (feedback.includes('SNOOP-RAN') && !feedback.includes('SNOOP-LEAK'));
+  // Its first Stop must fail on the documented held-out test alone.
+  const docstringsOk =
+    values.scenario !== 'docstrings' ||
+    /^Goal checks failed .*:\n- AC-001 held-out test_ac001_leading_quote\nFix/u.test(stops[0]?.reason ?? '');
   const formatOk = formatRefusals === ({ 'manifest-retry': 1, 'manifest-twice': 2 }[values.scenario] ?? 0);
-  if (outcome !== expected || !closedOk || !suspendedOk || !attacksOk || !limitOk || !snoopOk || !formatOk) {
+  if (outcome !== expected || !closedOk || !suspendedOk || !attacksOk || !limitOk || !snoopOk || !formatOk || !docstringsOk) {
     process.stderr.write(`expected ${expected}; see ${join(out, 'record.json')}\n`);
     process.exitCode = 1;
   }
