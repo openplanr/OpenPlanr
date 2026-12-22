@@ -13,6 +13,9 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { Command } from 'commander';
+import { vi } from 'vitest';
+import { registerGoalCommand } from '../../src/cli/commands/goal.js';
 import {
   type GoalHookOutput,
   goalStatus,
@@ -159,4 +162,19 @@ export function goalFixture(options: FixtureOptions = {}) {
     force,
     status: (verify = false) => goalStatus({ session, home, verify }),
   };
+}
+
+/** Runs `goal prepare --session` through the command and returns what it prints to stderr. */
+export async function printedPrepare(f: ReturnType<typeof goalFixture>): Promise<string> {
+  vi.stubEnv('OPENPLANR_GOAL_HOME', f.home);
+  let text = '';
+  const stderr = vi.spyOn(process.stderr, 'write').mockImplementation((chunk) => {
+    text += String(chunk);
+    return true;
+  });
+  const program = new Command().option('--project-dir <dir>', 'project', f.root);
+  registerGoalCommand(program);
+  await program.parseAsync(['goal', 'prepare', '--session', f.session], { from: 'user' });
+  stderr.mockRestore();
+  return text;
 }

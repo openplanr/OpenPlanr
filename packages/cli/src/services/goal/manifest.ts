@@ -6,6 +6,7 @@ type Issue = z.core.$ZodIssue;
 const VALUE_LIMIT = 80;
 // The CLI prints at most 1000 characters of an error.
 const LIST_LIMIT = 700;
+const KEYS_LIMIT = 300;
 
 /** A manifest that is not valid JSON or does not match its schema; one problem per line. */
 export class ManifestFormatError extends Error {}
@@ -32,12 +33,24 @@ function valueAt(input: unknown, path: readonly PropertyKey[]): unknown {
   );
 }
 
+/** The leading texts whose total length stays within `limit`, always at least one. */
+function fitting(texts: string[], limit: number): string[] {
+  let length = 0;
+  const end = texts.findIndex((text, index) => {
+    length += text.length;
+    return index > 0 && length > limit;
+  });
+  return end === -1 ? texts : texts.slice(0, end);
+}
+
 function problem(input: unknown, issue: Issue): string {
   const field = (path: readonly PropertyKey[]) => fieldName(path) || 'the manifest';
   if (issue.code === 'unrecognized_keys') {
     const many = issue.keys.length > 1;
-    const keys = issue.keys.map(shown).join(', ');
-    return `${field(issue.path)} has the unknown key${many ? 's' : ''} ${keys}: remove ${many ? 'them' : 'it'}`;
+    const keys = fitting(issue.keys.map(shown), KEYS_LIMIT);
+    const hidden = issue.keys.length - keys.length;
+    const list = `${keys.join(', ')}${hidden ? ` and ${hidden} more` : ''}`;
+    return `${field(issue.path)} has the unknown key${many ? 's' : ''} ${list}: remove ${many ? 'them' : 'it'}`;
   }
   if (issue.code === 'invalid_key') {
     const rule = issue.issues[0]?.message ?? issue.message;
@@ -49,15 +62,12 @@ function problem(input: unknown, issue: Issue): string {
 }
 
 function listed(problems: string[]): string {
-  const lines: string[] = [];
-  let length = 0;
-  for (const text of new Set(problems)) {
-    length += text.length;
-    if (lines.length && length > LIST_LIMIT) break;
-    lines.push(`- ${text}`);
-  }
-  const hidden = new Set(problems).size - lines.length;
-  return [...lines, ...(hidden ? [`- and ${hidden} more`] : [])].join('\n');
+  const unique = [...new Set(problems)];
+  const lines = fitting(unique, LIST_LIMIT);
+  const hidden = unique.length - lines.length;
+  return [...lines, ...(hidden ? [`and ${hidden} more`] : [])]
+    .map((line) => `- ${line}`)
+    .join('\n');
 }
 
 function parseJson(text: string): unknown {

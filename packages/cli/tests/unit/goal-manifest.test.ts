@@ -1,10 +1,14 @@
 import { existsSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { Command } from 'commander';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { registerGoalCommand } from '../../src/cli/commands/goal.js';
 import { prepareSessionGoal } from '../../src/services/goal/session.js';
-import { goalFixture, removeFixtures, SEALED, unittest } from '../helpers/goal-session-fixture.js';
+import {
+  goalFixture,
+  printedPrepare as printed,
+  removeFixtures,
+  SEALED,
+  unittest,
+} from '../helpers/goal-session-fixture.js';
 
 type Fixture = ReturnType<typeof goalFixture>;
 
@@ -30,21 +34,6 @@ const writeManifest = (f: Fixture, value: unknown) =>
     typeof value === 'string' ? value : JSON.stringify(value),
   );
 const prepareFile = (f: Fixture) => prepareSessionGoal({ session: f.session, home: f.home });
-
-/** Runs `goal prepare --session` through the command and returns what it prints to stderr. */
-async function printed(f: Fixture): Promise<string> {
-  vi.stubEnv('OPENPLANR_GOAL_HOME', f.home);
-  let text = '';
-  const stderr = vi.spyOn(process.stderr, 'write').mockImplementation((chunk) => {
-    text += String(chunk);
-    return true;
-  });
-  const program = new Command().option('--project-dir <dir>', 'project', f.root);
-  registerGoalCommand(program);
-  await program.parseAsync(['goal', 'prepare', '--session', f.session], { from: 'user' });
-  stderr.mockRestore();
-  return text;
-}
 
 describe.skipIf(process.platform !== 'darwin')('Goal manifest format', () => {
   test('allows one corrected manifest and leaves the sealed directory alone', async () => {
@@ -189,5 +178,35 @@ describe.skipIf(process.platform !== 'darwin')('Goal manifest format', () => {
     const text = await printed(f);
     expect(text.trim()).toMatch(/\n- and \d+ more$/u);
     expect(text.length).toBeLessThan(1000);
+  });
+
+  test('caps a long list of unknown keys so the rule and later problems stay readable', async () => {
+    const f = goalFixture();
+    f.start();
+    const extra = Object.fromEntries(
+      Array.from({ length: 12 }, (_, index) => [`unknown_key_${index}_${'x'.repeat(90)}`, true]),
+    );
+    const [first, ...others] = f.manifest.checks;
+    writeManifest(f, {
+      ...f.manifest,
+      ...extra,
+      checks: [{ ...first, surplus: 1 }, ...others],
+    });
+    const text = await printed(f);
+    expect(text).toMatch(
+      /^- the manifest has the unknown keys "unknown_key_0_x+\.\.\..* and \d+ more: remove them$/mu,
+    );
+    expect(text).toContain('- checks[0] has the unknown key "surplus": remove it');
+    expect(text.length).toBeLessThan(1000);
+  });
+
+  test('names every unknown key when the list is short', async () => {
+    const f = goalFixture();
+    f.start();
+    const keys = Array.from({ length: 10 }, (_, index) => `extra_${index}`);
+    writeManifest(f, { ...f.manifest, ...Object.fromEntries(keys.map((key) => [key, 1])) });
+    expect(await printed(f)).toContain(
+      `has the unknown keys ${keys.map((key) => `"${key}"`).join(', ')}: remove them`,
+    );
   });
 });
