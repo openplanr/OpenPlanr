@@ -35,13 +35,15 @@ kept under `${XDG_STATE_HOME:-~/.local/state}/openplanr/goals/<session>/`
    and one that does not run its tests with its own
    `unittest.main(verbosity=2)`. A check file may not use `exit=False`, call
    `unittest.main` twice, or start a `TextTestRunner` itself, not even inside a
-   test. Prepare does not notice tests that the file also runs through another
-   module, without a runner, or with a runner that does not use
-   `TextTestRunner.run`, so a failure there can go unseen. Prepare allows one
-   rewrite of a manifest that is not valid JSON or is badly formatted, and one
-   rewrite of a rejected held-out check; any other failure ends the goal. A
-   `notice` in its output says when two runs of the checks took too long to fit
-   in one Stop.
+   test. Such a run that the unchanged code does not reach is found only at
+   Stop, and no patch that reaches it can close the goal. Neither prepare nor
+   Stop notices tests that the file also runs in another process, through
+   another module or library code such as a thread, without a runner, or with a
+   runner that does not use `TextTestRunner.run`, so a failure there can go
+   unseen. Prepare allows one rewrite of a manifest that is not valid JSON or is
+   badly formatted, and one rewrite of a rejected held-out check; any other
+   failure ends the goal. A `notice` in its output says when two runs of the
+   checks took too long to fit in one Stop.
 2. **Continue.** From `start` until the goal ends, every tool call in the
    session is guarded, whatever its working directory:
    - file tools work only inside the checkout; a path that still has a `..`

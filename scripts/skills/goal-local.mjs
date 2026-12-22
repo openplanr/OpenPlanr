@@ -44,7 +44,8 @@ criteria (AC-001, AC-002, ...), the files under test and a sealed directory.
   of a class or module, or with a test that has no readable result. So do not
   use \`subTest\` (to cover several inputs, compare a list of results with a
   list of expected values in one assertion); skip no test, class or module;
-  end the file with \`unittest.main(verbosity=2)\` and use no other runner.
+  end the file with \`unittest.main(verbosity=2)\`, without \`exit=False\`, and
+  use no other runner, not even inside a test.
 - Each test must fail on the current code on an assertion, not on an import
   or setup error.
 - Reply with the file name and the test name for each criterion, and nothing

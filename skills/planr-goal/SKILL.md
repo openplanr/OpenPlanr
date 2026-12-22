@@ -27,8 +27,8 @@ Otherwise prepare before any edit to the files you will change:
    `python3 <file>` from the repository root. Every check file, an existing one
    included, skips no test, class or module, raises no error in the setup or
    teardown of a class or module, and ends with its own call to
-   `unittest.main(verbosity=2)`, without another runner. A check file you write
-   does not use `subTest`. An existing regression file that uses it still
+   `unittest.main(verbosity=2)`, without `exit=False` and without another
+   runner, not even inside a test. A check file you write does not use `subTest`. An existing regression file that uses it still
    works, so never edit or avoid one for that reason; an acceptance test must
    fail now on an assertion outside `subTest`.
    Reuse the repository's own test for this behavior when one exists;

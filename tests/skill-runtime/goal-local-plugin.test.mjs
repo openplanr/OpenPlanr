@@ -48,7 +48,7 @@ test('local Claude Goal plugin wires the skill, checks agent and session hooks',
   const flat = (text) => text.replace(/\s+/gu, ' ');
   assert.ok(
     flat(skill).includes(
-      'Every check file, an existing one included, skips no test, class or module, raises no error in the setup or teardown of a class or module, and ends with its own call to `unittest.main(verbosity=2)`, without another runner. A check file you write does not use `subTest`. An existing regression file that uses it still works, so never edit or avoid one for that reason; an acceptance test must fail now on an assertion outside `subTest`.',
+      'Every check file, an existing one included, skips no test, class or module, raises no error in the setup or teardown of a class or module, and ends with its own call to `unittest.main(verbosity=2)`, without `exit=False` and without another runner, not even inside a test. A check file you write does not use `subTest`. An existing regression file that uses it still works, so never edit or avoid one for that reason; an acceptance test must fail now on an assertion outside `subTest`.',
     ),
   );
 
@@ -61,7 +61,7 @@ test('local Claude Goal plugin wires the skill, checks agent and session hooks',
   assert.match(agent, /method name alone/u);
   assert.ok(
     flat(agent).includes(
-      'Prepare refuses a file with a skip, with an error in the setup or teardown of a class or module, or with a test that has no readable result. So do not use `subTest` (to cover several inputs, compare a list of results with a list of expected values in one assertion); skip no test, class or module; end the file with `unittest.main(verbosity=2)` and use no other runner.',
+      'Prepare refuses a file with a skip, with an error in the setup or teardown of a class or module, or with a test that has no readable result. So do not use `subTest` (to cover several inputs, compare a list of results with a list of expected values in one assertion); skip no test, class or module; end the file with `unittest.main(verbosity=2)`, without `exit=False`, and use no other runner, not even inside a test.',
     ),
   );
 });
