@@ -104,6 +104,7 @@ tamper-resistance needs OS-level isolation. In particular:
   development.
 - Sessions with hooks disabled, or tools approved by another hook, are not
   guarded.
+
 `openplanr goal status --session <id> --verify` reruns the frozen checks on the
 current checkout.
 
