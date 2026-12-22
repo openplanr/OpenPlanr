@@ -191,6 +191,38 @@ describe.skipIf(process.platform !== 'darwin')('Goal check results', () => {
     }
   });
 
+  const RAISING = 'raise ValueError("secret-input-53")';
+  test.each([
+    ['a test without verbosity=2', quiet(unittest(` def test_hidden(self):\n  ${RAISING}`)), 0, 1],
+    [
+      'subTest',
+      unittest(` def test_hidden(self):\n  with self.subTest(value=1):\n   ${RAISING}`),
+      0,
+      1,
+    ],
+    [
+      'a test whose name does not start with test_',
+      unittest(` def test_hidden(self):\n  ${HIDDEN_BODY}\n def testOther(self):\n  ${RAISING}`),
+      1,
+      2,
+    ],
+    [
+      'load_tests',
+      unittest(
+        ` def test_hidden(self):\n  ${HIDDEN_BODY}`,
+        `def load_tests(loader, tests, pattern):\n ${RAISING}\n`,
+      ),
+      0,
+      1,
+    ],
+  ])('names the unreadable result when %s raises an error', async (_, sealed, read, ran) => {
+    const reason = await heldOutReason(sealed);
+    expect(reason).toContain(
+      `only ${read} of ${ran} tests gave a readable result; end the file with unittest.main(verbosity=2), do not use subTest`,
+    );
+    expect(reason).not.toMatch(/setup or teardown|secret-input/u);
+  });
+
   test('prints the whole reason for an unreadable result', async () => {
     const f = goalFixture({ sealed: subTests('test_hidden') });
     f.start();

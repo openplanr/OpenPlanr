@@ -516,7 +516,10 @@ function checkReceipt(
     return { failures, details, receipts, names };
   }
   if (cut) throw unusable(cut.check);
-  if (baseline && results.errorOutsideTest) throw unusable(ERROR_OUTSIDE_TEST);
+  // With fewer results than tests, the reason below names verbosity=2, subTest and other causes.
+  if (baseline && results.errorOutsideTest && named.size === ran) {
+    throw unusable(ERROR_OUTSIDE_TEST);
+  }
   if (refuseSkips && results.skipped) {
     throw unusable('a test, class or module is skipped, and prepare needs every test to run');
   }
