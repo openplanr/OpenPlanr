@@ -25,7 +25,9 @@ kept under `${XDG_STATE_HOME:-~/.local/state}/openplanr/goals/<session>/`
    the `goal-checks` agent for one held-out case per criterion in the sealed
    directory. `openplanr goal prepare` proves that every acceptance case fails
    on an assertion and every regression passes before any edit, then freezes
-   the checks and binds them to the session.
+   the checks and binds them to the session. Prepare allows one rewrite of a
+   manifest that is not valid JSON or is badly formatted, and one rewrite of a
+   rejected held-out check; any other failure ends the goal.
 2. **Continue.** From `start` until the goal ends, every tool call in the
    session is guarded, whatever its working directory:
    - file tools work only inside the checkout; a path that still has a `..`

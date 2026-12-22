@@ -15,6 +15,7 @@ import { isAbsolute, join, relative, sep } from 'node:path';
 import { z } from 'zod';
 import { discoverShipChecks } from '../ship-checks/discover.js';
 import { guardTool, MANIFEST, protectedLinks, protectedRoots } from './guard.js';
+import { ManifestFormatError, parseManifest } from './manifest.js';
 import {
   assertCoverage,
   type CheckRun,
@@ -40,7 +41,6 @@ import {
   readSessionState,
   type SessionManifest,
   type SessionState,
-  sessionManifestSchema,
   touchActive,
   withSessionState,
   writeFrozen,
@@ -160,12 +160,6 @@ function handoff(manifest: SessionManifest): string {
   ].join('\n');
 }
 
-function parseManifest(directory: string, input: unknown): SessionManifest {
-  return sessionManifestSchema.parse(
-    input ?? JSON.parse(readFileSync(join(directory, MANIFEST), 'utf8')),
-  );
-}
-
 /** Freezes the goal's checks after proving that acceptance fails and regressions pass. */
 export async function prepareSessionGoal({
   session,
@@ -191,12 +185,25 @@ export async function prepareSessionGoal({
         `Goal prepare needs a corrected held-out check: ${reason}. Rewrite it once with goal-checks, then prepare again.`,
       );
     };
+    const rewrite = (problems: string): never => {
+      if (state.manifestRetryUsed) return fail(`the manifest is badly formatted:\n${problems}`);
+      state.manifestRetryUsed = true;
+      save();
+      throw new Error(
+        `Goal prepare needs a corrected manifest. Write the whole of manifest.json again with the Write tool, then prepare again. Only one correction is allowed.\n${problems}`,
+      );
+    };
     const manifest = ((): SessionManifest => {
       try {
-        const parsed = parseManifest(directory, input);
+        const parsed = parseManifest(
+          input === undefined
+            ? { text: readFileSync(join(directory, MANIFEST), 'utf8') }
+            : { value: input },
+        );
         assertGoalCoverage(parsed);
         return parsed;
       } catch (error) {
+        if (error instanceof ManifestFormatError) return rewrite(error.message);
         return fail((error as Error).message);
       }
     })();

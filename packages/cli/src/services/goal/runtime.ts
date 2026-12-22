@@ -16,19 +16,33 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { z } from 'zod';
 import { discoverShipChecks } from '../ship-checks/discover.js';
 
+const PATH_RULE =
+  'use a path relative to the checkout, with only letters, digits, dots, dashes and underscores in each name';
 export const goalPath = z
   .string()
-  .regex(/^[\w.-]+(?:\/[\w.-]+)*$/u)
-  .refine((value) =>
-    value.split('/').every((part) => part !== '.' && part !== '..' && part !== '.git'),
+  .regex(/^[\w.-]+(?:\/[\w.-]+)*$/u, PATH_RULE)
+  .refine(
+    (value) => value.split('/').every((part) => part !== '.' && part !== '..' && part !== '.git'),
+    PATH_RULE,
   );
-export const criterion = z.string().regex(/^AC-\d+$/u);
+export const criterion = z.string().regex(/^AC-\d+$/u, 'use an id such as AC-001');
 export const checkSchema = z.strictObject({
   argv: z.tuple([
     z.literal('python3'),
-    goalPath.refine((name) => name.endsWith('.py') && !name.startsWith('-')),
+    goalPath.refine(
+      (name) => name.endsWith('.py') && !name.startsWith('-'),
+      'use a Python file name that ends in .py',
+    ),
   ]),
-  cases: z.record(criterion, z.string().regex(/^test_\w+$/u)),
+  cases: z.record(
+    criterion,
+    z
+      .string()
+      .regex(
+        /^test_\w+$/u,
+        'use the test method name alone, starting with test_, without the class name',
+      ),
+  ),
 });
 const manifestSchema = z.strictObject({
   spec: goalPath,

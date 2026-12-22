@@ -44,7 +44,8 @@ criteria (AC-001, AC-002, ...), the files under test and a sealed directory.
 - Each test must fail on the current code on an assertion, not on an import
   or setup error.
 - Reply with the file name and the test name for each criterion, and nothing
-  else. Never quote the test inputs or the expected values.
+  else. A test name is the method name alone, starting with \`test_\`, without
+  the class. Never quote the test inputs or the expected values.
 `;
 
 // Starts the CLI when any session_id key in the input owns an active goal, so a tool input with

@@ -34,7 +34,8 @@ Otherwise prepare before any edit to the files you will change:
 4. **Held-out cases.** Dispatch the `goal-checks` agent with
    `run_in_background: false`, giving it the goal, the criteria, the files
    under test and the sealed directory. It returns a file name and one test
-   name per criterion. Never read the sealed directory yourself.
+   name per criterion: the method name alone, starting with `test_`, without
+   the class. Never read the sealed directory yourself.
 5. **Prepare.** Write the goal JSON with the Write tool to the `manifest` path
    that start printed, then run
    `openplanr goal prepare --session ${CLAUDE_SESSION_ID}`:
@@ -44,15 +45,20 @@ Otherwise prepare before any edit to the files you will change:
     "criteria": [{"id": "AC-001", "text": "<behavior>"}],
     "scope": ["<file to change>"],
     "checks": [
-      {"argv": ["python3", "<visible test file>"], "cases": {"AC-001": "<test name>"}},
-      {"argv": ["python3", "<held-out file>"], "cases": {"AC-001": "<test name>"}, "sealed": true},
+      {"argv": ["python3", "<visible test file>"], "cases": {"AC-001": "test_<name>"}},
+      {"argv": ["python3", "<held-out file>"], "cases": {"AC-001": "test_<name>"}, "sealed": true},
       {"argv": ["python3", "<regression test file>"], "cases": {}}]}
    ```
 
-   If prepare asks for a corrected held-out check, it has removed the rejected
-   file: dispatch `goal-checks` once more with that reason to write a new one,
-   then prepare again. Any other prepare failure ends the
-   goal: report it.
+   Each case names the test method name alone, such as
+   `test_quoted_field_round_trips`, never `Class.test_quoted_field_round_trips`.
+
+   Prepare allows two corrections, each once. If it asks for a corrected
+   manifest, write the whole file again with the listed problems fixed, then
+   prepare again. If it asks for a corrected held-out check, it has removed the
+   rejected file: dispatch `goal-checks` once more with that reason to write a
+   new one, then prepare again. Any other prepare failure, or a second one of
+   the same kind, ends the goal: report it.
 6. **Implement.** Follow the handoff prepare prints. Edit only the files in
    scope and run no tests or shell commands. End your turn with `APP_READY` and
    a short summary, or `APP_BLOCKED` and the concrete reason. The Stop hook runs

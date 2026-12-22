@@ -59,6 +59,7 @@ const sessionStateSchema = z.strictObject({
   frozen: z.string().nullable(),
   protected: z.array(z.string()),
   sealedRetryUsed: z.boolean(),
+  manifestRetryUsed: z.boolean().default(false),
   shells: z.array(z.string()),
   attempts: z.array(
     z.strictObject({
@@ -149,6 +150,7 @@ export function newSessionState(session: string, root: string): SessionState {
     frozen: null,
     protected: [],
     sealedRetryUsed: false,
+    manifestRetryUsed: false,
     shells: [],
     attempts: [],
     verifying: null,

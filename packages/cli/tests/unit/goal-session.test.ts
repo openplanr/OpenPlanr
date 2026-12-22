@@ -547,7 +547,7 @@ describe.skipIf(process.platform !== 'darwin')('one-command Goal session', () =>
     expect(f.status().result?.status).toBe('prepare_failed');
   });
 
-  test('retries a missing held-out file and fails an invalid manifest', async () => {
+  test('retries a missing held-out file', async () => {
     const missing = fixture();
     missing.start();
     const renamed = {
@@ -558,10 +558,6 @@ describe.skipIf(process.platform !== 'darwin')('one-command Goal session', () =>
     };
     await expect(missing.prepare(renamed)).rejects.toThrow('corrected held-out check');
     expect(missing.status().phase).toBe('started');
-    const invalid = fixture();
-    invalid.start();
-    await expect(invalid.prepare({ goal: 'x' })).rejects.toThrow('Goal prepare failed');
-    expect(invalid.status().result?.status).toBe('prepare_failed');
   });
 
   test('SessionEnd gives up quickly when a Stop holds the lock', async () => {

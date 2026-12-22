@@ -41,10 +41,13 @@ test('local Claude Goal plugin wires the skill, checks agent and session hooks',
   assert.match(skill, /^name: goal\ndisable-model-invocation: true$/mu);
   assert.ok(skill.includes(`\`"${cli}" goal start --session \${CLAUDE_SESSION_ID}\``));
   assert.ok(!skill.includes('`openplanr goal'));
+  assert.match(skill, /"cases": \{"AC-001": "test_<name>"\}/u);
+  assert.match(skill, /method name alone/u);
 
   const agent = read('agents/goal-checks.md');
   assert.match(agent, /^name: goal-checks$/mu);
   assert.match(agent, /^tools: Read, Grep, Glob, Write$/mu);
+  assert.match(agent, /method name alone/u);
 });
 
 test('the hook gate starts the CLI only for a session with an active goal', (t) => {
