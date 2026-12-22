@@ -1,4 +1,4 @@
-import { execFileSync, type SpawnSyncOptions, type SpawnSyncReturns } from 'node:child_process';
+import type { SpawnSyncOptions, SpawnSyncReturns } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test, vi } from 'vitest';
@@ -167,21 +167,38 @@ describe.skipIf(process.platform !== 'darwin')('Goal limits at Stop', () => {
     expect(f.status().result?.status).toBe('error');
   });
 
-  test.each([
-    ['stderr', '91.41', ''],
-    ['the result descriptor', '91.42', ', stderr=subprocess.PIPE, pass_fds=(3,)'],
-  ])('a child that keeps %s open fails the attempt within the limit', async (_, id, options) => {
-    const f = await armed();
-    f.patch({
-      hidden: `subprocess.Popen(["sleep", "${id}"], stdout=subprocess.PIPE${options})\n return "fixed"`,
+  describe('with a child process that outlives the check', () => {
+    let children: number[] = [];
+    const running = (pid: number) => {
+      try {
+        return process.kill(pid, 0);
+      } catch {
+        return false;
+      }
+    };
+    /** Reads the process ids that this test's own checks print. */
+    const collect = () => {
+      children = [];
+      spawned.after = (_, run) => {
+        for (const [, pid] of (run as Spawned).stdout.matchAll(/^child (\d+)$/gmu)) {
+          children.push(Number(pid));
+        }
+        return null;
+      };
+    };
+    afterEach(() => {
+      for (const pid of children.splice(0)) if (running(pid)) process.kill(pid, 'SIGKILL');
     });
-    const children = () =>
-      execFileSync('sh', ['-c', `pgrep -f '^sleep ${id}$' || true`])
-        .toString()
-        .split('\n')
-        .filter(Boolean)
-        .map(Number);
-    try {
+
+    test.each([
+      ['stderr', ''],
+      ['the result descriptor', ', stderr=subprocess.PIPE, pass_fds=(3,)'],
+    ])('one that keeps %s open fails the attempt within the limit', async (_, options) => {
+      const f = await armed();
+      collect();
+      f.patch({
+        hidden: `child = subprocess.Popen(["sleep", "60"], stdout=subprocess.PIPE${options})\n print("child", child.pid, flush=True)\n return "fixed"`,
+      });
       const begun = Date.now();
       const output = await f.stop({}, begun + 5000);
       expect(Date.now() - begun).toBeLessThan(9000);
@@ -190,10 +207,20 @@ describe.skipIf(process.platform !== 'darwin')('Goal limits at Stop', () => {
         '- held-out held_out.py: its tests ended, but a process they started kept its output open until the time limit\n',
       );
       expect(f.status().result).toBeNull();
-      expect(children()).toHaveLength(1);
-    } finally {
-      for (const pid of children()) process.kill(pid, 'SIGKILL');
-    }
+      expect(children).toHaveLength(1);
+      expect(running(children[0])).toBe(true);
+    });
+
+    test('one with its output redirected does not hold up the close', async () => {
+      const f = await armed();
+      collect();
+      f.patch({
+        hidden: 'os.system("sleep 60 >$TMPDIR/log 2>&1 & echo child $!")\n return "fixed"',
+      });
+      const output = await f.stop({}, soon(10));
+      expect(output.systemMessage).toContain('Goal closed');
+      expect(children).toHaveLength(2);
+    });
   });
 
   test('prepare says when two runs of the checks cannot fit in one Stop', async () => {

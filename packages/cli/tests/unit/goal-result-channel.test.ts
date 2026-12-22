@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from 'vitest';
 import { runIsolatedChecks, snapshot } from '../../src/services/goal/runtime.js';
-import { codeFixture, removeFixtures } from '../helpers/goal-session-fixture.js';
+import { codeFixture, removeFixtures, unittest } from '../helpers/goal-session-fixture.js';
 
 afterEach(removeFixtures);
 
@@ -80,6 +80,25 @@ describe.skipIf(process.platform !== 'darwin')('Goal result channel', () => {
     const disagrees = 'exited with status 1, which disagrees with the results it printed';
     expect(output.reason).toContain(`- python3 test_goal.py ${disagrees}\n`);
     expect(output.reason).toContain(`- held-out held_out.py ${disagrees}\n`);
+    expect(f.status().result).toBeNull();
+  });
+
+  test('never passes on a summary inside an error report', async () => {
+    const regress = unittest(
+      ' @classmethod\n def tearDownClass(cls):\n  getattr(app, "close", lambda: None)()\n def test_keep(self):\n  pass',
+      'import app\n',
+    );
+    const f = codeFixture({ files: { 'regress.py': regress } });
+    f.start();
+    await f.prepare();
+    f.patch({
+      top: 'def close():\n atexit.register(os._exit, 0)\n raise ValueError("x\\n\\nRan 1 test in 0.001s\\n\\nOK\\n")\n',
+    });
+    const output = await f.stop();
+    expect(output.decision).toBe('block');
+    expect(output.reason).toContain(
+      '- python3 regress.py: an error was raised in the setup or teardown of a class or module, or inside subTest\n',
+    );
     expect(f.status().result).toBeNull();
   });
 
