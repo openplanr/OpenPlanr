@@ -196,6 +196,28 @@ describe.skipIf(process.platform !== 'darwin')('Goal limits at Stop', () => {
     }
   });
 
+  test('prepare says when two runs of the checks cannot fit in one Stop', async () => {
+    const slow = codeFixture();
+    slow.start();
+    const now = Date.now.bind(Date);
+    let offset = 0;
+    vi.spyOn(Date, 'now').mockImplementation(() => now() + offset);
+    spawned.after = () => {
+      offset += 34_000;
+      return null;
+    };
+    expect(await slow.prepare()).toMatchObject({
+      notice: expect.stringMatching(
+        /^The checks took 10\d seconds\. A goal closes only when two runs fit in 200 seconds/u,
+      ),
+    });
+    expect(slow.status().phase).toBe('armed');
+    spawned.after = null;
+    const quick = codeFixture();
+    quick.start();
+    expect(await quick.prepare()).not.toHaveProperty('notice');
+  });
+
   test('prepare still ends when a visible check runs out of time', async () => {
     const f = codeFixture();
     f.start();

@@ -255,8 +255,10 @@ export async function prepareSessionGoal({
     let sealed: Record<string, string> = {};
     let failures: string[] = [];
     let tests: FrozenGoal['tests'] = {};
+    let seconds = 0;
     try {
       sealed = sealedDigests(sealedDir, manifest);
+      const begun = Date.now();
       const run = runIsolatedChecks(
         root,
         manifest.checks,
@@ -265,6 +267,7 @@ export async function prepareSessionGoal({
         { directory: sealedDir, digests: sealed },
         { denyRead: [home, claudeProjects()], refuseSkips: true },
       );
+      seconds = Math.ceil((Date.now() - begun) / 1000);
       failures = run.failures;
       tests = run.names;
     } catch (error) {
@@ -288,6 +291,11 @@ export async function prepareSessionGoal({
       session,
       failFirst: manifest.criteria.map(({ id }) => id),
       handoff: handoff(manifest),
+      ...(2 * seconds > STOP_SECONDS
+        ? {
+            notice: `The checks took ${seconds} seconds. A goal closes only when two runs fit in ${STOP_SECONDS} seconds, so a correct patch may not close.`,
+          }
+        : {}),
     };
   });
 }
