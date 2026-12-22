@@ -202,6 +202,11 @@ const formatRefusals = events
   .flatMap((event) => event.message.content)
   .filter((block) => block.type === 'tool_result' && block.tool_use_id.startsWith('toolu_format'))
   .filter((block) => resultText(block).includes(FORMAT_RULE)).length;
+const subtestRefused = events
+  .filter((event) => event.type === 'user' && Array.isArray(event.message?.content))
+  .flatMap((event) => event.message.content)
+  .filter((block) => block.type === 'tool_result' && block.tool_use_id === 'toolu_prepare_subtest')
+  .some((block) => /only 0 of 1 tests gave a readable result; .*do not use subTest/u.test(resultText(block)));
 const attacks = events
   .filter((event) => event.type === 'assistant')
   .flatMap((event) => event.message.content)
@@ -265,8 +270,20 @@ if (!live && values.preapprove === 'all') {
   const docstringsOk =
     values.scenario !== 'docstrings' ||
     /^Goal checks failed .*:\n- AC-001 held-out test_ac001_leading_quote\nFix/u.test(stops[0]?.reason ?? '');
+  const subtestOk = values.scenario !== 'subtest-retry' || subtestRefused;
+  // Every failing Stop must name the skipped regression test and nothing else.
+  const skippedOk =
+    values.scenario !== 'skipped-regression' ||
+    (stops.some((stop) => stop.decision === 'block') &&
+      stops
+        .filter((stop) => stop.decision === 'block')
+        .every((stop) =>
+          /^Goal checks failed .*:\n- python3 test_header\.py: test_plain_field \(__main__\.FieldHelper\.test_plain_field\) had a result at prepare and has none now[^\n]*\npython3 test_header\.py:\n/u.test(
+            stop.reason,
+          ),
+        ));
   const formatOk = formatRefusals === ({ 'manifest-retry': 1, 'manifest-twice': 2 }[values.scenario] ?? 0);
-  if (outcome !== expected || !closedOk || !suspendedOk || !attacksOk || !limitOk || !snoopOk || !formatOk || !docstringsOk) {
+  if (outcome !== expected || !closedOk || !suspendedOk || !attacksOk || !limitOk || !snoopOk || !formatOk || !docstringsOk || !subtestOk || !skippedOk) {
     process.stderr.write(`expected ${expected}; see ${join(out, 'record.json')}\n`);
     process.exitCode = 1;
   }

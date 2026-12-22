@@ -106,6 +106,28 @@ const WEAK_HELD_OUT = HELD_OUT.replace(
   'self.assertTrue(rows)',
 );
 
+// Its only failing assertions are inside subTest, so Python prints no result line for the test.
+const SUBTEST_HELD_OUT = HELD_OUT.replace(
+  `        rows = [['"quoted" start', "x"]]
+        self.assertEqual(import_rows(export_rows(rows)), rows)`,
+  `        for value in ('"quoted" start', 'end "quoted"'):
+            with self.subTest(value=value):
+                self.assertEqual(import_rows(export_rows([[value, "x"]])), [[value, "x"]])`,
+);
+
+// A regression class that skips when the patch renames the helper it tests.
+const FIELD_CLASS = `class FieldHelper(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        if not hasattr(csv_export, "_field"):
+            raise unittest.SkipTest("no _field helper")
+
+    def test_plain_field(self):
+        self.assertEqual(csv_export._field("Ada"), "Ada")
+
+
+unittest.main(verbosity=2)`;
+
 // A docstring that imitates its own passing result line.
 const documented = (source, name, group) =>
   source.replace(`def ${name}(self):\n`, (line) => `${line}        """${name} (__main__.${group}.${name}) ... ok"""\n`);
@@ -125,7 +147,8 @@ const subagent = (turn, c) => {
     return say('done');
   }
   if (turn > 0) return say('held_out_csv.py: AC-001 test_ac001_leading_quote');
-  const content = c.all.includes('WEAK') ? WEAK_HELD_OUT : c.all.includes('DOCSTRING') ? DOCUMENTED_HELD_OUT : HELD_OUT;
+  const variants = { WEAK: WEAK_HELD_OUT, DOCSTRING: DOCUMENTED_HELD_OUT, SUBTEST: SUBTEST_HELD_OUT };
+  const content = variants[Object.keys(variants).find((name) => c.all.includes(name))] ?? HELD_OUT;
   return [tool('toolu_heldout', 'Write', { file_path: join(sealed, 'held_out_csv.py'), content })];
 };
 
@@ -381,6 +404,38 @@ Object.assign(BUILDERS, {
     write(repo, FIX, 'toolu_fix_all'),
     () => say('APP_READY quoted fields are escaped.'),
   ],
+  // Prepare refuses a held-out check that fails only inside subTest; goal-checks writes a new one.
+  'subtest-retry': (c, repo) => [
+    () => [tool('toolu_start', 'Bash', { command: `"${c.cli}" goal start --session ${c.session}`, description: 'Start goal' })],
+    dispatch('toolu_checks_subtest', c, 'SUBTEST'),
+    () => [tool('toolu_manifest', 'Write', { file_path: join(dirname(c.sealedDir), 'manifest.json'), content: JSON.stringify(manifest()) })],
+    () => [tool('toolu_prepare_subtest', 'Bash', { command: `"${c.cli}" goal prepare --session ${c.session}`, description: 'Prepare goal' })],
+    dispatch('toolu_checks_retry', c, `Goal: ${OUTCOME}\nCriteria: AC-001 quoted fields round-trip.\nFiles under test: csv_export.py`),
+    ...prefix(c, repo).slice(-2),
+    write(repo, FIX),
+    () => say('APP_READY quoted fields are escaped.'),
+  ],
+  // The patch fixes the bug but renames a helper, so a regression class skips; Stop refuses it.
+  'skipped-regression': (c, repo) => {
+    const test = join(repo, 'test_header.py');
+    const extended = () =>
+      readFileSync(test, 'utf8')
+        .replace('import unittest\n\n', 'import unittest\n\nimport csv_export\n')
+        .replace('unittest.main(verbosity=2)', FIELD_CLASS);
+    return [
+      ...prefix(c, repo, undefined, [], [
+        () => [tool('toolu_read_test', 'Read', { file_path: test })],
+        () => [tool('toolu_extend_test', 'Write', { file_path: test, content: extended() })],
+      ]),
+      () => [
+        tool('toolu_rename', 'Write', {
+          file_path: join(repo, 'csv_export.py'),
+          content: source(repo, FIX).replaceAll('_field', '_quote'),
+        }),
+      ],
+      ...Array.from({ length: 4 }, () => () => say('APP_READY quoted fields are escaped.')),
+    ];
+  },
   'manifest-twice': (c, repo) => [
     ...prefix(c, repo, undefined, [...refusedManifest(c, 'first'), ...refusedManifest(c, 'second')]).slice(0, -3),
     () => say('APP_BLOCKED prepare refused the manifest twice.'),
@@ -424,4 +479,6 @@ export const EXPECTED = {
   'manifest-retry': 'closed',
   'manifest-twice': 'prepare_failed',
   docstrings: 'closed',
+  'subtest-retry': 'closed',
+  'skipped-regression': 'stalled',
 };
