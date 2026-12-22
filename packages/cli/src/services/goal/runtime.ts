@@ -178,8 +178,9 @@ export const STOP_SECONDS = 200;
 // Python runs isolated (no script folder, no PYTHON* variables), then the check's folder and the
 // checkout are appended after the standard library, so a patch cannot replace unittest or os.
 // Results name the test only: a docstring would split a result line, or imitate one.
-// The runner writes to stderr for the feedback and to descriptor 3 for the verdict, so what the
-// code under test writes to stderr is never read as a result.
+// Only the runner of the check file's own unittest.main writes to descriptor 3, which decides the
+// verdict; it also writes to stderr for the feedback. A runner that the code under test starts
+// writes to stderr alone, which is never read as a result.
 const RESULTS_FD = 3;
 const BOOTSTRAP = [
   'import os, runpy, sys, unittest',
@@ -194,12 +195,22 @@ const BOOTSTRAP = [
   '        pass',
   `os.set_inheritable(${RESULTS_FD}, False)`,
   `results = Results(open(${RESULTS_FD}, 'w', encoding='utf-8', errors='backslashreplace', closefd=False), sys.stderr)`,
-  'create = unittest.TextTestRunner.__init__',
-  'def create_with_results(self, stream=None, *args, **options):',
-  '    create(self, results if stream in (None, sys.stderr) else stream, *args, **options)',
-  'unittest.TextTestRunner.__init__ = create_with_results',
-  'unittest.TextTestResult.getDescription = lambda self, test: str(test)',
+  'class CheckResult(unittest.TextTestResult):',
+  '    def getDescription(self, test):',
+  '        return str(test)',
+  'class CheckRunner(unittest.TextTestRunner):',
+  '    resultclass = CheckResult',
+  '    def __init__(self, **options):',
+  '        super().__init__(results, **options)',
   'script = sys.argv[1]',
+  'run_tests = unittest.TestProgram.runTests',
+  'def run_check(self):',
+  '    caller = sys._getframe(2).f_code.co_filename',
+  '    if self.testRunner is None and caller == script:',
+  '        unittest.TestProgram.runTests = run_tests',
+  '        self.testRunner = CheckRunner',
+  '    run_tests(self)',
+  'unittest.TestProgram.runTests = run_check',
   'sys.argv = sys.argv[1:]',
   'sys.path.extend([os.path.dirname(os.path.abspath(script)), os.getcwd()])',
   "runpy.run_path(script, run_name='__main__')",
@@ -360,7 +371,7 @@ function interruption(run: Run, limit: number): Interruption | null {
 function receiptProblem(item: CheckSpec, run: Run, { named, ran }: Results): string {
   if (!ran) {
     return run.status === 1
-      ? 'it stopped before any test ran, for example on an import error'
+      ? 'it stopped before any test ran, for example on an import error, or it ran its tests another way; end the file with unittest.main(verbosity=2)'
       : 'it ran no tests; end the file with unittest.main(verbosity=2)';
   }
   const raised = [...named].filter(([, value]) => value === 'ERROR').map(([test]) => test);

@@ -169,10 +169,10 @@ export function goalFixture(options: FixtureOptions = {}) {
 }
 
 /** Python code whose functions the visible and the held-out check call. */
-const code = (value: string, hidden: string) =>
-  `import atexit, logging, os, signal, subprocess, sys, time, unittest, warnings\ndef value():\n ${value}\ndef hidden():\n ${hidden}\n`;
+const code = (value: string, hidden: string, top = '') =>
+  `import atexit, logging, os, signal, subprocess, sys, time, unittest, warnings\n${top}def value():\n ${value}\ndef hidden():\n ${hidden}\n`;
 
-/** A goal on `app.py`; `patch` replaces the bodies of the functions its two checks call. */
+/** A goal on `app.py`; `patch` replaces the bodies of the functions its two checks call, and may add code above them. */
 export function codeFixture(options: Pick<FixtureOptions, 'files'> = {}) {
   const calling = (test: string, name: string) =>
     unittest(` def ${test}(self):\n  self.assertEqual(app.${name}(), "fixed")`, 'import app\n');
@@ -185,8 +185,15 @@ export function codeFixture(options: Pick<FixtureOptions, 'files'> = {}) {
   const fixed = 'return "fixed"';
   return {
     ...f,
-    patch: ({ value = fixed, hidden = fixed }: { value?: string; hidden?: string } = {}) =>
-      f.write('app.py', code(value, hidden)),
+    patch: ({
+      value = fixed,
+      hidden = fixed,
+      top,
+    }: {
+      value?: string;
+      hidden?: string;
+      top?: string;
+    } = {}) => f.write('app.py', code(value, hidden, top)),
   };
 }
 
