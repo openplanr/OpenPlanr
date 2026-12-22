@@ -25,11 +25,12 @@ Otherwise prepare before any edit to the files you will change:
    `AC-001`, `AC-002`..., the write scope (the files you will change), and the
    checks. Checks are self-contained Python `unittest` files, run as
    `python3 <file>` from the repository root. Every check file, an existing one
-   included, skips no test, class or module and ends with
-   `unittest.main(verbosity=2)`. A check file you write does not use
-   `subTest`. An existing regression file that uses it still works, so never
-   edit or avoid one for that reason; an acceptance test must fail now on an
-   assertion outside `subTest`.
+   included, skips no test, class or module, raises no error in the setup or
+   teardown of a class or module, and ends with its own call to
+   `unittest.main(verbosity=2)`, without another runner. A check file you write
+   does not use `subTest`. An existing regression file that uses it still
+   works, so never edit or avoid one for that reason; an acceptance test must
+   fail now on an assertion outside `subTest`.
    Reuse the repository's own test for this behavior when one exists;
    otherwise write a small visible test outside the write scope. Every
    criterion needs a visible test that fails now on an assertion. Add existing

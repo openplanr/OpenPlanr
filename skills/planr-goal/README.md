@@ -3,7 +3,8 @@
 `/planr:goal <outcome>` runs one goal in the active Claude Code session. The
 session prepares the checks, implements the change and closes it; no operator
 step is needed. This slice is local, macOS only, and runs self-contained
-Python `unittest` checks.
+Python `unittest` checks. The `python3` on `PATH` must be Python 3.10 or
+later; prepare refuses an older one.
 
 ## Install
 
@@ -27,7 +28,10 @@ kept under `${XDG_STATE_HOME:-~/.local/state}/openplanr/goals/<session>/`
    on an assertion and every regression passes before any edit, then freezes
    the checks and binds them to the session. Every test must run: prepare
    refuses a check that skips a test, class or module, so a test file with a
-   class that always skips on macOS cannot be a regression check. Prepare
+   class that always skips on macOS cannot be a regression check. It also
+   refuses a check with an error in the setup or teardown of a class or module,
+   and one that runs its tests in another way than its own
+   `unittest.main(verbosity=2)`, for example with its own runner. Prepare
    allows one rewrite of a manifest that is not valid JSON or is badly
    formatted, and one rewrite of a rejected held-out check; any other failure
    ends the goal. A `notice` in its output says when two runs of the checks
@@ -46,7 +50,8 @@ kept under `${XDG_STATE_HOME:-~/.local/state}/openplanr/goals/<session>/`
      Monitor, skills and MCP tools).
 
    At each Stop the hook runs the checks in a read-only copy, with network
-   access and reads of the goal and transcript folders denied. Python runs in
+   access and reads of the goal and transcript folders denied. A check can
+   write only in its scratch folder and to `/dev/null`. Python runs in
    isolated mode with the checkout after the standard library, and a patch
    that adds or changes a module named like a standard-library module, such
    as `unittest.py`, fails with that reason. This stops a patch from replacing
@@ -59,18 +64,25 @@ kept under `${XDG_STATE_HOME:-~/.local/state}/openplanr/goals/<session>/`
    the feedback has the last lines Python wrote to stderr. For a held-out check
    it has only the test a criterion names, or the file, and the kind of
    failure: an assertion, an error, no result, a kill, too much output or no
-   time. Results are read from the test runner's own channel, so what the patch
-   writes to stderr, such as logging or warnings, does not change them. Every
-   test that had a result at prepare needs one at Stop: a test that the patch
-   skips or removes is a failure. A new test only has to pass, under a method
-   name that no other test in its file has.
+   time. Results come only from the test runner that the check file's own
+   `unittest.main` starts. What the patch writes to stderr, such as logging or
+   warnings, does not change them, and neither does a test runner that the patch
+   starts (see the limits below for what can). Every test that had a result at
+   prepare needs one at Stop: a test that the patch skips or removes is a
+   failure. A new test only has to pass, under a method name that no other test
+   in its file has.
 
    Each check gets at most 30 seconds, and all checks of one Stop, both runs
    included, share 200 seconds. A check that runs out of time, is killed or
    prints more than 1 MiB in total, Python's report included, is a failed
-   attempt, and so is one that no longer fits; the feedback says which. A process that a test starts is not stopped
-   with the check. If it keeps the check's output open until the time limit,
-   the attempt fails; otherwise it does not affect the result.
+   attempt, and so is one that no longer fits; the feedback says which.
+
+   A process that a test starts is not stopped with the check. If it keeps the
+   check's output open until the time limit, the attempt fails. Otherwise the
+   result of that check stands, but the process can still read the copy,
+   including a held-out file copied in later, and write in the scratch folder
+   that the checks share. If that makes the cleanup fail, the goal ends with
+   `error`.
 3. **Close.** When every check passes and no background task is running, the
    same Stop takes a fresh snapshot, reruns every check in a new copy, and
    closes only if the patch is unchanged. Ship discovery is rerun on the final
@@ -102,10 +114,17 @@ closing on a stale patch. It does not stop deliberate tampering;
 tamper-resistance needs OS-level isolation. In particular:
 
 - **Code under test runs in the check process.** The checks import the patch,
-  so a patch can change the test runner, for example by replacing
-  `unittest.TestCase.run`, or write a passing result to the runner's result
-  channel (file descriptor 3) and exit, and so forge a pass. It can also read a
-  held-out test while it runs.
+  so a patch can forge a pass on purpose. The known ways are:
+  - write a passing result to the result channel (file descriptor 3) itself;
+  - change the check in memory: parts of `unittest`, such as
+    `unittest.TestCase.run`, or the tests that the check file loads;
+  - find the check's own test runner in memory and use it;
+  - during its import, before the check file starts its tests, run the check
+    file or code compiled under the check file's name;
+  - fork a child process that goes on running the check's tests, so that a
+    result of the child counts.
+
+  A patch can also read a held-out test while it runs.
 - **Only background shells the host tracks are seen.** A shell started by Bash
   with `run_in_background`, or by Monitor, at any time between `goal start` and
   the close, even one started earlier, can read the held-out checks, so the
@@ -141,8 +160,9 @@ still prepares an approved-plan run from an operator manifest with `spec`,
 to the worker and run `openplanr goal close --state <file>` after it exits.
 Operator runs, Codex included, do not compare the tests with those that ran at
 prepare, so a regression test that the patch skips or removes goes unnoticed.
-They accept a class or module that skips at prepare, and a check that runs out
-of time, is killed or prints more than 1 MiB stops the command with an error.
+They accept a class that skips at prepare, but not a check file whose own
+module skips. A check that runs out of time, is killed or prints more than
+1 MiB stops the command with an error.
 
 ## Local Codex adapter
 
