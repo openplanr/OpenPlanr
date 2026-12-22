@@ -394,6 +394,9 @@ function lostTests(item: CheckSpec, names: string[], required: readonly string[]
   return lost.map((name) => `${checkLabel(item)}: ${name} ${LOST}`);
 }
 
+const ERROR_OUTSIDE_TEST =
+  'an error was raised in the setup or teardown of a class or module, or inside subTest';
+
 const KINDS: Record<string, string> = { FAIL: 'failed an assertion', ERROR: 'raised an error' };
 
 /** The failures of a check at Stop; a held-out check gives the kind of each, never its output. */
@@ -426,9 +429,7 @@ function stopFailures(
   failures.push(...lost);
   if (!item.sealed && values.includes('ERROR')) failures.push(`${label} raised an error`);
   if (results.errorOutsideTest) {
-    failures.push(
-      `${label}: an error was raised in the setup or teardown of a class or module, or inside subTest`,
-    );
+    failures.push(`${label}: ${ERROR_OUTSIDE_TEST}`);
   } else if (!ran || named.size !== ran) {
     if (!lost.length) failures.push(`${label}: a test has no readable result`);
   } else if ((run.status === 0) !== values.every((value) => value === 'ok')) {
@@ -500,6 +501,10 @@ function checkReceipt(
     return { failures, details, receipts, names };
   }
   if (cut) throw unusable(cut.check);
+  // With fewer results than tests, the reason below names subTest and the other causes.
+  if (baseline && results.errorOutsideTest && named.size === ran) {
+    throw unusable(ERROR_OUTSIDE_TEST);
+  }
   if (refuseSkips && results.skipped) {
     throw unusable('a test, class or module is skipped, and prepare needs every test to run');
   }

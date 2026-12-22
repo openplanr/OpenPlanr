@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
@@ -71,6 +71,7 @@ unittest.main(verbosity=2)
     }),
   );
   return {
+    directory,
     state,
     write,
     session,
@@ -194,6 +195,17 @@ describe.skipIf(process.platform !== 'darwin')('local Goal runtime', () => {
       'class More(unittest.TestCase):\n @classmethod\n def setUpClass(cls):\n  raise unittest.SkipTest("x")\n def test_more(self):\n  pass',
     );
     expect((await f.prepare()).failFirst).toEqual(['AC-001']);
+  });
+
+  test('prepare refuses an error in the setup of a class, for Claude and Codex', async () => {
+    const f = fixture(
+      'class More(unittest.TestCase):\n @classmethod\n def setUpClass(cls):\n  raise ValueError("setup")\n def test_more(self):\n  pass',
+    );
+    const reason =
+      'python3 checks.py: an error was raised in the setup or teardown of a class or module, or inside subTest';
+    await expect(f.prepare()).rejects.toThrow(reason);
+    await expect(f.prepareCodex()).rejects.toThrow(reason);
+    expect(existsSync(f.state)).toBe(false);
   });
 
   test('rejects protected file drift', async () => {

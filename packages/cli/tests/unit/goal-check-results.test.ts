@@ -265,14 +265,64 @@ describe.skipIf(process.platform !== 'darwin')('Goal check results', () => {
     const OUTSIDE =
       'an error was raised in the setup or teardown of a class or module, or inside subTest';
 
-    test('prepare still refuses the check', async () => {
-      const reason = await heldOutReason(
+    const ALWAYS = SETUP_ERROR.replace('!= "keep"', '== "keep"');
+    const BROKEN_TEARDOWN = 'def tearDownModule():\n raise ValueError("secret-input-63")\n';
+    const broken = (test: string, body: string): [string, string][] => [
+      ['setUpClass', unittest(` def ${test}(self):\n  ${body}\n${ALWAYS}`)],
+      ['tearDownModule', unittest(` def ${test}(self):\n  ${body}`, BROKEN_TEARDOWN)],
+      [
+        'setUpModule',
         unittest(
-          ` def test_hidden(self):\n  self.assertTrue(True)\n${SETUP_ERROR.replace('!= "keep"', '== "keep"')}`,
+          ` def ${test}(self):\n  ${body}`,
+          'def setUpModule():\n raise ValueError("secret-input-64")\n',
         ),
+      ],
+    ];
+
+    test.each(broken('test_hidden', HIDDEN_BODY))(
+      'prepare sends back a held-out check with an error in %s, once',
+      async (_, sealed) => {
+        const f = goalFixture({ sealed });
+        f.start();
+        const reason = `held-out held_out.py: ${OUTSIDE}`;
+        await expect(f.prepare()).rejects.toThrow(
+          `needs a corrected held-out check: Goal check did not produce a complete unittest receipt: ${reason}`,
+        );
+        expect(f.status().phase).toBe('started');
+        writeFileSync(join(f.sealedDir, 'held_out.py'), sealed);
+        const second = await f.prepare().then(
+          () => '',
+          (error: Error) => error.message,
+        );
+        expect(second).toContain(reason);
+        expect(second).not.toMatch(/secret-input|More/u);
+        expect(f.status().result?.status).toBe('prepare_failed');
+      },
+    );
+
+    test.each(broken('test_visible', VISIBLE_BODY))(
+      'prepare refuses a visible check with an error in %s',
+      async (_, visible) => {
+        const f = goalFixture({ visible });
+        f.start();
+        await expect(f.prepare()).rejects.toThrow(`python3 test_goal.py: ${OUTSIDE}`);
+        expect(f.status().result?.status).toBe('prepare_failed');
+      },
+    );
+
+    test('prepare still refuses an exit status that disagrees with the results', async () => {
+      const f = goalFixture({
+        files: {
+          'regress.py': unittest(
+            ' def test_keep(self):\n  pass',
+            'import atexit, os\natexit.register(os._exit, 1)\n',
+          ),
+        },
+      });
+      f.start();
+      await expect(f.prepare()).rejects.toThrow(
+        'exit disagrees with the unittest receipt: python3 regress.py',
       );
-      expect(reason).toContain('exit disagrees with the unittest receipt: held-out held_out.py');
-      expect(reason).not.toContain('secret-input');
     });
 
     test('continues after a held-out failure without quoting it', async () => {
