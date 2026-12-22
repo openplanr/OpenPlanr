@@ -26,6 +26,8 @@ test('local Claude Goal plugin wires the skill, checks agent and session hooks',
   ]);
   assert.equal(hooks.PreToolUse[0].matcher, '*');
   assert.equal(hooks.Stop[0].hooks[0].timeout, 240);
+  const runtime = readFileSync(join(root, 'packages/cli/src/services/goal/runtime.ts'), 'utf8');
+  assert.match(runtime, /^export const STOP_SECONDS = 200;$/mu);
   for (const [event] of Object.entries(hooks)) {
     assert.match(
       hooks[event][0].hooks[0].command,
@@ -46,17 +48,20 @@ test('local Claude Goal plugin wires the skill, checks agent and session hooks',
   const flat = (text) => text.replace(/\s+/gu, ' ');
   assert.ok(
     flat(skill).includes(
-      'Every check file, an existing one included, skips no test, writes nothing to stderr while a test runs (Python warnings included) and ends with `unittest.main(verbosity=2)`. A check file you write does not use `subTest`. An existing regression file that uses it still works, so never edit or avoid one for that reason; an acceptance test must fail now on an assertion outside `subTest`.',
+      'Every check file, an existing one included, skips no test, class or module and ends with `unittest.main(verbosity=2)`. A check file you write does not use `subTest`. An existing regression file that uses it still works, so never edit or avoid one for that reason; an acceptance test must fail now on an assertion outside `subTest`.',
     ),
   );
 
+  assert.doesNotMatch(skill, /stderr/u);
+
   const agent = read('agents/goal-checks.md');
+  assert.doesNotMatch(agent, /stderr/u);
   assert.match(agent, /^name: goal-checks$/mu);
   assert.match(agent, /^tools: Read, Grep, Glob, Write$/mu);
   assert.match(agent, /method name alone/u);
   assert.ok(
     flat(agent).includes(
-      'do not use `subTest` (to cover several inputs, compare a list of results with a list of expected values in one assertion); skip no test; write nothing to stderr while a test runs, Python warnings included, so close every file you open; end the file with `unittest.main(verbosity=2)`.',
+      'do not use `subTest` (to cover several inputs, compare a list of results with a list of expected values in one assertion); skip no test, class or module; end the file with `unittest.main(verbosity=2)`.',
     ),
   );
 });

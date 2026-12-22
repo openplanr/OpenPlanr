@@ -40,11 +40,10 @@ criteria (AC-001, AC-002, ...), the files under test and a sealed directory.
 - The file runs with the repository root as the working directory and on
   \`PYTHONPATH\`; import project modules as the visible tests do. Use the
   standard library only, no network, and write only to a temporary directory.
-- Prepare refuses a file that breaks one of these rules: do not use
-  \`subTest\` (to cover several inputs, compare a list of results with a list
-  of expected values in one assertion); skip no test; write nothing to stderr
-  while a test runs, Python warnings included, so close every file you open;
-  end the file with \`unittest.main(verbosity=2)\`.
+- Prepare refuses a file with a skip, or with a test that has no readable
+  result. So do not use \`subTest\` (to cover several inputs, compare a list
+  of results with a list of expected values in one assertion); skip no test,
+  class or module; end the file with \`unittest.main(verbosity=2)\`.
 - Each test must fail on the current code on an assertion, not on an import
   or setup error.
 - Reply with the file name and the test name for each criterion, and nothing

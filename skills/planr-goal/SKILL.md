@@ -25,11 +25,11 @@ Otherwise prepare before any edit to the files you will change:
    `AC-001`, `AC-002`..., the write scope (the files you will change), and the
    checks. Checks are self-contained Python `unittest` files, run as
    `python3 <file>` from the repository root. Every check file, an existing one
-   included, skips no test, writes nothing to stderr while a test runs (Python
-   warnings included) and ends with `unittest.main(verbosity=2)`. A check file
-   you write does not use `subTest`. An existing regression file that uses it
-   still works, so never edit or avoid one for that reason; an acceptance test
-   must fail now on an assertion outside `subTest`.
+   included, skips no test, class or module and ends with
+   `unittest.main(verbosity=2)`. A check file you write does not use
+   `subTest`. An existing regression file that uses it still works, so never
+   edit or avoid one for that reason; an acceptance test must fail now on an
+   assertion outside `subTest`.
    Reuse the repository's own test for this behavior when one exists;
    otherwise write a small visible test outside the write scope. Every
    criterion needs a visible test that fails now on an assertion. Add existing
@@ -63,10 +63,12 @@ Otherwise prepare before any edit to the files you will change:
    prepare again. If it asks for a corrected held-out check, it has removed the
    rejected file: dispatch `goal-checks` once more with that reason to write a
    new one, then prepare again. Any other prepare failure, or a second one of
-   the same kind, ends the goal: report it.
+   the same kind, ends the goal: report it. If prepare prints a `notice`, tell
+   the user.
 6. **Implement.** Follow the handoff prepare prints. Edit only the files in
    scope and run no tests or shell commands. End your turn with `APP_READY` and
    a short summary, or `APP_BLOCKED` and the concrete reason. The Stop hook runs
-   the checks; when it returns failures, fix the patch and finish again. The
+   the checks; when it returns failures, fix the patch and finish again. A check
+   gets at most 30 seconds, and all checks of one Stop share 200. The
    goal closes on its own when every check passes twice on the exact final
    patch.

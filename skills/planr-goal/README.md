@@ -25,9 +25,13 @@ kept under `${XDG_STATE_HOME:-~/.local/state}/openplanr/goals/<session>/`
    the `goal-checks` agent for one held-out case per criterion in the sealed
    directory. `openplanr goal prepare` proves that every acceptance case fails
    on an assertion and every regression passes before any edit, then freezes
-   the checks and binds them to the session. Prepare allows one rewrite of a
-   manifest that is not valid JSON or is badly formatted, and one rewrite of a
-   rejected held-out check; any other failure ends the goal.
+   the checks and binds them to the session. Every test must run: prepare
+   refuses a check that skips a test, class or module, so a test file with a
+   class that always skips on macOS cannot be a regression check. Prepare
+   allows one rewrite of a manifest that is not valid JSON or is badly
+   formatted, and one rewrite of a rejected held-out check; any other failure
+   ends the goal. A `notice` in its output says when two runs of the checks
+   took too long to fit in one Stop.
 2. **Continue.** From `start` until the goal ends, every tool call in the
    session is guarded, whatever its working directory:
    - file tools work only inside the checkout; a path that still has a `..`
@@ -48,11 +52,25 @@ kept under `${XDG_STATE_HOME:-~/.local/state}/openplanr/goals/<session>/`
    as `unittest.py`, fails with that reason. This stops a patch from replacing
    the test runner by import order only (see the limits below). A repository
    whose tests rely on such a module cannot use a goal. Visible checks
-   run before the held-out file is copied in. A failure, including an
-   exception or import error in the patch, returns its output (held-out
-   failures name only the case or the file) and the session continues. Every
+   run before the held-out file is copied in.
+
+   A failed check, including one with an exception or import error in the
+   patch, is a failed attempt, and the session continues. For a visible check
+   the feedback has the last lines Python wrote to stderr. For a held-out check
+   it has only the test a criterion names, or the file, and the kind of
+   failure: an assertion, an error, no result, a kill, too much output or no
+   time. Results are read from the test runner's own channel, so what the patch
+   writes to stderr, such as logging or warnings, does not change them. Every
    test that had a result at prepare needs one at Stop: a test that the patch
-   skips or removes is a failure, while a new test only has to pass.
+   skips or removes is a failure. A new test only has to pass, under a method
+   name that no other test in its file has.
+
+   Each check gets at most 30 seconds, and all checks of one Stop, both runs
+   included, share 200 seconds. A check that runs out of time, is killed or
+   prints more than 1 MiB in total, Python's report included, is a failed
+   attempt, and so is one that no longer fits; the feedback says which. A process that a test starts is not stopped
+   with the check. If it keeps the check's output open until the time limit,
+   the attempt fails; otherwise it does not affect the result.
 3. **Close.** When every check passes and no background task is running, the
    same Stop takes a fresh snapshot, reruns every check in a new copy, and
    closes only if the patch is unchanged. Ship discovery is rerun on the final
@@ -63,8 +81,9 @@ an unchanged patch, background tasks still running after three waits, or a
 background shell that ran during the goal),
 `budget_exhausted` (six failed attempts by default; waits do not count),
 `prepare_failed`, `cancelled` (`/planr:goal cancel`, the session cleared, or a
-started or armed goal with no activity for 24 hours), and `error`. A session that ends without a result, for example after an API
-error, leaves the goal `suspended`; the next Stop in that session, such as
+started or armed goal with no activity for 24 hours), and `error` (the goal
+itself failed, for example a check could not be started). A session that ends
+without a result, for example after an API error, leaves the goal `suspended`; the next Stop in that session, such as
 after `claude --resume`, resumes it. The plugin also registers `StopFailure`
 and `Interrupt` hooks that suspend the goal. `openplanr goal status --session <id>`
 reports the result and whether the checkout still matches the closed patch.
@@ -84,8 +103,9 @@ tamper-resistance needs OS-level isolation. In particular:
 
 - **Code under test runs in the check process.** The checks import the patch,
   so a patch can change the test runner, for example by replacing
-  `unittest.TestCase.run`, or print a passing result and exit, and so forge a
-  pass. It can also read a held-out test while it runs.
+  `unittest.TestCase.run`, or write a passing result to the runner's result
+  channel (file descriptor 3) and exit, and so forge a pass. It can also read a
+  held-out test while it runs.
 - **Only background shells the host tracks are seen.** A shell started by Bash
   with `run_in_background`, or by Monitor, at any time between `goal start` and
   the close, even one started earlier, can read the held-out checks, so the
@@ -121,6 +141,8 @@ still prepares an approved-plan run from an operator manifest with `spec`,
 to the worker and run `openplanr goal close --state <file>` after it exits.
 Operator runs, Codex included, do not compare the tests with those that ran at
 prepare, so a regression test that the patch skips or removes goes unnoticed.
+They accept a class or module that skips at prepare, and a check that runs out
+of time, is killed or prints more than 1 MiB stops the command with an error.
 
 ## Local Codex adapter
 
