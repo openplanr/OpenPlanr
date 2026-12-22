@@ -329,7 +329,8 @@ function checkReceipt(
       Boolean(sealed),
     );
   }
-  if ((run.status === 0) !== [...named.values()].every((value) => value === 'ok')) {
+  const disagrees = (run.status === 0) !== [...named.values()].every((value) => value === 'ok');
+  if (disagrees && (baseline || !tolerant)) {
     throw new GoalCheckError(
       `Goal check exit disagrees with the unittest receipt: ${label(item)}`,
       Boolean(sealed),
@@ -353,14 +354,18 @@ function checkReceipt(
     const absent = baseline && !named.has(test) ? ' (the file has no test with that name)' : '';
     failures.push(`${id} ${sealed ? 'held-out ' : ''}${test}${absent}`);
   }
-  if (
+  if (disagrees) {
+    failures.push(
+      `${label(item)} exited with status ${run.status}, which disagrees with the results it printed`,
+    );
+  } else if (
     !baseline &&
     run.status !== 0 &&
     Object.values(cases).every((test) => named.get(test) === 'ok')
   ) {
     failures.push(label(item));
   }
-  const details = !baseline && !sealed && run.status !== 0 ? [tail()] : [];
+  const details = !baseline && !sealed && failures.length ? [tail()] : [];
   return { failures, details, receipts: [receipt] };
 }
 

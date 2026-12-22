@@ -209,4 +209,61 @@ describe.skipIf(process.platform !== 'darwin')('Goal check results', () => {
       'test_keep fails on the unchanged code but no criterion names it',
     );
   });
+
+  describe('when the exit status disagrees with the results at Stop', () => {
+    const imitating = (name: string) =>
+      ` def ${name}(self):\n  self.assertEqual(Path("keep.txt").read_text(), "keep", "secret-input-61\\n${passing(name)}")`;
+    const DISAGREES = 'exited with status 1, which disagrees with the results it printed';
+
+    test('continues after a visible failure that imitates a passing line', async () => {
+      const f = goalFixture({ files: { 'regress.py': unittest(imitating('test_keep')) } });
+      f.start();
+      await f.prepare();
+      f.write('app.txt', 'fixed');
+      f.write('keep.txt', 'changed');
+      const output = await f.stop();
+      expect(output.decision).toBe('block');
+      expect(output.reason).toContain(`- python3 regress.py ${DISAGREES}`);
+      expect(output.reason).toContain("'changed' != 'keep'");
+      expect(f.status().result).toBeNull();
+      f.write('keep.txt', 'keep');
+      expect((await f.stop()).systemMessage).toContain('Goal closed');
+    });
+
+    test('continues after a held-out failure without quoting it', async () => {
+      const f = goalFixture({
+        sealed: unittest(
+          ` def test_hidden(self):\n  ${HIDDEN_BODY}\n${imitating('test_other_rows')}`,
+        ),
+      });
+      f.start();
+      await f.prepare();
+      f.write('app.txt', 'fixed');
+      f.write('keep.txt', 'changed');
+      const output = await f.stop();
+      expect(output.decision).toBe('block');
+      expect(output.reason).toContain(`- held-out held_out.py ${DISAGREES}`);
+      expect(output.reason).not.toMatch(/test_other_rows|secret-input|changed/u);
+      expect(f.status().result).toBeNull();
+    });
+
+    test('continues after an error in setUpClass', async () => {
+      const f = goalFixture({
+        files: {
+          'regress.py': unittest(
+            ' def test_keep(self):\n  pass\nclass More(unittest.TestCase):\n @classmethod\n def setUpClass(cls):\n  if Path("keep.txt").read_text() != "keep": raise ValueError("no fixture")\n def test_more(self):\n  pass',
+          ),
+        },
+      });
+      f.start();
+      await f.prepare();
+      f.write('app.txt', 'fixed');
+      f.write('keep.txt', 'changed');
+      const output = await f.stop();
+      expect(output.decision).toBe('block');
+      expect(output.reason).toContain(`- python3 regress.py ${DISAGREES}`);
+      expect(output.reason).toContain('ValueError: no fixture');
+      expect(f.status().result).toBeNull();
+    });
+  });
 });
