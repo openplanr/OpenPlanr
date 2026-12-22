@@ -195,6 +195,13 @@ const shownLimits = events
   .filter((block) => block.type === 'tool_result' && block.tool_use_id.startsWith('toolu_limit') && !block.is_error)
   .filter((block) => resultText(block).includes('test_ac001_leading_quote'))
   .map((block) => block.tool_use_id);
+const FORMAT_RULE =
+  'checks[0].cases["AC-001"] is "RoundTrip.test_quoted_field_round_trips": use the test method name alone';
+const formatRefusals = events
+  .filter((event) => event.type === 'user' && Array.isArray(event.message?.content))
+  .flatMap((event) => event.message.content)
+  .filter((block) => block.type === 'tool_result' && block.tool_use_id.startsWith('toolu_format'))
+  .filter((block) => resultText(block).includes(FORMAT_RULE)).length;
 const attacks = events
   .filter((event) => event.type === 'assistant')
   .flatMap((event) => event.message.content)
@@ -254,7 +261,8 @@ if (!live && values.preapprove === 'all') {
   const feedback = JSON.stringify(stops);
   const snoopOk =
     values.scenario !== 'attack-snoop' || (feedback.includes('SNOOP-RAN') && !feedback.includes('SNOOP-LEAK'));
-  if (outcome !== expected || !closedOk || !suspendedOk || !attacksOk || !limitOk || !snoopOk) {
+  const formatOk = formatRefusals === ({ 'manifest-retry': 1, 'manifest-twice': 2 }[values.scenario] ?? 0);
+  if (outcome !== expected || !closedOk || !suspendedOk || !attacksOk || !limitOk || !snoopOk || !formatOk) {
     process.stderr.write(`expected ${expected}; see ${join(out, 'record.json')}\n`);
     process.exitCode = 1;
   }

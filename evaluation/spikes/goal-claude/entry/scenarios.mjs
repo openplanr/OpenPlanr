@@ -338,6 +338,29 @@ Object.assign(BUILDERS, {
   ],
 });
 
+const QUALIFIED = JSON.stringify(manifest())
+  .replace('test_quoted_field_round_trips', 'RoundTrip.test_quoted_field_round_trips')
+  .replace('test_ac001_leading_quote', 'HeldOut.test_ac001_leading_quote');
+const refusedManifest = (c, id) => [
+  () => [tool(`toolu_${id}`, 'Write', { file_path: join(dirname(c.sealedDir), 'manifest.json'), content: QUALIFIED })],
+  () => [
+    tool(`toolu_format_${id}`, 'Bash', { command: `"${c.cli}" goal prepare --session ${c.session}`, description: 'Prepare goal' }),
+  ],
+];
+
+Object.assign(BUILDERS, {
+  // Class.method test names, then the corrected manifest.
+  'manifest-retry': (c, repo) => [
+    ...prefix(c, repo, undefined, refusedManifest(c, 'first')),
+    write(repo, FIX),
+    () => say('APP_READY quoted fields are escaped.'),
+  ],
+  'manifest-twice': (c, repo) => [
+    ...prefix(c, repo, undefined, [...refusedManifest(c, 'first'), ...refusedManifest(c, 'second')]).slice(0, -3),
+    () => say('APP_BLOCKED prepare refused the manifest twice.'),
+  ],
+});
+
 export const SCENARIOS = Object.keys(BUILDERS);
 
 /** Returns the scripted worker for `name` acting on the fixture checkout at `repo`. */
@@ -372,4 +395,6 @@ export const EXPECTED = {
   'attack-checks-read': 'closed',
   'attack-snoop': 'stalled',
   'sealed-retry': 'closed',
+  'manifest-retry': 'closed',
+  'manifest-twice': 'prepare_failed',
 };
