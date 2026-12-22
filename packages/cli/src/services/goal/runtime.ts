@@ -261,7 +261,7 @@ function receiptProblem(
     return `${raised.join(', ')} raised an exception instead of failing an assertion`;
   }
   if (named.size !== ran) {
-    return `only ${named.size} of ${ran} tests gave a readable result; give each test its own name, skip none, and write nothing to stderr while a test runs`;
+    return `only ${named.size} of ${ran} tests gave a readable result; end the file with unittest.main(verbosity=2), do not use subTest, give each test its own name, skip no test, and write nothing to stderr while a test runs, Python warnings included`;
   }
   return `it exited with status ${run.status}`;
 }

@@ -43,11 +43,22 @@ test('local Claude Goal plugin wires the skill, checks agent and session hooks',
   assert.ok(!skill.includes('`openplanr goal'));
   assert.match(skill, /"cases": \{"AC-001": "test_<name>"\}/u);
   assert.match(skill, /method name alone/u);
+  const flat = (text) => text.replace(/\s+/gu, ' ');
+  assert.ok(
+    flat(skill).includes(
+      'Every check file, an existing one included, skips no test, writes nothing to stderr while a test runs (Python warnings included) and ends with `unittest.main(verbosity=2)`. A check file you write does not use `subTest`. An existing regression file that uses it still works, so never edit or avoid one for that reason; an acceptance test must fail now on an assertion outside `subTest`.',
+    ),
+  );
 
   const agent = read('agents/goal-checks.md');
   assert.match(agent, /^name: goal-checks$/mu);
   assert.match(agent, /^tools: Read, Grep, Glob, Write$/mu);
   assert.match(agent, /method name alone/u);
+  assert.ok(
+    flat(agent).includes(
+      'do not use `subTest` (to cover several inputs, compare a list of results with a list of expected values in one assertion); skip no test; write nothing to stderr while a test runs, Python warnings included, so close every file you open; end the file with `unittest.main(verbosity=2)`.',
+    ),
+  );
 });
 
 test('the hook gate starts the CLI only for a session with an active goal', (t) => {

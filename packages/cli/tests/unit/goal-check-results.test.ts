@@ -1,14 +1,35 @@
-import { afterEach, describe, expect, test } from 'vitest';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import { runIsolatedChecks, snapshot } from '../../src/services/goal/runtime.js';
-import { goalFixture, removeFixtures, unittest } from '../helpers/goal-session-fixture.js';
+import {
+  goalFixture,
+  printedPrepare,
+  removeFixtures,
+  unittest,
+} from '../helpers/goal-session-fixture.js';
 
-afterEach(removeFixtures);
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllEnvs();
+  process.exitCode = undefined;
+  removeFixtures();
+});
 
 const documented = (name: string, doc: string, body: string) =>
   unittest(` def ${name}(self):\n  """${doc}"""\n  ${body}`);
 const passing = (name: string) => `${name} (__main__.Cases.${name}) ... ok`;
 const VISIBLE_BODY = 'self.assertEqual(Path("app.txt").read_text().strip(), "fixed")';
 const HIDDEN_BODY = 'self.assertTrue(Path("app.txt").read_text().endswith("fixed"))';
+
+const UNREADABLE =
+  'only 0 of 1 tests gave a readable result; end the file with unittest.main(verbosity=2), do not use subTest, give each test its own name, skip no test, and write nothing to stderr while a test runs, Python warnings included';
+/** A test whose only failing assertions are inside `subTest`. */
+const subTests = (name: string) =>
+  unittest(
+    ` def ${name}(self):\n  for value in ("secret-input-51", "secret-input-52"):\n   with self.subTest(value=value):\n    self.assertEqual(Path("app.txt").read_text(), value)`,
+  );
+const quiet = (source: string) => source.replace('unittest.main(verbosity=2)', 'unittest.main()');
 
 const documentedGoal = (doc: (name: string) => string) =>
   goalFixture({
@@ -124,5 +145,38 @@ describe.skipIf(process.platform !== 'darwin')('Goal check results', () => {
     f.start();
     await expect(f.prepare()).rejects.toThrow('it stopped before any test ran');
     expect(f.status().result?.status).toBe('prepare_failed');
+  });
+
+  test('names subTest and verbosity=2 when a held-out check has no readable result', async () => {
+    const looped = await heldOutReason(subTests('test_hidden'));
+    expect(looped).toContain(UNREADABLE);
+    expect(looped).not.toContain('secret-input');
+    const silent = await heldOutReason(
+      quiet(unittest(` def test_hidden(self):\n  ${HIDDEN_BODY}`)),
+    );
+    expect(silent).toContain(UNREADABLE);
+  });
+
+  test('names subTest and verbosity=2 when a visible check has no readable result', async () => {
+    for (const visible of [
+      subTests('test_visible'),
+      quiet(unittest(` def test_visible(self):\n  ${VISIBLE_BODY}`)),
+    ]) {
+      const f = goalFixture({ visible });
+      f.start();
+      await expect(f.prepare()).rejects.toThrow(UNREADABLE);
+      expect(f.status().result?.status).toBe('prepare_failed');
+      expect(f.status().result?.reason).not.toContain('secret-input');
+    }
+  });
+
+  test('prints the whole reason for an unreadable result', async () => {
+    const f = goalFixture({ sealed: subTests('test_hidden') });
+    f.start();
+    writeFileSync(join(f.goalDir, 'manifest.json'), JSON.stringify(f.manifest));
+    const text = await printedPrepare(f);
+    expect(text).toContain(UNREADABLE);
+    expect(text).toContain('Rewrite it once with goal-checks, then prepare again.');
+    expect(text).not.toContain('secret-input');
   });
 });
