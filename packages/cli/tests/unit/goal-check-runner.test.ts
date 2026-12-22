@@ -127,7 +127,9 @@ def imitate():
 
   describe('a check file that also runs tests with another runner', () => {
     const REASON =
-      'it runs tests with exit=False or with another runner; use neither, and end the file with unittest.main(verbosity=2)';
+      'it runs tests with exit=False, a second unittest.main call or another runner; use none of these, and end the file with unittest.main(verbosity=2)';
+    const STOP_REASON =
+      'the frozen check itself runs tests in a way this goal cannot accept; reply APP_BLOCKED unless a correct patch can avoid that run';
     const MAIN = 'unittest.main(verbosity=2)';
     const UNFINISHED = 'unittest.main(verbosity=2, exit=False)';
     const CAUGHT = `try:\n ${MAIN}\nexcept SystemExit:\n pass`;
@@ -180,11 +182,40 @@ def imitate():
       const output = await f.stop();
       expect(output.decision).toBe('block');
       expect(output.reason).toContain(
-        `- python3 regress.py: ${REASON}\n- held-out held_out.py: ${REASON}\n`,
+        `- python3 regress.py: ${STOP_REASON}\n- held-out held_out.py: ${STOP_REASON}\n`,
       );
       expect(f.status().result).toBeNull();
       const check = { argv: ['python3', 'regress.py'] as const, cases: {} };
-      expect(() => runIsolatedChecks(f.root, [check], snapshot(f.root), false)).toThrow(REASON);
+      expect(() => runIsolatedChecks(f.root, [check], snapshot(f.root), false)).toThrow(
+        STOP_REASON,
+      );
+    });
+
+    test('asks for no change to a frozen file whose test starts a runner after its first assertion', async () => {
+      const late = (source: string) =>
+        ending(source.replace('\nunittest.main', `\n  ${RUN}\nunittest.main`), MAIN);
+      for (const [options, label] of [
+        [{ visible: late(VISIBLE) }, 'python3 test_goal.py'],
+        [{ sealed: late(SEALED) }, 'held-out held_out.py'],
+      ] as const) {
+        const f = goalFixture(options);
+        f.start();
+        await f.prepare();
+        f.write('app.txt', 'fixed');
+        const { decision, reason } = await f.stop();
+        expect(decision).toBe('block');
+        expect(reason).toContain(`(attempt 1 of 6):\n- ${label}: ${STOP_REASON}\n`);
+        expect(reason).not.toContain('end the file with');
+      }
+    });
+
+    test('asks for no change to a frozen file that uses exit=False', () => {
+      const f = goalFixture({ files: { 'regress.py': ending(KEEP, UNFINISHED) } });
+      const check = { argv: ['python3', 'regress.py'] as const, cases: {} };
+      const stop = runIsolatedChecks(f.root, [check], snapshot(f.root), false, undefined, {
+        tolerant: true,
+      });
+      expect(stop.failures).toEqual([`python3 regress.py: ${STOP_REASON}`]);
     });
   });
 

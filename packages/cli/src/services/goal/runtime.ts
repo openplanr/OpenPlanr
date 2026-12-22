@@ -343,7 +343,8 @@ const COLORS = new RegExp(`${String.fromCharCode(27)}\\[[\\d;]*m`, 'gu');
 
 /** Reads the runner's text: result lines first, then error reports in the tests' words, then a summary. */
 function parseResults(output: string): Results {
-  const text = output.replace(COLORS, '');
+  // A report from inside a test would split the result line of that test.
+  const text = output.replace(COLORS, '').replaceAll(`${OTHER_RUN}\n`, '');
   const lines = [
     ...text.split(/^={70}$/mu)[0].matchAll(/^((test_\w+) \([^)]+\)) \.\.\. (ok|FAIL|ERROR)$/gmu),
   ];
@@ -357,7 +358,7 @@ function parseResults(output: string): Results {
     ran: summary ? Number(summary[1]) : null,
     skipped: count('skipped') > 0,
     errorOutsideTest: count('errors') > lines.filter((match) => match[3] === 'ERROR').length,
-    otherRun: text.includes(OTHER_RUN),
+    otherRun: output.includes(OTHER_RUN),
   };
 }
 
@@ -436,7 +437,11 @@ const ERROR_OUTSIDE_TEST =
   'an error was raised in the setup or teardown of a class or module, or inside subTest';
 
 const OTHER_RUN_REASON =
-  'it runs tests with exit=False or with another runner; use neither, and end the file with unittest.main(verbosity=2)';
+  'it runs tests with exit=False, a second unittest.main call or another runner; use none of these, and end the file with unittest.main(verbosity=2)';
+
+/** A frozen file cannot be edited, and a wrong patch can reach a run that a correct one avoids. */
+const FROZEN_OTHER_RUN_REASON =
+  'the frozen check itself runs tests in a way this goal cannot accept; reply APP_BLOCKED unless a correct patch can avoid that run';
 
 const KINDS: Record<string, string> = { FAIL: 'failed an assertion', ERROR: 'raised an error' };
 
@@ -459,7 +464,7 @@ function stopFailures(
         : `${id} ${test}`,
     );
   if (cut) return [...failures, `${label}: ${cut.check}`];
-  if (results.otherRun) return [...failures, `${label}: ${OTHER_RUN_REASON}`];
+  if (results.otherRun) return [...failures, `${label}: ${FROZEN_OTHER_RUN_REASON}`];
   if (ran === null) {
     const early = run.status === 1 && !named.size;
     return [
@@ -543,7 +548,7 @@ function checkReceipt(
     return { failures, details, receipts, names };
   }
   if (cut) throw unusable(cut.check);
-  if (results.otherRun) throw unusable(OTHER_RUN_REASON);
+  if (results.otherRun) throw unusable(baseline ? OTHER_RUN_REASON : FROZEN_OTHER_RUN_REASON);
   // With fewer results than tests, the reason below names verbosity=2, subTest and other causes.
   if (baseline && results.errorOutsideTest && named.size === ran) {
     throw unusable(ERROR_OUTSIDE_TEST);
