@@ -4,7 +4,9 @@
 session prepares the checks, implements the change and closes it; no operator
 step is needed. This slice is local, macOS only, and runs self-contained
 Python `unittest` checks. The `python3` on `PATH` must be Python 3.10 or
-later; prepare refuses an older one.
+later; prepare refuses an older one. If it changes from Python 3.10 to a later
+version after prepare, the goal cannot close, because the two print test names
+differently.
 
 ## Install
 
@@ -30,12 +32,16 @@ kept under `${XDG_STATE_HOME:-~/.local/state}/openplanr/goals/<session>/`
    refuses a check that skips a test, class or module, so a test file with a
    class that always skips on macOS cannot be a regression check. It also
    refuses a check with an error in the setup or teardown of a class or module,
-   and one that runs its tests in another way than its own
-   `unittest.main(verbosity=2)`, for example with its own runner. Prepare
-   allows one rewrite of a manifest that is not valid JSON or is badly
-   formatted, and one rewrite of a rejected held-out check; any other failure
-   ends the goal. A `notice` in its output says when two runs of the checks
-   took too long to fit in one Stop.
+   and one that does not run its tests with its own
+   `unittest.main(verbosity=2)`. A check file may not use `exit=False`, call
+   `unittest.main` twice, or start a `TextTestRunner` itself, not even inside a
+   test. Prepare does not notice tests that the file also runs through another
+   module, without a runner, or with a runner that does not use
+   `TextTestRunner.run`, so a failure there can go unseen. Prepare allows one
+   rewrite of a manifest that is not valid JSON or is badly formatted, and one
+   rewrite of a rejected held-out check; any other failure ends the goal. A
+   `notice` in its output says when two runs of the checks took too long to fit
+   in one Stop.
 2. **Continue.** From `start` until the goal ends, every tool call in the
    session is guarded, whatever its working directory:
    - file tools work only inside the checkout; a path that still has a `..`
@@ -122,7 +128,10 @@ tamper-resistance needs OS-level isolation. In particular:
   - during its import, before the check file starts its tests, run the check
     file or code compiled under the check file's name;
   - fork a child process that goes on running the check's tests, so that a
-    result of the child counts.
+    result of the child counts;
+  - return an object that is equal to everything, so that an assertion passes;
+  - replace something that the check's start code relies on, such as
+    `sys._getframe`, which shows whose `unittest.main` runs.
 
   A patch can also read a held-out test while it runs.
 - **Only background shells the host tracks are seen.** A shell started by Bash
@@ -160,9 +169,9 @@ still prepares an approved-plan run from an operator manifest with `spec`,
 to the worker and run `openplanr goal close --state <file>` after it exits.
 Operator runs, Codex included, do not compare the tests with those that ran at
 prepare, so a regression test that the patch skips or removes goes unnoticed.
-They accept a class that skips at prepare, but not a check file whose own
-module skips. A check that runs out of time, is killed or prints more than
-1 MiB stops the command with an error.
+They accept a class whose `setUpClass` skips, but not a class or test with a
+skip decorator, or a check file whose own module skips. A check that runs out
+of time, is killed or prints more than 1 MiB stops the command with an error.
 
 ## Local Codex adapter
 
