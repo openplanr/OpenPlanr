@@ -576,7 +576,7 @@ export function runIsolatedChecks(
       .map((path) => realpathSync(path))
       .map((path) => ` (deny file-read* (subpath ${JSON.stringify(path)}))`)
       .join('');
-    const profile = `(version 1) (allow default) (deny network*)${denied} (deny file-write* (require-not (subpath ${JSON.stringify(scratch)})))`;
+    const profile = `(version 1) (allow default) (deny network*)${denied} (deny file-write* (require-not (subpath ${JSON.stringify(scratch)}))) (allow file-write-data (literal "/dev/null"))`;
     const run = (item: CheckSpec) => checkReceipt(item, copy, scratch, profile, baseline, options);
     const runs = checks.filter((item) => !item.sealed).map(run);
     if (sealed) {
