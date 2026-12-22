@@ -1,4 +1,4 @@
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, type SpawnSyncReturns, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
   existsSync,
@@ -162,11 +162,14 @@ export interface CheckOptions {
 
 export const SEALED_DIRECTORY = '.planr-goal-sealed';
 const FEEDBACK_LINES = 40;
+const CHECK_SECONDS = 30;
 
 // Python runs isolated (no script folder, no PYTHON* variables), then the check's folder and the
 // checkout are appended after the standard library, so a patch cannot replace unittest or os.
+// Results name the test only: a docstring would split a result line, or imitate one.
 const BOOTSTRAP = [
-  'import os, runpy, sys',
+  'import os, runpy, sys, unittest',
+  'unittest.TextTestResult.getDescription = lambda self, test: str(test)',
   'script = sys.argv[1]',
   'sys.argv = sys.argv[1:]',
   'sys.path.extend([os.path.dirname(os.path.abspath(script)), os.getcwd()])',
@@ -238,6 +241,31 @@ function label({ argv, sealed }: CheckSpec): string {
   return sealed ? `held-out ${argv[1]}` : argv.join(' ');
 }
 
+/** Why a check run has no usable receipt, in words that never quote the check or its output. */
+function receiptProblem(
+  run: SpawnSyncReturns<string>,
+  named: ReadonlyMap<string, string>,
+  ran: number | null,
+): string {
+  if ((run.error as NodeJS.ErrnoException | undefined)?.code === 'ETIMEDOUT') {
+    return `it did not finish within ${CHECK_SECONDS} seconds`;
+  }
+  if (run.error || run.signal) return 'its process was stopped before it finished';
+  if (!ran) {
+    return run.status === 1
+      ? 'it stopped before any test ran, for example on an import error'
+      : 'it ran no tests; end the file with unittest.main(verbosity=2)';
+  }
+  const raised = [...named].filter(([, value]) => value === 'ERROR').map(([test]) => test);
+  if (raised.length) {
+    return `${raised.join(', ')} raised an exception instead of failing an assertion`;
+  }
+  if (named.size !== ran) {
+    return `only ${named.size} of ${ran} tests gave a readable result; give each test its own name, skip none, and write nothing to stderr while a test runs`;
+  }
+  return `it exited with status ${run.status}`;
+}
+
 function checkReceipt(
   item: CheckSpec,
   copy: string,
@@ -256,7 +284,7 @@ function checkReceipt(
       cwd: copy,
       env: { PATH: process.env.PATH, HOME: scratch, TMPDIR: scratch, LANG: 'C', TZ: 'UTC' },
       encoding: 'utf8',
-      timeout: 30_000,
+      timeout: CHECK_SECONDS * 1000,
       maxBuffer: 2 ** 20,
     },
   );
@@ -268,10 +296,9 @@ function checkReceipt(
   const receipt = { check: label(item), status: run.status, tests: Object.fromEntries(named) };
   const tail = () =>
     `${argv.join(' ')}:\n${(run.stderr ?? '').trimEnd().split('\n').slice(-FEEDBACK_LINES).join('\n')}`;
+  const ran = /Ran (\d+) tests?/u.exec(run.stderr ?? '')?.[1];
   const incomplete =
-    !named.size ||
-    named.size !== Number(/Ran (\d+) tests?/u.exec(run.stderr ?? '')?.[1]) ||
-    ![0, 1].includes(run.status ?? -1);
+    !named.size || named.size !== Number(ran) || ![0, 1].includes(run.status ?? -1);
   if (tolerant && !baseline && !run.error && !run.signal) {
     if (incomplete || [...named.values()].includes('ERROR')) {
       const failed = Object.entries(cases).filter(([, test]) => named.get(test) !== 'ok');
@@ -288,7 +315,7 @@ function checkReceipt(
   }
   if (run.error || run.signal || incomplete || [...named.values()].includes('ERROR')) {
     throw new GoalCheckError(
-      `Goal check did not produce a complete unittest receipt: ${label(item)}`,
+      `Goal check did not produce a complete unittest receipt: ${label(item)}: ${receiptProblem(run, named, ran ? Number(ran) : null)}`,
       Boolean(sealed),
     );
   }
@@ -299,13 +326,19 @@ function checkReceipt(
     );
   }
   const mappedTests = new Set(Object.values(cases));
-  if (baseline && [...named].some(([test, value]) => value === 'FAIL' && !mappedTests.has(test))) {
-    throw new GoalCheckError(`Goal baseline regression failed: ${label(item)}`, Boolean(sealed));
+  const unmapped = [...named].filter(([test, value]) => value === 'FAIL' && !mappedTests.has(test));
+  if (baseline && unmapped.length) {
+    const tests = unmapped.map(([test]) => test).join(', ');
+    throw new GoalCheckError(
+      `Goal baseline regression failed: ${label(item)}: ${tests} fails on the unchanged code but no criterion names it`,
+      Boolean(sealed),
+    );
   }
   for (const [id, test] of Object.entries(cases)) {
     const expected = baseline ? 'FAIL' : 'ok';
-    if (named.get(test) !== expected)
-      failures.push(sealed ? `${id} held-out ${test}` : `${id} ${test}`);
+    if (named.get(test) === expected) continue;
+    const absent = baseline && !named.has(test) ? ' (the file has no test with that name)' : '';
+    failures.push(`${id} ${sealed ? 'held-out ' : ''}${test}${absent}`);
   }
   if (
     !baseline &&
