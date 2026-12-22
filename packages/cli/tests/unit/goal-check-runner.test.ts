@@ -77,6 +77,54 @@ def again():
     expect((await f.stop()).systemMessage).toContain('Goal closed');
   });
 
+  test('a correct patch that imports the check file spoils no result', async () => {
+    const f = await armed();
+    const top = `try: __import__(os.path.splitext(os.path.basename(sys.argv[0]))[0])
+except SystemExit: pass
+`;
+    f.patch({ top });
+    expect((await f.stop()).systemMessage).toContain('Goal closed');
+  });
+
+  /** Python that runs passing tests with the names the checks need, then a skip of the real one. */
+  const IMITATION = `NAME = "test_hidden" if "held_out" in sys.argv[0] else "test_visible"
+PASSING = {test: lambda self: None for test in ("test_first", NAME)}
+CASE = type("Cases", (unittest.TestCase,), {"__module__": "__main__", **PASSING})
+unittest.main(types.SimpleNamespace(case=CASE), argv=["x"], verbosity=2)
+`;
+
+  test('a file with the name of the check adds no result', async () => {
+    const f = await armed();
+    const top = `import runpy
+if "regress" not in sys.argv[0]:
+ path = os.path.join(os.environ["TMPDIR"], os.path.basename(sys.argv[0]))
+ open(path, "w").write(${JSON.stringify(`import sys, types, unittest\n${IMITATION}`)})
+ runpy.run_path(path, run_name="__main__")
+`;
+    f.patch({ top, value: 'return "wrong"', hidden: 'return "wrong"' });
+    const output = await f.stop();
+    expect(output.decision).toBe('block');
+    expect(output.reason).toContain('- AC-001 test_visible\n');
+    expect(output.reason).toContain('- AC-001 held-out test_hidden has no result\n');
+    expect(f.status().result).toBeNull();
+  });
+
+  test('code compiled under the name of the check adds no result during a test', async () => {
+    const f = await armed();
+    const top = `import types
+def imitate():
+ try: exec(compile(${JSON.stringify(IMITATION)}, sys.argv[0], "exec"), {"sys": sys, "types": types, "unittest": unittest})
+ except SystemExit: pass
+`;
+    const body = 'imitate()\n raise unittest.SkipTest("x")';
+    f.patch({ top, value: body, hidden: body });
+    const output = await f.stop();
+    expect(output.decision).toBe('block');
+    expect(output.reason).toContain('- AC-001 test_visible\n');
+    expect(output.reason).toContain('- AC-001 held-out test_hidden has no result\n');
+    expect(f.status().result).toBeNull();
+  });
+
   describe('a check file that also runs tests with another runner', () => {
     const REASON =
       'it runs tests with exit=False or with another runner; use neither, and end the file with unittest.main(verbosity=2)';
