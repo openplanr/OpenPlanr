@@ -151,6 +151,8 @@ export interface CheckRun {
   failures: string[];
   details: string[];
   receipts: CheckReceipt[];
+  /** Python's full names of the tests with a result, by check label. */
+  names: Record<string, string[]>;
 }
 
 export interface CheckOptions {
@@ -158,6 +160,8 @@ export interface CheckOptions {
   denyRead?: readonly string[];
   /** Report an unusable receipt from a normal exit as a failure instead of throwing. */
   tolerant?: boolean;
+  /** Tests that must have a result, by check label. */
+  required?: Readonly<Record<string, readonly string[]>>;
 }
 
 export const SEALED_DIRECTORY = '.planr-goal-sealed';
@@ -237,7 +241,8 @@ export class GoalCheckError extends Error {
   }
 }
 
-function label({ argv, sealed }: CheckSpec): string {
+/** Names a check in messages, receipts and the frozen goal. */
+export function checkLabel({ argv, sealed }: CheckSpec): string {
   return sealed ? `held-out ${argv[1]}` : argv.join(' ');
 }
 
@@ -276,13 +281,43 @@ function receiptProblem(
   return `it exited with status ${run.status}`;
 }
 
+const LOST =
+  'had a result at prepare and has none now (for example it was skipped, removed or failed inside subTest)';
+
+/** A failure for each required test without a result; a held-out check gets one that names no test. */
+function lostTests(item: CheckSpec, names: string[], required: readonly string[] = []): string[] {
+  const lost = required.filter((name) => !names.includes(name));
+  if (item.sealed) return lost.length ? [`${checkLabel(item)}: a test ${LOST}`] : [];
+  return lost.map((name) => `${checkLabel(item)}: ${name} ${LOST}`);
+}
+
+/** The failures at Stop of a run without a complete receipt. */
+function incompleteFailures(
+  item: CheckSpec,
+  named: ReadonlyMap<string, string>,
+  lost: string[],
+): string[] {
+  const failed = Object.entries(item.cases).filter(([, test]) => named.get(test) !== 'ok');
+  const raised = [...named.values()].includes('ERROR');
+  if (!item.sealed) {
+    return [
+      ...failed.map(([id, test]) => `${id} ${test}`),
+      ...lost,
+      ...(raised || !lost.length ? [`${checkLabel(item)} raised an error`] : []),
+    ];
+  }
+  if (lost.length) return [...failed.map(([id, test]) => `${id} held-out ${test}`), ...lost];
+  if (failed.length) return failed.map(([id]) => `${id} held-out check did not run`);
+  return [`${checkLabel(item)} did not run`];
+}
+
 function checkReceipt(
   item: CheckSpec,
   copy: string,
   scratch: string,
   profile: string,
   baseline: boolean,
-  tolerant = false,
+  { tolerant = false, required }: CheckOptions,
 ): CheckRun {
   const { argv, cases, sealed } = item;
   const failures: string[] = [];
@@ -298,41 +333,39 @@ function checkReceipt(
       maxBuffer: 2 ** 20,
     },
   );
-  const named = new Map(
-    [...(run.stderr ?? '').matchAll(/^(test_\w+) \([^)]+\) \.\.\. (ok|FAIL|ERROR)$/gmu)].map(
-      (match) => [match[1], match[2]],
-    ),
-  );
-  const receipt = { check: label(item), status: run.status, tests: Object.fromEntries(named) };
+  const results = [
+    ...(run.stderr ?? '').matchAll(/^((test_\w+) \([^)]+\)) \.\.\. (ok|FAIL|ERROR)$/gmu),
+  ];
+  const named = new Map(results.map((match) => [match[2], match[3]]));
+  const fullNames = [...new Map(results.map((match) => [match[2], match[1]])).values()];
+  const names = { [checkLabel(item)]: fullNames };
+  const receipt = { check: checkLabel(item), status: run.status, tests: Object.fromEntries(named) };
   const tail = () =>
     `${argv.join(' ')}:\n${(run.stderr ?? '').trimEnd().split('\n').slice(-FEEDBACK_LINES).join('\n')}`;
   const ran = /Ran (\d+) tests?/u.exec(run.stderr ?? '')?.[1];
+  const lost = lostTests(item, fullNames, required?.[checkLabel(item)]);
   const incomplete =
     !named.size || named.size !== Number(ran) || ![0, 1].includes(run.status ?? -1);
   if (tolerant && !baseline && !run.error && !run.signal) {
     if (incomplete || [...named.values()].includes('ERROR')) {
-      const failed = Object.entries(cases).filter(([, test]) => named.get(test) !== 'ok');
       return {
-        failures: sealed
-          ? failed.length
-            ? failed.map(([id]) => `${id} held-out check did not run`)
-            : [`${label(item)} did not run`]
-          : [...failed.map(([id, test]) => `${id} ${test}`), `${label(item)} raised an error`],
+        failures: incompleteFailures(item, named, ran ? lost : []),
         details: sealed ? [] : [tail()],
         receipts: [receipt],
+        names,
       };
     }
   }
   if (run.error || run.signal || incomplete || [...named.values()].includes('ERROR')) {
     throw new GoalCheckError(
-      `Goal check did not produce a complete unittest receipt: ${label(item)}: ${receiptProblem(item, run, named, ran ? Number(ran) : null)}`,
+      `Goal check did not produce a complete unittest receipt: ${checkLabel(item)}: ${receiptProblem(item, run, named, ran ? Number(ran) : null)}`,
       Boolean(sealed),
     );
   }
   const disagrees = (run.status === 0) !== [...named.values()].every((value) => value === 'ok');
   if (disagrees && (baseline || !tolerant)) {
     throw new GoalCheckError(
-      `Goal check exit disagrees with the unittest receipt: ${label(item)}`,
+      `Goal check exit disagrees with the unittest receipt: ${checkLabel(item)}`,
       Boolean(sealed),
     );
   }
@@ -344,7 +377,7 @@ function checkReceipt(
       ? `${unmapped.length} test${many ? 's' : ''}`
       : unmapped.map(([test]) => test).join(', ');
     throw new GoalCheckError(
-      `Goal baseline regression failed: ${label(item)}: ${tests} ${many ? 'fail' : 'fails'} on the unchanged code but no criterion names ${many ? 'them' : 'it'}`,
+      `Goal baseline regression failed: ${checkLabel(item)}: ${tests} ${many ? 'fail' : 'fails'} on the unchanged code but no criterion names ${many ? 'them' : 'it'}`,
       Boolean(sealed),
     );
   }
@@ -354,19 +387,20 @@ function checkReceipt(
     const absent = baseline && !named.has(test) ? ' (the file has no test with that name)' : '';
     failures.push(`${id} ${sealed ? 'held-out ' : ''}${test}${absent}`);
   }
+  failures.push(...lost);
   if (disagrees) {
     failures.push(
-      `${label(item)} exited with status ${run.status}, which disagrees with the results it printed`,
+      `${checkLabel(item)} exited with status ${run.status}, which disagrees with the results it printed`,
     );
   } else if (
     !baseline &&
     run.status !== 0 &&
     Object.values(cases).every((test) => named.get(test) === 'ok')
   ) {
-    failures.push(label(item));
+    failures.push(checkLabel(item));
   }
   const details = !baseline && !sealed && failures.length ? [tail()] : [];
-  return { failures, details, receipts: [receipt] };
+  return { failures, details, receipts: [receipt], names };
 }
 
 /** Runs checks against a read-only copy of the candidate under macOS sandbox restrictions. */
@@ -404,8 +438,7 @@ export function runIsolatedChecks(
       .map((path) => ` (deny file-read* (subpath ${JSON.stringify(path)}))`)
       .join('');
     const profile = `(version 1) (allow default) (deny network*)${denied} (deny file-write* (require-not (subpath ${JSON.stringify(scratch)})))`;
-    const run = (item: CheckSpec) =>
-      checkReceipt(item, copy, scratch, profile, baseline, options.tolerant);
+    const run = (item: CheckSpec) => checkReceipt(item, copy, scratch, profile, baseline, options);
     const runs = checks.filter((item) => !item.sealed).map(run);
     if (sealed) {
       mkdirSync(join(copy, SEALED_DIRECTORY));
@@ -419,6 +452,7 @@ export function runIsolatedChecks(
       failures: runs.flatMap((item) => item.failures),
       details: runs.flatMap((item) => item.details),
       receipts: runs.flatMap((item) => item.receipts),
+      names: Object.assign({}, ...runs.map((item) => item.names)),
     };
   } finally {
     rmSync(directory, { recursive: true, force: true });

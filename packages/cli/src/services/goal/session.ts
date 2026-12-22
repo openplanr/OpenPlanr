@@ -253,16 +253,19 @@ export async function prepareSessionGoal({
     const sealedDir = sealedDirectory(home, session);
     let sealed: Record<string, string> = {};
     let failures: string[] = [];
+    let tests: FrozenGoal['tests'] = {};
     try {
       sealed = sealedDigests(sealedDir, manifest);
-      failures = runIsolatedChecks(
+      const run = runIsolatedChecks(
         root,
         manifest.checks,
         baseline,
         true,
         { directory: sealedDir, digests: sealed },
         { denyRead: [home, claudeProjects()] },
-      ).failures;
+      );
+      failures = run.failures;
+      tests = run.names;
     } catch (error) {
       if (error instanceof GoalCheckError && error.sealed) retry(error.message);
       fail((error as Error).message);
@@ -273,7 +276,7 @@ export async function prepareSessionGoal({
       fail(reason);
     }
     for (const name of Object.keys(sealed)) chmodSync(join(sealedDir, name), 0o400);
-    const frozen: FrozenGoal = { manifest, baseline, protected: protectedFiles, sealed };
+    const frozen: FrozenGoal = { manifest, baseline, protected: protectedFiles, sealed, tests };
     Object.assign(state, {
       phase: 'armed',
       frozen: writeFrozen(directory, frozen),
@@ -453,7 +456,11 @@ async function onStop(
       current,
       false,
       { directory: sealedDirectory(home, state.session), digests: frozen.sealed },
-      { denyRead: protectedRoots(home, event.transcript_path), tolerant: true },
+      {
+        denyRead: protectedRoots(home, event.transcript_path),
+        tolerant: true,
+        required: frozen.tests,
+      },
     );
     state.verifying = null;
     return result;
@@ -644,7 +651,7 @@ export function goalStatus({ session, home, verify = false }: Location & { verif
       current,
       false,
       { directory: sealedDirectory(home, session), digests: frozen.sealed },
-      { denyRead: [home, claudeProjects()], tolerant: true },
+      { denyRead: [home, claudeProjects()], tolerant: true, required: frozen.tests },
     ).failures;
   }
   return {

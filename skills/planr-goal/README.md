@@ -50,7 +50,9 @@ kept under `${XDG_STATE_HOME:-~/.local/state}/openplanr/goals/<session>/`
    whose tests rely on such a module cannot use a goal. Visible checks
    run before the held-out file is copied in. A failure, including an
    exception or import error in the patch, returns its output (held-out
-   failures name only the case) and the session continues.
+   failures name only the case or the file) and the session continues. Every
+   test that had a result at prepare needs one at Stop: a test that the patch
+   skips or removes is a failure, while a new test only has to pass.
 3. **Close.** When every check passes and no background task is running, the
    same Stop takes a fresh snapshot, reruns every check in a new copy, and
    closes only if the patch is unchanged. Ship discovery is rerun on the final
@@ -116,6 +118,8 @@ directory and the session's manifest write, so these do not prompt. Allow
 still prepares an approved-plan run from an operator manifest with `spec`,
 `plan`, `task`, `scope`, `criteria` and `checks`. Export `OPENPLANR_GOAL_STATE`
 to the worker and run `openplanr goal close --state <file>` after it exits.
+Operator runs, Codex included, do not compare the tests with those that ran at
+prepare, so a regression test that the patch skips or removes goes unnoticed.
 
 ## Local Codex adapter
 

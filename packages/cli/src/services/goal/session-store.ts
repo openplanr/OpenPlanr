@@ -15,7 +15,7 @@ import {
 import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { z } from 'zod';
-import { checkSchema, criterion, goalPath, hash, snapshotSchema } from './runtime.js';
+import { checkLabel, checkSchema, criterion, goalPath, hash, snapshotSchema } from './runtime.js';
 
 export const RESULT_STATUSES = [
   'closed',
@@ -80,6 +80,7 @@ const frozenSchema = z.strictObject({
   baseline: snapshotSchema,
   protected: z.array(z.string()),
   sealed: z.record(z.string(), z.string()),
+  tests: z.record(z.string(), z.array(z.string())),
 });
 export type FrozenGoal = z.infer<typeof frozenSchema>;
 
@@ -117,11 +118,18 @@ export function readFrozen(directory: string, state: SessionState): FrozenGoal {
   if (!bytes || (info?.mode ?? 0) & 0o377 || hash(bytes) !== state.frozen) {
     throw new Error(`frozen goal inputs changed: ${file}`);
   }
-  const frozen = frozenSchema.parse(JSON.parse(bytes.toString('utf8')));
+  const stored: unknown = JSON.parse(bytes.toString('utf8'));
+  if (typeof stored === 'object' && stored !== null && !('tests' in stored)) {
+    throw new Error('this goal was prepared by an earlier version; start a new goal');
+  }
+  const frozen = frozenSchema.parse(stored);
   assertGoalCoverage(frozen.manifest);
   const sealed = frozen.manifest.checks.filter((check) => check.sealed);
   if (!sealed.length || sealed.some(({ argv }) => !frozen.sealed[argv[1]])) {
     throw new Error(`frozen goal inputs changed: every held-out check needs a digest`);
+  }
+  if (frozen.manifest.checks.some((check) => !frozen.tests[checkLabel(check)]?.length)) {
+    throw new Error('frozen goal inputs changed: every check needs its test names');
   }
   return frozen;
 }
