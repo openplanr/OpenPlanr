@@ -215,6 +215,16 @@ describe.skipIf(process.platform !== 'darwin')('Goal check results', () => {
       ` def ${name}(self):\n  self.assertEqual(Path("keep.txt").read_text(), "keep", "secret-input-61\\n${passing(name)}")`;
     const DISAGREES = 'exited with status 1, which disagrees with the results it printed';
 
+    test('prepare still refuses the check', async () => {
+      const reason = await heldOutReason(
+        unittest(
+          ` def test_hidden(self):\n  self.fail("secret-input-62\\n${passing('test_hidden')}")`,
+        ),
+      );
+      expect(reason).toContain('exit disagrees with the unittest receipt: held-out held_out.py');
+      expect(reason).not.toContain('secret-input');
+    });
+
     test('continues after a visible failure that imitates a passing line', async () => {
       const f = goalFixture({ files: { 'regress.py': unittest(imitating('test_keep')) } });
       f.start();
