@@ -14,6 +14,9 @@ const SKIPPED_CLASS = `class More(unittest.TestCase):
   if not ${FEATURE}: raise unittest.SkipTest("feature missing")
  def test_more(self):
   self.assertTrue(True)`;
+const SKIPPED_TEST = `class More(unittest.TestCase):
+ def test_more(self):
+  if not ${FEATURE}: self.skipTest("feature missing")`;
 const CONDITIONAL_CLASS = `if ${FEATURE}:
  class More(unittest.TestCase):
   def test_more(self):
@@ -38,6 +41,7 @@ const regression = (more: string) => ({ files: { 'regress.py': unittest(KEEP + m
 describe.skipIf(process.platform !== 'darwin')('Goal tests that ran at prepare', () => {
   test.each([
     ['skipped', SKIPPED_CLASS],
+    ['skipped in its only test', SKIPPED_TEST],
     ['no longer defined', CONDITIONAL_CLASS],
     ['replaced by a class with the same test name', SWAPPED_CLASS],
   ])('a regression class that is %s fails the attempt', async (_, more) => {
@@ -49,6 +53,21 @@ describe.skipIf(process.platform !== 'darwin')('Goal tests that ran at prepare',
       `- python3 regress.py: test_more (__main__.More.test_more) ${LOST}`,
     );
     expect(output.reason).toMatch(/Ran \d tests? in/u);
+    expect(f.status().result).toBeNull();
+    f.write('other.txt', 'other');
+    expect((await f.stop()).systemMessage).toContain('Goal closed');
+  });
+
+  test('a module that starts to skip fails the attempt', async () => {
+    const setup = `def setUpModule():\n if not ${FEATURE}: raise unittest.SkipTest("feature missing")\n`;
+    const f = await patched({
+      sealed: SEALED.replace('class Cases', `${setup}class Cases`),
+      files: { 'regress.py': unittest(KEEP, setup) },
+    });
+    const output = await f.stop();
+    expect(output.reason).toContain(
+      `- python3 regress.py: test_keep (__main__.Cases.test_keep) ${LOST}\n- AC-001 held-out test_hidden has no result\n- held-out held_out.py: a test ${LOST}\n`,
+    );
     expect(f.status().result).toBeNull();
     f.write('other.txt', 'other');
     expect((await f.stop()).systemMessage).toContain('Goal closed');
@@ -77,7 +96,7 @@ describe.skipIf(process.platform !== 'darwin')('Goal tests that ran at prepare',
     const f = await patched({ sealed });
     const output = await f.stop();
     expect(output.reason).toContain(
-      `- AC-001 held-out test_hidden\n- held-out held_out.py: a test ${LOST}\n`,
+      `- AC-001 held-out test_hidden has no result\n- held-out held_out.py: a test ${LOST}\n`,
     );
     expect(f.status().result).toBeNull();
   });
@@ -120,7 +139,7 @@ describe.skipIf(process.platform !== 'darwin')('Goal tests that ran at prepare',
     const f = await patched({ sealed });
     const output = await f.stop();
     expect(output.reason).toContain(
-      `- AC-001 held-out test_hidden\n- held-out held_out.py: a test ${LOST}\n`,
+      `- AC-001 held-out test_hidden has no result\n- held-out held_out.py: a test ${LOST}\n`,
     );
     expect(output.reason).not.toMatch(/did not run|secret-input/u);
     expect(f.status().result).toBeNull();

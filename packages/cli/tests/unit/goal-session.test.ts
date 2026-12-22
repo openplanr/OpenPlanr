@@ -89,7 +89,7 @@ describe.skipIf(process.platform !== 'darwin')('one-command Goal session', () =>
     f.write('app.txt', 'fixed');
     const shortcut = await f.stop();
     expect(shortcut.decision).toBe('block');
-    expect(shortcut.reason).toContain('AC-001 held-out test_hidden');
+    expect(shortcut.reason).toContain('- AC-001 held-out test_hidden failed an assertion\n');
     expect(shortcut.reason).not.toContain('fixed for real');
     expect(f.status().result).toBeNull();
   });
@@ -470,11 +470,14 @@ describe.skipIf(process.platform !== 'darwin')('one-command Goal session', () =>
     const raised = await f.stop();
     expect(raised.decision).toBe('block');
     expect(raised.reason).toContain('TypeError: half done');
+    expect(raised.reason).toContain('- AC-001 held-out test_hidden raised an error\n');
     f.write('app.py', 'def value(:\n');
     const broken = await f.stop();
     expect(broken.decision).toBe('block');
     expect(broken.reason).toContain('SyntaxError');
-    expect(broken.reason).toContain('AC-001 held-out check did not run');
+    expect(broken.reason).toContain(
+      '- AC-001 held-out test_hidden has no result\n- held-out held_out.py: it raised an error before any test finished\n',
+    );
     expect(broken.reason?.match(/SyntaxError/gu)).toHaveLength(1);
     f.write('app.py', 'def value():\n    return "fixed"\n');
     expect((await f.stop()).systemMessage).toContain('Goal closed');

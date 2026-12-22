@@ -152,6 +152,43 @@ describe.skipIf(process.platform !== 'darwin')('local Goal runtime', () => {
     await expect(f.prepare()).rejects.toThrow('complete unittest receipt');
   });
 
+  test('still refuses an exit status that disagrees with the results', async () => {
+    const flags = realpathSync(mkdtempSync(join(tmpdir(), 'planr-goal-flag-')));
+    directories.push(flags);
+    const flag = join(flags, 'raise');
+    const f = fixture(
+      `class More(unittest.TestCase):\n @classmethod\n def setUpClass(cls):\n  if Path("${flag}").exists(): raise ValueError("setup")\n def test_more(self):\n  pass`,
+    );
+    await f.prepare();
+    f.write('app.txt', 'fixed');
+    expect(f.stop()).toEqual({});
+    writeFileSync(flag, '');
+    expect(() => f.stop()).toThrow('Goal check exit disagrees with the unittest receipt');
+    expect(() => closeGoal(f.state)).toThrow('Goal check exit disagrees with the unittest receipt');
+  });
+
+  test('still throws when a check process is killed', async () => {
+    const f = fixture(
+      '',
+      'import os; os.kill(os.getpid(), 9) if Path("app.txt").read_text() == "kill" else self.assertEqual(Path("app.txt").read_text(), "fixed")',
+    );
+    await f.prepare();
+    f.write('app.txt', 'kill');
+    expect(() => f.stop()).toThrow('its process was stopped before it finished');
+  });
+
+  test('stderr from a test does not change the verdict', async () => {
+    const f = fixture(
+      '',
+      'import logging; logging.warning("noise"); self.assertEqual(Path("app.txt").read_text(), "fixed")',
+    );
+    await f.prepare();
+    expect(f.stop()).toMatchObject({ decision: 'block' });
+    f.write('app.txt', 'fixed');
+    expect(f.stop()).toEqual({});
+    expect(closeGoal(f.state)).toMatchObject({ status: 'pass' });
+  });
+
   test('rejects protected file drift', async () => {
     const f = fixture();
     await f.prepare();

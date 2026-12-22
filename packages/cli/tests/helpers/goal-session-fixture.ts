@@ -113,10 +113,14 @@ export function goalFixture(options: FixtureOptions = {}) {
     return started;
   };
   const base = { session_id: session, cwd: root, transcript_path: transcript };
-  const event = (name: string, extra: Record<string, unknown> = {}, cli?: string) =>
-    handleGoalHook({ hook_event_name: name, ...base, ...extra }, { home, cli });
-  const stop = (extra: Record<string, unknown> = {}): Promise<GoalHookOutput> =>
-    event('Stop', { last_assistant_message: 'APP_READY', ...extra });
+  const event = (
+    name: string,
+    extra: Record<string, unknown> = {},
+    cli?: string,
+    deadline?: number,
+  ) => handleGoalHook({ hook_event_name: name, ...base, ...extra }, { home, cli, deadline });
+  const stop = (extra: Record<string, unknown> = {}, deadline?: number): Promise<GoalHookOutput> =>
+    event('Stop', { last_assistant_message: 'APP_READY', ...extra }, undefined, deadline);
   const tool = (
     name: string,
     input: Record<string, unknown>,
@@ -161,6 +165,28 @@ export function goalFixture(options: FixtureOptions = {}) {
     decision,
     force,
     status: (verify = false) => goalStatus({ session, home, verify }),
+  };
+}
+
+/** Python code whose functions the visible and the held-out check call. */
+const code = (value: string, hidden: string) =>
+  `import atexit, logging, os, signal, subprocess, sys, time, unittest, warnings\ndef value():\n ${value}\ndef hidden():\n ${hidden}\n`;
+
+/** A goal on `app.py`; `patch` replaces the bodies of the functions its two checks call. */
+export function codeFixture(options: Pick<FixtureOptions, 'files'> = {}) {
+  const calling = (test: string, name: string) =>
+    unittest(` def ${test}(self):\n  self.assertEqual(app.${name}(), "fixed")`, 'import app\n');
+  const f = goalFixture({
+    files: { 'app.py': code('return "broken"', 'return "broken"'), ...options.files },
+    scope: ['app.py'],
+    visible: calling('test_visible', 'value'),
+    sealed: calling('test_hidden', 'hidden'),
+  });
+  const fixed = 'return "fixed"';
+  return {
+    ...f,
+    patch: ({ value = fixed, hidden = fixed }: { value?: string; hidden?: string } = {}) =>
+      f.write('app.py', code(value, hidden)),
   };
 }
 

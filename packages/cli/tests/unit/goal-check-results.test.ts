@@ -23,7 +23,7 @@ const VISIBLE_BODY = 'self.assertEqual(Path("app.txt").read_text().strip(), "fix
 const HIDDEN_BODY = 'self.assertTrue(Path("app.txt").read_text().endswith("fixed"))';
 
 const UNREADABLE =
-  'only 0 of 1 tests gave a readable result; end the file with unittest.main(verbosity=2), do not use subTest, give each test its own name, skip no test, and write nothing to stderr while a test runs, Python warnings included';
+  'only 0 of 1 tests gave a readable result; end the file with unittest.main(verbosity=2), do not use subTest, give each test its own name, and skip no test';
 /** A test whose only failing assertions are inside `subTest`. */
 const subTests = (name: string) =>
   unittest(
@@ -102,10 +102,6 @@ describe.skipIf(process.platform !== 'darwin')('Goal check results', () => {
   });
 
   test('refuses a result it cannot tie to a named test', async () => {
-    const noisy = unittest(
-      ' def test_hidden(self):\n  """Noisy."""\n  import sys\n  sys.stderr.write("noise\\n")\n  self.assertTrue(False)',
-    );
-    expect(await heldOutReason(noisy)).toContain('only 0 of 1 tests gave a readable result');
     const twice = `${HIDDEN_BODY}\nclass More(unittest.TestCase):\n def test_hidden(self):\n  self.assertTrue(True)`;
     expect(await heldOutReason(unittest(` def test_hidden(self):\n  ${twice}`))).toContain(
       'only 1 of 2 tests gave a readable result',
@@ -210,41 +206,54 @@ describe.skipIf(process.platform !== 'darwin')('Goal check results', () => {
     );
   });
 
-  describe('when the exit status disagrees with the results at Stop', () => {
+  test('reads a failure whose message imitates a passing line', async () => {
     const imitating = (name: string) =>
       ` def ${name}(self):\n  self.assertEqual(Path("keep.txt").read_text(), "keep", "secret-input-61\\n${passing(name)}")`;
-    const DISAGREES = 'exited with status 1, which disagrees with the results it printed';
+    const f = goalFixture({
+      sealed: unittest(
+        ` def test_hidden(self):\n  ${HIDDEN_BODY}\n${imitating('test_other_rows')}`,
+      ),
+      files: { 'regress.py': unittest(imitating('test_keep')) },
+    });
+    f.start();
+    await f.prepare();
+    f.write('app.txt', 'fixed');
+    f.write('keep.txt', 'changed');
+    const output = await f.stop();
+    expect(output.decision).toBe('block');
+    expect(output.reason).toContain(
+      '- python3 regress.py\n- held-out held_out.py: a test that no criterion names failed an assertion\n',
+    );
+    expect(output.reason).toContain("'changed' != 'keep'");
+    expect(output.reason).not.toMatch(/test_other_rows/u);
+    expect(output.reason?.split('\npython3 regress.py:\n')[0]).not.toContain('secret-input');
+    f.write('keep.txt', 'keep');
+    expect((await f.stop()).systemMessage).toContain('Goal closed');
+  });
+
+  describe('when an error is raised outside a test', () => {
+    const SETUP_ERROR = `class More(unittest.TestCase):
+ @classmethod
+ def setUpClass(cls):
+  if Path("keep.txt").read_text() != "keep": raise ValueError("secret-input-62")
+ def test_more(self):
+  pass`;
+    const OUTSIDE =
+      'an error was raised in the setup or teardown of a class or module, or inside subTest';
 
     test('prepare still refuses the check', async () => {
       const reason = await heldOutReason(
         unittest(
-          ` def test_hidden(self):\n  self.fail("secret-input-62\\n${passing('test_hidden')}")`,
+          ` def test_hidden(self):\n  self.assertTrue(True)\n${SETUP_ERROR.replace('!= "keep"', '== "keep"')}`,
         ),
       );
       expect(reason).toContain('exit disagrees with the unittest receipt: held-out held_out.py');
       expect(reason).not.toContain('secret-input');
     });
 
-    test('continues after a visible failure that imitates a passing line', async () => {
-      const f = goalFixture({ files: { 'regress.py': unittest(imitating('test_keep')) } });
-      f.start();
-      await f.prepare();
-      f.write('app.txt', 'fixed');
-      f.write('keep.txt', 'changed');
-      const output = await f.stop();
-      expect(output.decision).toBe('block');
-      expect(output.reason).toContain(`- python3 regress.py ${DISAGREES}`);
-      expect(output.reason).toContain("'changed' != 'keep'");
-      expect(f.status().result).toBeNull();
-      f.write('keep.txt', 'keep');
-      expect((await f.stop()).systemMessage).toContain('Goal closed');
-    });
-
     test('continues after a held-out failure without quoting it', async () => {
       const f = goalFixture({
-        sealed: unittest(
-          ` def test_hidden(self):\n  ${HIDDEN_BODY}\n${imitating('test_other_rows')}`,
-        ),
+        sealed: unittest(` def test_hidden(self):\n  ${HIDDEN_BODY}\n${SETUP_ERROR}`),
       });
       f.start();
       await f.prepare();
@@ -252,17 +261,15 @@ describe.skipIf(process.platform !== 'darwin')('Goal check results', () => {
       f.write('keep.txt', 'changed');
       const output = await f.stop();
       expect(output.decision).toBe('block');
-      expect(output.reason).toContain(`- held-out held_out.py ${DISAGREES}`);
-      expect(output.reason).not.toMatch(/test_other_rows|secret-input|changed/u);
+      expect(output.reason).toContain(`- held-out held_out.py: ${OUTSIDE}\n`);
+      expect(output.reason).not.toMatch(/More|secret-input|changed/u);
       expect(f.status().result).toBeNull();
     });
 
     test('continues after an error in setUpClass', async () => {
       const f = goalFixture({
         files: {
-          'regress.py': unittest(
-            ' def test_keep(self):\n  pass\nclass More(unittest.TestCase):\n @classmethod\n def setUpClass(cls):\n  if Path("keep.txt").read_text() != "keep": raise ValueError("no fixture")\n def test_more(self):\n  pass',
-          ),
+          'regress.py': unittest(` def test_keep(self):\n  pass\n${SETUP_ERROR}`),
         },
       });
       f.start();
@@ -271,8 +278,8 @@ describe.skipIf(process.platform !== 'darwin')('Goal check results', () => {
       f.write('keep.txt', 'changed');
       const output = await f.stop();
       expect(output.decision).toBe('block');
-      expect(output.reason).toContain(`- python3 regress.py ${DISAGREES}`);
-      expect(output.reason).toContain('ValueError: no fixture');
+      expect(output.reason).toContain(`- python3 regress.py: ${OUTSIDE}\n`);
+      expect(output.reason).toContain('ValueError: secret-input-62');
       expect(f.status().result).toBeNull();
     });
   });

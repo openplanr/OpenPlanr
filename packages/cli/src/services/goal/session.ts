@@ -25,6 +25,7 @@ import {
   hash,
   runIsolatedChecks,
   type Snapshot,
+  STOP_SECONDS,
   shadowingFiles,
   snapshot,
 } from './runtime.js';
@@ -402,6 +403,7 @@ async function onStop(
   state: SessionState,
   event: GoalEvent,
   save: () => void,
+  deadline: number,
 ): Promise<GoalHookOutput> {
   if (state.phase === 'started') return {};
   state.phase = 'armed';
@@ -460,6 +462,7 @@ async function onStop(
         denyRead: protectedRoots(home, event.transcript_path),
         tolerant: true,
         required: frozen.tests,
+        deadline,
       },
     );
     state.verifying = null;
@@ -550,10 +553,17 @@ function isToolEvent(input: unknown): boolean {
   );
 }
 
-/** Handles a Claude Code hook event for the session's goal, whatever the event's cwd. */
+/**
+ * Handles a Claude Code hook event for the session's goal, whatever the event's cwd.
+ * The checks of a Stop end by `deadline`, so the host does not cancel the hook during a run.
+ */
 export async function handleGoalHook(
   input: unknown,
-  { home: given, cli }: { home: string; cli?: string },
+  {
+    home: given,
+    cli,
+    deadline = Date.now() + STOP_SECONDS * 1000,
+  }: { home: string; cli?: string; deadline?: number },
 ): Promise<GoalHookOutput> {
   const parsed = eventSchema.safeParse(input);
   if (!parsed.success) {
@@ -590,7 +600,7 @@ export async function handleGoalHook(
         switch (event.hook_event_name) {
           case 'Stop':
             try {
-              output = await onStop(home, state, event, save);
+              output = await onStop(home, state, event, save, deadline);
             } catch (error) {
               finishGoal(home, state, 'error', (error as Error).message);
               output = terminal(

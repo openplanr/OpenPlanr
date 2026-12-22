@@ -158,21 +158,44 @@ export interface CheckRun {
 export interface CheckOptions {
   /** Paths the check process may not read. */
   denyRead?: readonly string[];
-  /** Report an unusable receipt from a normal exit as a failure instead of throwing. */
+  /** Report a run without a usable receipt as a failure; only a check that cannot start throws. */
   tolerant?: boolean;
   /** Tests that must have a result, by check label. */
   required?: Readonly<Record<string, readonly string[]>>;
+  /** Time in epoch milliseconds by which every check must end. */
+  deadline?: number;
 }
 
 export const SEALED_DIRECTORY = '.planr-goal-sealed';
 const FEEDBACK_LINES = 40;
+const FEEDBACK_CHARACTERS = 8000;
 const CHECK_SECONDS = 30;
+/** Time for all checks of one Stop, both runs; the plugin's Stop hook is cancelled at 240 seconds. */
+export const STOP_SECONDS = 200;
 
 // Python runs isolated (no script folder, no PYTHON* variables), then the check's folder and the
 // checkout are appended after the standard library, so a patch cannot replace unittest or os.
 // Results name the test only: a docstring would split a result line, or imitate one.
+// The runner writes to stderr for the feedback and to descriptor 3 for the verdict, so what the
+// code under test writes to stderr is never read as a result.
+const RESULTS_FD = 3;
 const BOOTSTRAP = [
   'import os, runpy, sys, unittest',
+  'class Results:',
+  '    def __init__(self, *streams):',
+  '        self.streams = streams',
+  '    def write(self, text):',
+  '        for stream in self.streams:',
+  '            stream.write(text)',
+  '            stream.flush()',
+  '    def flush(self):',
+  '        pass',
+  `os.set_inheritable(${RESULTS_FD}, False)`,
+  `results = Results(open(${RESULTS_FD}, 'w', encoding='utf-8', errors='backslashreplace', closefd=False), sys.stderr)`,
+  'create = unittest.TextTestRunner.__init__',
+  'def create_with_results(self, stream=None, *args, **options):',
+  '    create(self, results if stream in (None, sys.stderr) else stream, *args, **options)',
+  'unittest.TextTestRunner.__init__ = create_with_results',
   'unittest.TextTestResult.getDescription = lambda self, test: str(test)',
   'script = sys.argv[1]',
   'sys.argv = sys.argv[1:]',
@@ -255,17 +278,82 @@ function shownTests({ cases, sealed }: CheckSpec, tests: string[]): string {
   return [...named, ...count].join(', ');
 }
 
-/** Why a check run has no usable receipt, without the check's text, output or unmapped held-out names. */
-function receiptProblem(
-  item: CheckSpec,
-  run: SpawnSyncReturns<string>,
-  named: ReadonlyMap<string, string>,
-  ran: number | null,
-): string {
-  if ((run.error as NodeJS.ErrnoException | undefined)?.code === 'ETIMEDOUT') {
-    return `it did not finish within ${CHECK_SECONDS} seconds`;
+type Run = SpawnSyncReturns<string>;
+
+interface Results {
+  /** Result by test method name. */
+  named: ReadonlyMap<string, string>;
+  /** Python's full name of each test with a result. */
+  fullNames: string[];
+  /** The number of tests Python says it ran, or null without a summary. */
+  ran: number | null;
+  /** The summary counts more errors than the results show. */
+  errorOutsideTest: boolean;
+}
+
+/** Reads the runner's text: result lines first, then error reports in the tests' words, then a summary. */
+function parseResults(text: string): Results {
+  const lines = [
+    ...text.split(/^={70}$/mu)[0].matchAll(/^((test_\w+) \([^)]+\)) \.\.\. (ok|FAIL|ERROR)$/gmu),
+  ];
+  const named = new Map(lines.map((match) => [match[2], match[3]]));
+  const summary = /\nRan (\d+) tests? in [\d.]+s\n\n([^\n]*)\n$/u.exec(text);
+  const count = (kind: string) =>
+    Number(new RegExp(`\\b${kind}=(\\d+)`, 'u').exec(summary?.[2] ?? '')?.[1] ?? 0);
+  return {
+    named,
+    fullNames: [...new Map(lines.map((match) => [match[2], match[1]])).values()],
+    ran: summary ? Number(summary[1]) : null,
+    errorOutsideTest: count('errors') > lines.filter((match) => match[3] === 'ERROR').length,
+  };
+}
+
+interface Interruption {
+  /** What happened to a test that has no result. */
+  test: string;
+  /** What happened to the check. */
+  check: string;
+}
+
+const NOT_RUN: Interruption = {
+  test: 'was not run for lack of time',
+  check: `it was not run for lack of time, because the checks of one Stop share ${STOP_SECONDS} seconds; this does not mean that the patch is wrong`,
+};
+
+/** How a run was cut short by its time, its output or a signal; null when the process ended itself. */
+function interruption(run: Run, limit: number): Interruption | null {
+  const code = (run.error as NodeJS.ErrnoException | undefined)?.code;
+  if (code === 'ETIMEDOUT') {
+    if (run.status !== null) {
+      return {
+        test: 'has no result',
+        check:
+          'its tests ended, but a process they started kept its output open until the time limit',
+      };
+    }
+    return {
+      test: 'ran out of time',
+      check:
+        limit < CHECK_SECONDS * 1000
+          ? 'it did not finish in the time left for this Stop'
+          : `it did not finish within ${CHECK_SECONDS} seconds`,
+    };
   }
-  if (run.error || run.signal) return 'its process was stopped before it finished';
+  if (code === 'ENOBUFS') {
+    return {
+      test: 'has no result, because the check printed too much',
+      check: 'it printed more than 1 MiB of output',
+    };
+  }
+  if (run.error || !run.signal) return null;
+  return {
+    test: 'was killed before it finished',
+    check: 'its process was stopped before it finished',
+  };
+}
+
+/** Why a check run has no usable receipt, without the check's text, output or unmapped held-out names. */
+function receiptProblem(item: CheckSpec, run: Run, { named, ran }: Results): string {
   if (!ran) {
     return run.status === 1
       ? 'it stopped before any test ran, for example on an import error'
@@ -276,7 +364,7 @@ function receiptProblem(
     return `${shownTests(item, raised)} raised an exception instead of failing an assertion`;
   }
   if (named.size !== ran) {
-    return `only ${named.size} of ${ran} tests gave a readable result; end the file with unittest.main(verbosity=2), do not use subTest, give each test its own name, skip no test, and write nothing to stderr while a test runs, Python warnings included`;
+    return `only ${named.size} of ${ran} tests gave a readable result; end the file with unittest.main(verbosity=2), do not use subTest, give each test its own name, and skip no test`;
   }
   return `it exited with status ${run.status}`;
 }
@@ -291,24 +379,58 @@ function lostTests(item: CheckSpec, names: string[], required: readonly string[]
   return lost.map((name) => `${checkLabel(item)}: ${name} ${LOST}`);
 }
 
-/** The failures at Stop of a run without a complete receipt. */
-function incompleteFailures(
+const KINDS: Record<string, string> = { FAIL: 'failed an assertion', ERROR: 'raised an error' };
+
+/** The failures of a check at Stop; a held-out check gives the kind of each, never its output. */
+function stopFailures(
   item: CheckSpec,
-  named: ReadonlyMap<string, string>,
-  lost: string[],
+  run: Pick<Run, 'status'>,
+  results: Results,
+  cut: Interruption | null,
+  required?: readonly string[],
 ): string[] {
-  const failed = Object.entries(item.cases).filter(([, test]) => named.get(test) !== 'ok');
-  const raised = [...named.values()].includes('ERROR');
-  if (!item.sealed) {
+  const { named, fullNames, ran } = results;
+  const label = checkLabel(item);
+  const values = [...named.values()];
+  const failures = Object.entries(item.cases)
+    .filter(([, test]) => named.get(test) !== 'ok')
+    .map(([id, test]) =>
+      item.sealed
+        ? `${id} held-out ${test} ${KINDS[named.get(test) ?? ''] ?? cut?.test ?? 'has no result'}`
+        : `${id} ${test}`,
+    );
+  if (cut) return [...failures, `${label}: ${cut.check}`];
+  if (ran === null) {
+    const early = run.status === 1 && !named.size;
     return [
-      ...failed.map(([id, test]) => `${id} ${test}`),
-      ...lost,
-      ...(raised || !lost.length ? [`${checkLabel(item)} raised an error`] : []),
+      ...failures,
+      `${label}: ${early ? 'it raised an error before any test finished' : 'it ended before its tests finished'}`,
     ];
   }
-  if (lost.length) return [...failed.map(([id, test]) => `${id} held-out ${test}`), ...lost];
-  if (failed.length) return failed.map(([id]) => `${id} held-out check did not run`);
-  return [`${checkLabel(item)} did not run`];
+  const lost = lostTests(item, fullNames, required);
+  failures.push(...lost);
+  if (!item.sealed && values.includes('ERROR')) failures.push(`${label} raised an error`);
+  if (results.errorOutsideTest) {
+    failures.push(
+      `${label}: an error was raised in the setup or teardown of a class or module, or inside subTest`,
+    );
+  } else if (!ran || named.size !== ran) {
+    if (!lost.length) failures.push(`${label}: a test has no readable result`);
+  } else if ((run.status === 0) !== values.every((value) => value === 'ok')) {
+    failures.push(
+      `${label} exited with status ${run.status}, which disagrees with the results it printed`,
+    );
+  }
+  if (!failures.length && run.status !== 0) {
+    const kind = KINDS[values.includes('ERROR') ? 'ERROR' : 'FAIL'];
+    failures.push(item.sealed ? `${label}: a test that no criterion names ${kind}` : label);
+  }
+  return failures;
+}
+
+function feedback({ argv }: CheckSpec, stderr: string): string {
+  const lines = stderr.trimEnd().split('\n').slice(-FEEDBACK_LINES).join('\n');
+  return `${argv.join(' ')}:\n${lines.slice(-FEEDBACK_CHARACTERS)}`;
 }
 
 function checkReceipt(
@@ -317,10 +439,22 @@ function checkReceipt(
   scratch: string,
   profile: string,
   baseline: boolean,
-  { tolerant = false, required }: CheckOptions,
+  { tolerant = false, required, deadline }: CheckOptions,
 ): CheckRun {
   const { argv, cases, sealed } = item;
-  const failures: string[] = [];
+  const label = checkLabel(item);
+  const refuse = (message: string) => new GoalCheckError(message, Boolean(sealed));
+  const atStop = tolerant && !baseline;
+  const limit = Math.min(CHECK_SECONDS * 1000, (deadline ?? Number.POSITIVE_INFINITY) - Date.now());
+  // A timeout of 0 would mean no limit.
+  if (limit < 1000) {
+    return {
+      failures: stopFailures(item, { status: null }, parseResults(''), NOT_RUN),
+      details: [],
+      receipts: [{ check: label, status: null, tests: {} }],
+      names: {},
+    };
+  }
   const script = sealed ? join(SEALED_DIRECTORY, argv[1]) : argv[1];
   const run = spawnSync(
     '/usr/bin/sandbox-exec',
@@ -329,45 +463,38 @@ function checkReceipt(
       cwd: copy,
       env: { PATH: process.env.PATH, HOME: scratch, TMPDIR: scratch, LANG: 'C', TZ: 'UTC' },
       encoding: 'utf8',
-      timeout: CHECK_SECONDS * 1000,
+      timeout: limit,
+      killSignal: 'SIGKILL',
       maxBuffer: 2 ** 20,
+      stdio: ['pipe', 'pipe', 'pipe', 'pipe'],
     },
   );
-  const results = [
-    ...(run.stderr ?? '').matchAll(/^((test_\w+) \([^)]+\)) \.\.\. (ok|FAIL|ERROR)$/gmu),
-  ];
-  const named = new Map(results.map((match) => [match[2], match[3]]));
-  const fullNames = [...new Map(results.map((match) => [match[2], match[1]])).values()];
-  const names = { [checkLabel(item)]: fullNames };
-  const receipt = { check: checkLabel(item), status: run.status, tests: Object.fromEntries(named) };
-  const tail = () =>
-    `${argv.join(' ')}:\n${(run.stderr ?? '').trimEnd().split('\n').slice(-FEEDBACK_LINES).join('\n')}`;
-  const ran = /Ran (\d+) tests?/u.exec(run.stderr ?? '')?.[1];
-  const lost = lostTests(item, fullNames, required?.[checkLabel(item)]);
-  const incomplete =
-    !named.size || named.size !== Number(ran) || ![0, 1].includes(run.status ?? -1);
-  if (tolerant && !baseline && !run.error && !run.signal) {
-    if (incomplete || [...named.values()].includes('ERROR')) {
-      return {
-        failures: incompleteFailures(item, named, ran ? lost : []),
-        details: sealed ? [] : [tail()],
-        receipts: [receipt],
-        names,
-      };
-    }
+  const results = parseResults(run.output?.[RESULTS_FD] ?? '');
+  const { named, fullNames, ran } = results;
+  const cut = interruption(run, limit);
+  const unusable = (reason: string) =>
+    refuse(`Goal check did not produce a complete unittest receipt: ${label}: ${reason}`);
+  if (run.error && !cut) {
+    throw unusable(`it could not be started (${(run.error as NodeJS.ErrnoException).code})`);
   }
-  if (run.error || run.signal || incomplete || [...named.values()].includes('ERROR')) {
-    throw new GoalCheckError(
-      `Goal check did not produce a complete unittest receipt: ${checkLabel(item)}: ${receiptProblem(item, run, named, ran ? Number(ran) : null)}`,
-      Boolean(sealed),
-    );
+  const receipts = [{ check: label, status: run.status, tests: Object.fromEntries(named) }];
+  const names = { [label]: fullNames };
+  if (atStop) {
+    const failures = stopFailures(item, run, results, cut, required?.[label]);
+    const details = !sealed && failures.length ? [feedback(item, run.stderr ?? '')] : [];
+    return { failures, details, receipts, names };
   }
-  const disagrees = (run.status === 0) !== [...named.values()].every((value) => value === 'ok');
-  if (disagrees && (baseline || !tolerant)) {
-    throw new GoalCheckError(
-      `Goal check exit disagrees with the unittest receipt: ${checkLabel(item)}`,
-      Boolean(sealed),
-    );
+  if (cut) throw unusable(cut.check);
+  if (
+    !named.size ||
+    named.size !== ran ||
+    ![0, 1].includes(run.status ?? -1) ||
+    [...named.values()].includes('ERROR')
+  ) {
+    throw unusable(receiptProblem(item, run, results));
+  }
+  if ((run.status === 0) !== [...named.values()].every((value) => value === 'ok')) {
+    throw refuse(`Goal check exit disagrees with the unittest receipt: ${label}`);
   }
   const mappedTests = new Set(Object.values(cases));
   const unmapped = [...named].filter(([test, value]) => value === 'FAIL' && !mappedTests.has(test));
@@ -376,31 +503,20 @@ function checkReceipt(
     const tests = sealed
       ? `${unmapped.length} test${many ? 's' : ''}`
       : unmapped.map(([test]) => test).join(', ');
-    throw new GoalCheckError(
-      `Goal baseline regression failed: ${checkLabel(item)}: ${tests} ${many ? 'fail' : 'fails'} on the unchanged code but no criterion names ${many ? 'them' : 'it'}`,
-      Boolean(sealed),
+    throw refuse(
+      `Goal baseline regression failed: ${label}: ${tests} ${many ? 'fail' : 'fails'} on the unchanged code but no criterion names ${many ? 'them' : 'it'}`,
     );
   }
+  const failures: string[] = [];
   for (const [id, test] of Object.entries(cases)) {
     const expected = baseline ? 'FAIL' : 'ok';
     if (named.get(test) === expected) continue;
     const absent = baseline && !named.has(test) ? ' (the file has no test with that name)' : '';
     failures.push(`${id} ${sealed ? 'held-out ' : ''}${test}${absent}`);
   }
-  failures.push(...lost);
-  if (disagrees) {
-    failures.push(
-      `${checkLabel(item)} exited with status ${run.status}, which disagrees with the results it printed`,
-    );
-  } else if (
-    !baseline &&
-    run.status !== 0 &&
-    Object.values(cases).every((test) => named.get(test) === 'ok')
-  ) {
-    failures.push(checkLabel(item));
-  }
-  const details = !baseline && !sealed && failures.length ? [tail()] : [];
-  return { failures, details, receipts: [receipt], names };
+  if (!baseline && run.status !== 0 && !failures.length) failures.push(label);
+  const details = !baseline && !sealed && failures.length ? [feedback(item, run.stderr)] : [];
+  return { failures, details, receipts, names };
 }
 
 /** Runs checks against a read-only copy of the candidate under macOS sandbox restrictions. */
