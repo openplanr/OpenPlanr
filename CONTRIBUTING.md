@@ -148,14 +148,17 @@ commit intentional source and tracked manifest changes before applying this gate
 `npm run verify` checks generated assets, boundaries, public documentation, the committed
 documentation diagram sets, focused tests, and isolated packed-package behavior. It does not replace the full
 workspace test command or manual/browser checks for UI changes. The CI workflows
-under `.github/workflows/` define their additional runtime and browser coverage. Pull
-requests must pass two checks: `CI passed` from `ci.yml` and `Browser` from `browser.yml`,
-which runs the canvas, dashboard and artifact Chromium lanes a change reaches. On a pull
+under `.github/workflows/` define their additional runtime and browser coverage. A pull
+request must be up to date with `main` and have two successful statuses, `verify/ci` and
+`verify/browser`. A maintainer posts them after running every required check on its latest commit;
+see [Pull request verification](#pull-request-verification). The hosted `ci.yml` and `browser.yml`
+workflows give early feedback on pull requests and are not required. `browser.yml` runs the
+canvas, dashboard and artifact Chromium lanes a change reaches. On a pull
 request, `ci.yml` always runs the build and static checks and runs only the package test jobs
 the changed files reach, as `scripts/ci/workspace-jobs.mjs` maps them; a path it does not map
 runs every job, and a renamed file counts by its old path too. A version pull request that
 changes only what `npm run version-packages:ci` writes runs only the build and static checks.
-The merge queue runs every job and every Browser lane. Every pull
+The required checks cover every test job and every Browser lane. Every pull
 request job finishes within 12 minutes. `nightly.yml` runs the CLI integration suites and
 coverage, the Node 22 contributor toolchain, packed proofs on Node 22, 24 and 26, the canvas
 timing traces, artifact Chromium, Firefox and WebKit, the published-package first runs and
@@ -176,7 +179,48 @@ selected Workspace CI job succeeded, the job selector, or the checks that read t
 request or the runner, which it names instead. It is slower than `npm run verify` and
 catches the suites `verify` does not run: workspace lint, the CLI test tree and the package
 tests of every workspace. The CLI heavy and Operate suites run nightly; run them with
-`npm test --workspace=openplanr`.
+`npm test --workspace=openplanr`. Set `OPENPLANR_MINIMUM_NODE_BIN` to the `bin` folder of a
+Node.js 22.13.0 to run the Protocol check on that release; without it, the check is reported
+as not run.
+
+### Pull request verification
+
+`verify:pr` is the maintainer's required run and posts its results; `verify:ci` is a contributor's
+own replay before pushing and posts nothing.
+
+Before a pull request merges, a maintainer verifies its latest commit from a clean checkout of the
+current `main`:
+
+```bash
+npm ci
+npm run verify:pr -- <full commit SHA>
+```
+
+The command runs the checks that `ci.yml` and `browser.yml` define, checks the changesets and added
+dependencies, and posts both statuses. They are successful only when every check passed. Run it
+without arguments to see what it needs and all its options.
+
+Test counts are compared with a passing run of the current `main`. Record one first with
+`npm run verify:pr -- <main SHA> --no-post`, a dry run that posts nothing.
+
+The commit must contain the current `main` and be the head of one open pull request from a branch in
+this repository. Some pull requests also need an option after review. The status mentions all of them
+except `--approve-commit`:
+
+| Option | When it is needed |
+| --- | --- |
+| `--approve-commit <sha>` | The pull request includes work by a bot or another person |
+| `--gate-files-changed` | It changes either workflow or the `verify:pr` tool |
+| `--reviewed-tool <sha>` | It changes the `verify:pr` tool and must be checked with the new version: check out the reviewed commit and run the command there |
+| `--accept-fewer-tests <job>` | A job reports fewer tests than on `main`, or a report is missing |
+| `--windows-unchecked` | It changes installer files that only the Windows workflow checks |
+
+Just before merging, run `npm run verify:pr -- <sha> --before-merge`. It fails if the head, title,
+description, labels or `main` changed after the verification. Then merge with
+`gh pr merge --squash --match-head-commit <sha>`.
+
+A pull request from a fork cannot be verified directly. A maintainer reviews it, pushes the
+reviewed commits to a branch in this repository and verifies a pull request from that branch.
 
 ### Browser tests
 
