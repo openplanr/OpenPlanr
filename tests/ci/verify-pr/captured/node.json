@@ -1,0 +1,11 @@
+{
+  "tests": [
+    { "file": "/work/sample/a.test.mjs", "title": "plain", "status": "passed" },
+    { "file": "/work/sample/a.test.mjs", "title": "skipped with reason", "status": "skipped" },
+    { "file": "/work/sample/a.test.mjs", "title": "todo", "status": "skipped" },
+    { "file": "/work/sample/a.test.mjs", "title": "outer › inner", "status": "passed" },
+    { "file": "/work/sample/a.test.mjs", "title": "outer › inner skip", "status": "skipped" },
+    { "file": "/work/sample/a.test.mjs", "title": "whole suite", "status": "skipped" },
+    { "file": "/work/sample/a.test.mjs", "title": "runtime skip", "status": "skipped" }
+  ]
+}

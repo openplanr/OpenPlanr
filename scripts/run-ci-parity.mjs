@@ -2,8 +2,9 @@
 // Run the Workspace CI job commands locally, in order, on the current Node version.
 // Usage: node scripts/run-ci-parity.mjs [--only <id,...>] [--skip <id,...>] [--list]
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { readFileSync, realpathSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { delimiter, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { load } from 'js-yaml';
 
@@ -32,6 +33,25 @@ const STEP_KEYS = new Set([
   'working-directory',
   'timeout-minutes',
 ]);
+// The keys verify:pr supports on a step that runs an action, and on one that installs the lockfile.
+const ACTION_STEP_KEYS = new Set(['name', 'uses', 'with']);
+const INSTALL_STEP_KEYS = new Set(['name', 'run']);
+const ACTION_INPUTS = {
+  checkout: new Set(),
+  'setup-node': new Set(['node-version', 'cache']),
+  'upload-artifact': new Set([
+    'name',
+    'path',
+    'if-no-files-found',
+    'compression-level',
+    'retention-days',
+    'overwrite',
+  ]),
+  'download-artifact': new Set(['name', 'path']),
+};
+const NODE_COMMAND = /\b(?:node|npm|npx)\b/u;
+const PRODUCER_STEP_KEYS = new Set(['name', 'run', 'timeout-minutes']);
+const PRODUCER_LINE = /^npm (?:ci|run [a-z][\w:-]*)$/u;
 const REMOTE_STEP_KEYS = new Set([...STEP_KEYS, 'if']);
 const CONSUMER_IF = /^\$\{\{\s*!cancelled\(\)\s*\}\}$/u;
 const RUNNER_ACTIONS = /^actions\/(?:checkout|setup-node|upload-artifact|download-artifact)@/u;
@@ -41,9 +61,13 @@ const RESTORE = /^tar -xzmf "\$RUNNER_TEMP\/build-outputs\.tgz"$/u;
 // Checks that read the pull request or the runner, so they run only on GitHub.
 const REMOTE_ACTIONS = /^actions\/dependency-review-action@/u;
 const ACTIONS_CONTEXT = /\$\{\{\s*(?:github|runner)\./u;
+const MINIMUM_NODE_VARIABLE = 'OPENPLANR_MINIMUM_NODE_BIN';
 const EXACT_VERSION = /^\d+\.\d+\.\d+$/u;
 const MATRIX_EXPRESSION = /\$\{\{\s*matrix\.([\w-]+)\s*\}\}/gu;
 const NODE_AXIS = /^\$\{\{\s*matrix\.([\w-]+)\s*\}\}$/u;
+const RUNNER_TEMP_EXPRESSION = `\${{ runner.temp }}`;
+/** Where the verify:pr image keeps RUNNER_TEMP. */
+export const CONTAINER_RUNNER_TEMP = '/runner-temp';
 const NODE_TEST = /^node --test(?:\s+[\w./=-]+)*$/u;
 const CONTRIBUTOR_NODE_RANGE = JSON.parse(readFileSync(resolve(root, 'package.json'), 'utf8'))
   .engines.node;
@@ -88,23 +112,12 @@ export function assertContributorRuntime(version) {
 
 /**
  * Derives the local run of every Workspace CI job on one Node major version.
- * Throws on a job or step shape it cannot reproduce, except in the build job: that job only
- * contributes its bare `npm run` lines, and its other steps are not checked.
+ * Throws on a job or step shape it cannot reproduce. The build job contributes only its bare
+ * `npm run` lines; its drift and packing checks need a clean checkout, so verify:pr runs them.
  */
 export function planLocalCi(workflow, nodeMajor) {
-  for (const key of ['env', 'defaults']) {
-    if (workflow[key] !== undefined) {
-      throw new Error(`${WORKFLOW_PATH} sets workflow-level ${key}, which the local run ignores`);
-    }
-  }
-  const entries = Object.entries(workflow.jobs ?? {});
-  const producers = entries.filter(([, job]) => (job.steps ?? []).some(uploadsBuildOutputs));
-  if (producers.length !== 1) {
-    throw new Error(
-      `${WORKFLOW_PATH} must have exactly one job that uploads build-outputs; found ${producers.length}`,
-    );
-  }
-  const [[producer, producerJob]] = producers;
+  const { entries, producer, producerJob } = readWorkflow(workflow);
+  requireReplayableProducer(producer, producerJob);
   const context = {
     producer,
     order: entries.map(([id]) => id),
@@ -124,6 +137,150 @@ export function planLocalCi(workflow, nodeMajor) {
     jobs: entries
       .filter(([id]) => id !== producer && id !== AGGREGATE_JOB && id !== SELECTOR_JOB)
       .map(([id, job]) => planJob(id, job, context)),
+  };
+}
+
+// The local run keeps only the build job's bare npm scripts, so nothing else there may make outputs.
+function requireReplayableProducer(id, job) {
+  requireKnownKeys(id, job, JOB_KEYS);
+  if (job.if !== undefined || job.strategy !== undefined || job.needs !== undefined)
+    throw new Error(`${id} sets if, strategy or needs, which the local run ignores`);
+  for (const step of job.steps) {
+    const label = `${id} step (${step.name ?? step.run ?? step.uses})`;
+    if (step.uses !== undefined) {
+      requireRunnerAction(step, label);
+      continue;
+    }
+    requireKnownKeys(label, step, PRODUCER_STEP_KEYS);
+    const dropped = step.run
+      .split('\n')
+      .map((line) => line.trim())
+      .find((line) => /^(?:npm|npx|node)\s/u.test(line) && !PRODUCER_LINE.test(line));
+    if (dropped) throw new Error(`${label} runs "${dropped}", which the local run ignores`);
+  }
+}
+
+function readWorkflow(workflow) {
+  for (const key of ['env', 'defaults']) {
+    if (workflow[key] !== undefined) {
+      throw new Error(`${WORKFLOW_PATH} sets workflow-level ${key}, which the local run ignores`);
+    }
+  }
+  const entries = Object.entries(workflow.jobs ?? {});
+  const producers = entries.filter(([, job]) => (job.steps ?? []).some(uploadsBuildOutputs));
+  if (producers.length !== 1) {
+    throw new Error(
+      `${WORKFLOW_PATH} must have exactly one job that uploads build-outputs; found ${producers.length}`,
+    );
+  }
+  const [[producer, producerJob]] = producers;
+  return { entries, producer, producerJob };
+}
+
+/** Identifies a step or a job by everything it declares, so any edit to it changes the digest. */
+export function stepDigest(step) {
+  return createHash('sha256').update(JSON.stringify(step)).digest('hex');
+}
+
+const stepName = (step) => step.name ?? step.run?.trim() ?? step.uses;
+
+/**
+ * Plans every job of the workflow, the build included, for containers that stand in for hosted
+ * runners. Only a step whose digest is in `pinned` may read GitHub; the plan names its substitute.
+ * Leaves out the jobs in `pinnedJobs`, whose content must match a digest listed there.
+ * Throws on any other step it cannot replay exactly.
+ */
+export function planVerifyPrCi(workflow, pinned, pinnedJobs) {
+  const { entries, producer } = readWorkflow(workflow);
+  const order = entries.map(([id]) => id);
+  return entries
+    .filter(([id, job]) => {
+      if (!Object.hasOwn(pinnedJobs, id)) return true;
+      const digest = stepDigest(job);
+      if (pinnedJobs[id].includes(digest)) return false;
+      throw new Error(
+        `${id} changed (SHA-256 ${digest}) and verify:pr does not run it; review its steps (${job.steps?.map(stepName).join(', ')}) and update PINNED_JOBS in scripts/ci/verify-pr-policy.mjs`,
+      );
+    })
+    .flatMap(([id, job]) => {
+      validateJob(id, job, order);
+      if (id === producer && job.if !== undefined)
+        throw new Error(`${id} builds the shared outputs and must not run under an if`);
+      return expandMatrix(id, job.strategy?.matrix).map((matrix) => {
+        const steps = planVerifyPrSteps(id, job, matrix, { producer, pinned });
+        return {
+          id,
+          name: substitute(job.name ?? id, matrix, `${id} name`),
+          container: job.container ?? null,
+          runsOn: job['runs-on'],
+          timeoutMinutes: requireTimeout(id, job),
+          producer: id === producer,
+          consumer: steps.some(({ script }) => RESTORE.test(script ?? '')),
+          steps,
+        };
+      });
+    });
+}
+
+function planVerifyPrSteps(id, job, matrix, { producer, pinned }) {
+  let node;
+  const steps = job.steps.flatMap((step, index) => {
+    const name = stepName(step);
+    const label = `${id} step ${index + 1} (${name})`;
+    const replacement = pinned[stepDigest(step)];
+    if (replacement !== undefined) return [{ name, node, pinned: replacement }];
+    requireKnownKeys(label, step, STEP_KEYS);
+    if (step.uses !== undefined) {
+      requireRunnerAction(step, label);
+      requireKnownKeys(label, step, ACTION_STEP_KEYS);
+      requireKnownKeys(`${label} with`, step.with, ACTION_INPUTS[step.uses.split(/[/@]/u)[1]]);
+      if (step.uses.startsWith('actions/setup-node@'))
+        node = substitute(step.with?.['node-version'] ?? '', matrix, label);
+      return [];
+    }
+    if (typeof step.run !== 'string') throw new Error(`${label} has neither run nor uses`);
+    // Every container starts from one image in which the root lockfile is already installed.
+    if (step.run.trim() === 'npm ci') {
+      requireKnownKeys(label, step, INSTALL_STEP_KEYS);
+      return [];
+    }
+    const timeoutMinutes = step['timeout-minutes'];
+    return [{ name, node, timeoutMinutes, ...planVerifyPrCommand(step, matrix, label, producer) }];
+  });
+  // The runner's own Node.js is not in the image.
+  const bare = steps.find((step) => !step.node && (!node || NODE_COMMAND.test(step.script ?? '')));
+  if (bare)
+    throw new Error(`${id} step (${bare.name}) has no setup-node with a node-version before it`);
+  return steps;
+}
+
+function requireTimeout(id, job) {
+  if (!Number.isInteger(job['timeout-minutes'])) throw new Error(`${id} sets no timeout-minutes`);
+  return job['timeout-minutes'];
+}
+
+function requireRunnerAction(step, label) {
+  if (!RUNNER_ACTIONS.test(step.uses))
+    throw new Error(`${label} uses ${step.uses}, which cannot run locally`);
+  if (step.uses.startsWith('actions/download-artifact@') && step.with?.name !== 'build-outputs')
+    throw new Error(`${label} downloads an artifact that the local run does not provide`);
+}
+
+function planVerifyPrCommand(step, matrix, label, producer) {
+  const evaluate = (value) =>
+    substitute(
+      String(value)
+        .replaceAll(`\${{ needs.${producer}.result }}`, 'success')
+        .replaceAll(RUNNER_TEMP_EXPRESSION, CONTAINER_RUNNER_TEMP),
+      matrix,
+      label,
+    );
+  return {
+    script: substitute(step.run.trim(), matrix, label),
+    workingDirectory: substitute(step['working-directory'] ?? '.', matrix, label),
+    env: Object.fromEntries(
+      Object.entries(step.env ?? {}).map(([key, value]) => [key, evaluate(value)]),
+    ),
   };
 }
 
@@ -164,12 +321,12 @@ function requireKnownKeys(label, object, known) {
   }
 }
 
-function planJob(id, job, context) {
+function validateJob(id, job, order) {
   requireKnownKeys(id, job, JOB_KEYS);
   requireKnownKeys(`${id} strategy`, job.strategy, STRATEGY_KEYS);
   const needs = [job.needs ?? []].flat();
   // The local run replays jobs in workflow order, so only an earlier job can be a prerequisite.
-  const earlier = context.order.slice(0, context.order.indexOf(id));
+  const earlier = order.slice(0, order.indexOf(id));
   if (needs.some((need) => need === AGGREGATE_JOB || !earlier.includes(need))) {
     throw new Error(
       `${id} needs ${needs.join(', ')}; the local run orders jobs only after the build and earlier jobs`,
@@ -178,6 +335,10 @@ function planJob(id, job, context) {
   if (job.if !== undefined && !CONSUMER_IF.test(job.if) && job.if !== selectedIf(id)) {
     throw new Error(`${id} runs under if: ${job.if}, which the local run cannot evaluate`);
   }
+}
+
+function planJob(id, job, context) {
+  validateJob(id, job, context.order);
   const all = expandMatrix(id, job.strategy?.matrix).map((matrix) =>
     planInstance(id, job, matrix, context.producer),
   );
@@ -279,6 +440,7 @@ function planInstance(id, job, matrix, producer) {
       .filter(({ role }) => role === 'local')
       .map(({ step, label }) => ({
         name: step.name ?? step.run.trim(),
+        minimumNode: minimumNode(job.steps, step),
         script: substitute(step.run.trim(), matrix, label),
         workingDirectory: substitute(step['working-directory'] ?? '.', matrix, label),
         env: Object.fromEntries(
@@ -289,6 +451,27 @@ function planInstance(id, job, matrix, producer) {
         ),
       })),
   };
+}
+
+// The exact runtime a later setup-node selects for this step, or undefined for the job's own.
+function minimumNode(steps, step) {
+  const setups = steps
+    .slice(0, steps.indexOf(step))
+    .filter(({ uses }) => uses?.startsWith('actions/setup-node@'));
+  return setups.length > 1 ? String(setups.at(-1).with['node-version']) : undefined;
+}
+
+/** The PATH that puts the configured minimum runtime first, or null when none is configured. */
+export function minimumNodePath(version, env = process.env) {
+  const directory = env[MINIMUM_NODE_VARIABLE];
+  if (!directory) return null;
+  const probe = spawnSync(resolve(directory, 'node'), ['--version'], { encoding: 'utf8' });
+  if (probe.stdout?.trim() !== `v${version}`)
+    throw new Error(
+      `${MINIMUM_NODE_VARIABLE} must name the bin folder of Node.js ${version}; ` +
+        `${directory} has ${probe.stdout?.trim() || 'no node'}`,
+    );
+  return `${directory}${delimiter}${env.PATH}`;
 }
 
 function substitute(text, matrix, where) {
@@ -337,15 +520,22 @@ function selection(args, jobs, nodeMajor) {
   return (job) => (only === null || only.has(job.id)) && !skip.has(job.id);
 }
 
-function runSteps(steps) {
+function runSteps(steps, notRun = []) {
   for (const step of steps) {
+    const path = step.minimumNode ? minimumNodePath(step.minimumNode) : process.env.PATH;
+    if (path === null) {
+      notRun.push(
+        `${step.name}: set ${MINIMUM_NODE_VARIABLE} to the bin folder of Node.js ${step.minimumNode}`,
+      );
+      continue;
+    }
     const directory = step.workingDirectory === '.' ? '' : ` (in ${step.workingDirectory})`;
     console.log(`-- ${step.name}${directory}`);
     for (const line of step.script.split('\n')) console.log(`$ ${line}`);
     const run = spawnSync('bash', ['-e', '-c', step.script], {
       cwd: resolve(root, step.workingDirectory),
       stdio: 'inherit',
-      env: { ...process.env, ...step.env, CI: '1' },
+      env: { ...process.env, PATH: path, ...step.env, CI: '1' },
     });
     if (run.error) {
       throw new Error(`Could not start bash for "${step.name}": ${run.error.message}`, {
@@ -376,7 +566,9 @@ function runJob(job, plan, state) {
             env: {},
           }))
         : [];
-    const failure = runSteps([...prepare, ...instance.steps]);
+    const notRun = [];
+    const failure = runSteps([...prepare, ...instance.steps], notRun);
+    for (const reason of notRun) console.log(`-- not run: ${reason}`);
     for (const name of instance.remote)
       console.log(`-- ${name}: runs only on GitHub, not replayed`);
     state.results.push({
@@ -387,6 +579,7 @@ function runJob(job, plan, state) {
       status: failure ? 'failed' : 'passed',
       seconds: Math.round((Date.now() - startedAt) / 1000),
       failure,
+      notRun,
     });
     if (failure) return false;
     if (job.consumer || job.coversPrepare) state.prepared = true;
@@ -415,6 +608,7 @@ function printSummary(results, startedAt) {
     console.log(
       `${result.status.padEnd(8)} ${result.label}${result.seconds ? ` (${result.seconds}s)` : ''}${result.failure ? ` — ${result.failure}` : ''}`,
     );
+    for (const reason of result.notRun ?? []) console.log(`not run  ${reason}`);
   }
   const ran = results.filter((result) => result.seconds !== undefined);
   console.log(
