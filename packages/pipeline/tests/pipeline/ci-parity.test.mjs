@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { delimiter, dirname, resolve } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { load } from 'js-yaml';
 import {
   AGGREGATE_JOB,
   assertContributorRuntime,
+  minimumNodePath,
   parseScriptRun,
   planLocalCi,
   SELECTOR_JOB,
@@ -133,6 +134,55 @@ test('a job may end on an exact minimum runtime that runs only node --test', () 
     mutate(changed.jobs.static);
     assert.throws(() => planLocalCi(changed, 24), /must use one setup-node step/u);
   }
+});
+
+test('the minimum-runtime step runs on that runtime or is named as not run', () => {
+  const plan = planLocalCi(workflow, 24).jobs.find((job) => job.id === 'static');
+  const [{ steps }] = plan.instances;
+  assert.deepEqual(
+    steps.map(({ minimumNode }) => minimumNode).filter((version) => version !== undefined),
+    ['22.13.0'],
+  );
+  assert.equal(steps.at(-1).minimumNode, '22.13.0');
+  assert.equal(minimumNodePath('22.13.0', { PATH: '/bin' }), null);
+  const current = dirname(process.execPath);
+  const env = { PATH: '/bin', OPENPLANR_MINIMUM_NODE_BIN: current };
+  assert.equal(minimumNodePath(process.versions.node, env), `${current}${delimiter}/bin`);
+  assert.throws(() => minimumNodePath('1.2.3', env), /bin folder of Node\.js 1\.2\.3/u);
+});
+
+test('a build step the local run would leave out fails the plan', () => {
+  const building = (edit) => {
+    const changed = structuredClone(workflow);
+    edit(changed.jobs.build);
+    return changed;
+  };
+  assert.throws(
+    () =>
+      planLocalCi(
+        building(({ steps }) => steps.push({ run: 'node scripts/stamp.mjs' })),
+        24,
+      ),
+    /build step .* runs "node scripts\/stamp\.mjs", which the local run ignores/u,
+  );
+  assert.throws(
+    () =>
+      planLocalCi(
+        building(({ steps }) => steps.push({ if: 'always()', run: 'true' })),
+        24,
+      ),
+    /build step \(true\) sets if, which the local run ignores/u,
+  );
+  assert.throws(
+    () =>
+      planLocalCi(
+        building((job) => {
+          job.if = 'always()';
+        }),
+        24,
+      ),
+    /build sets if, strategy or needs/u,
+  );
 });
 
 test('GitHub-only checks are named in the plan and never replayed', () => {
