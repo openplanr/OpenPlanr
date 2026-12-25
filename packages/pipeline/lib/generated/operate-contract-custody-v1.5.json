@@ -58,7 +58,7 @@
       "path": "lib/dashboard/operate-review-workspace-projection-v2.d.mts",
       "kind": "declaration",
       "legacySha256": "4dcbeecdc1bf417cf2c158866cbac032de60964f463a9ffc04ea3823434829ea",
-      "sha256": "c3699081e05c6e02c1fa7a9e570823c01f684451308151755cf8e7c7e6a96e20",
+      "sha256": "77ac0b32dc2e36c71da633eedffc4201d94cc567a69d2c46d84ff7726a32cd14",
       "custody": "canonical-protocol-dashboard-runtime",
       "source": "packages/protocol/lib/dashboard/operate-review-workspace-projection-v2.d.mts"
     },
@@ -170,7 +170,7 @@
       "path": "lib/operate/runtime-foundation.d.mts",
       "kind": "declaration",
       "legacySha256": "661445ec536b64daabb043faaf056873b2cdd97cba7397be6c0a2a0dbbf99ccd",
-      "sha256": "03f2be0636e7eb082df73722fd8428a63015f24e005ea99edf893cb2887a74bb",
+      "sha256": "58307bd3002f8337e8a0dce3bc82bf5c395cada22672e52b9a0749e05186434a",
       "custody": "canonical-operate-domain-projection",
       "source": "packages/operate/lib/operate/runtime-foundation.d.mts"
     },

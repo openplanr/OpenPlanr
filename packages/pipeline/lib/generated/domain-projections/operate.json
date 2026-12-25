@@ -145,7 +145,7 @@
     {
       "source": "packages/operate/lib/operate/evidence-v2.d.mts",
       "target": "lib/operate/evidence-v2.d.mts",
-      "sha256": "0cb70e5c0837a910abe8270f1116d53e4a041334298dad321365c80be6351896",
+      "sha256": "c2d8f593918448a3a93f215b0e2382cfb12d55c270b70c381d7fd7e2ddc11963",
       "mode": "644"
     },
     {
@@ -157,7 +157,7 @@
     {
       "source": "packages/operate/lib/operate/execution-verification-v2.d.mts",
       "target": "lib/operate/execution-verification-v2.d.mts",
-      "sha256": "da253e564dfda87160fd3a86d91d8ac1840cacdec824cced7a22600ed2ca5d64",
+      "sha256": "6a2a6160823facf61b9730ee6216bb9b997a02680b6a0f4e49734cf31505799f",
       "mode": "644"
     },
     {
@@ -247,7 +247,7 @@
     {
       "source": "packages/operate/lib/operate/governed-recovery-v2.d.mts",
       "target": "lib/operate/governed-recovery-v2.d.mts",
-      "sha256": "193661bdce460bcebfaef8ff8b7c4fb09fda2d73fc4508f760ac5887f50037ec",
+      "sha256": "4ffbd9d1119aaaa6ce8fb4b4167e090b89690889cef0f4e593ddf10b1b87b6ec",
       "mode": "644"
     },
     {
@@ -445,7 +445,7 @@
     {
       "source": "packages/operate/lib/operate/result-packet-v2.d.mts",
       "target": "lib/operate/result-packet-v2.d.mts",
-      "sha256": "7d29008ebdcc469d722e077bdd85c0f59f005d9258233c849d3f4cb88867d2d6",
+      "sha256": "5c3570105792bb31eac90d1ed80c940f95e900ac7d75bba6205b4dbdee008f81",
       "mode": "644"
     },
     {
@@ -475,7 +475,7 @@
     {
       "source": "packages/operate/lib/operate/runtime-foundation.d.mts",
       "target": "lib/operate/runtime-foundation.d.mts",
-      "sha256": "03f2be0636e7eb082df73722fd8428a63015f24e005ea99edf893cb2887a74bb",
+      "sha256": "58307bd3002f8337e8a0dce3bc82bf5c395cada22672e52b9a0749e05186434a",
       "mode": "644"
     },
     {
@@ -547,7 +547,7 @@
     {
       "source": "packages/operate/lib/operate/scheduler-v2.d.mts",
       "target": "lib/operate/scheduler-v2.d.mts",
-      "sha256": "a196515ea9cf71d9b9f3b2b519847bdb4325d646aa2bea04e6a9c1f52c9300c9",
+      "sha256": "62f1210e3a3e267385082c6e13fbb1edca1c6c66d089ddd640067dcec66143c8",
       "mode": "644"
     },
     {
