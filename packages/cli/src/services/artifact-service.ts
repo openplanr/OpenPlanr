@@ -1,7 +1,7 @@
 import path from 'node:path';
 import type { ArtifactFrontmatter, ArtifactType, OpenPlanrConfig } from '../models/types.js';
 import { escapeRegExp } from '../utils/escape-regexp.js';
-import { ensureDir, listFiles, readFile, writeFile } from '../utils/fs.js';
+import { listFiles, readFile, writeFile } from '../utils/fs.js';
 import { logger } from '../utils/logger.js';
 import { parseMarkdown } from '../utils/markdown.js';
 import { slugify } from '../utils/slugify.js';
@@ -42,7 +42,6 @@ export async function createArtifact(
   data: Record<string, unknown>, // Pre-creation template data; id is generated below
 ): Promise<{ id: string; filePath: string }> {
   const dir = path.join(projectDir, getArtifactDir(config, type));
-  await ensureDir(dir);
 
   const prefixKey = type as keyof typeof config.idPrefix;
   const prefix = config.idPrefix[prefixKey] || type.toUpperCase();
