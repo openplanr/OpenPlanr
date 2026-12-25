@@ -8,6 +8,7 @@ import {
   prepareHostedArtifactDocument,
   validateArtifactBridgeMessage,
 } from '../lib/artifact/browser-sandbox.mjs';
+import { createArtifactEnvelope } from '../lib/artifact/envelope.mjs';
 
 const nonce = Buffer.alloc(32, 11).toString('base64url');
 const options = {
@@ -79,4 +80,24 @@ test('bridge rejects forged windows, origins, nonces and unsolicited request rep
     ).ok,
     true,
   );
+});
+test('unpaired low surrogates carried by a JSON envelope do not stop preparation', () => {
+  const lows = '\udc00\udc00';
+  const envelope = JSON.parse(
+    JSON.stringify(
+      createArtifactEnvelope({
+        artifacts: [
+          {
+            id: 'view',
+            title: 'View',
+            html: `<!doctype html><!--${lows}--><p title="${lows}">${lows}</p>`,
+            viewport: { width: 800, height: 600 },
+          },
+        ],
+      }),
+    ),
+  );
+  const { html } = prepareArtifactDocument({ ...options, html: envelope.artifacts[0].html });
+  assert.ok(html.includes(`<!--${lows}-->`));
+  assert.ok(html.includes(`<p title="${lows}">${lows}</p>`));
 });

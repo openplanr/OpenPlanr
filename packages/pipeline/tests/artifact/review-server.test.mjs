@@ -536,3 +536,17 @@ test('private review HTTP surfaces and failures consistently prevent indexing an
     assert.match(response.headers['cache-control'], /no-store/);
   }
 });
+
+test('an artifact with unpaired low surrogates is served', async () => {
+  const env = isolatedEnv();
+  const review = await startArtifactReview({
+    envelope: envelope({ html: '<!doctype html><p>before \udc00\udc00 after</p>' }),
+    env,
+    cwd: isolatedProject(env),
+    open: false,
+  });
+  const parts = urlParts(review.url);
+  const artifact = await request(parts.port, `${parts.base}artifacts/checkout`);
+  assert.equal(artifact.status, 200, artifact.body);
+  assert.match(artifact.body, /<p>before \ufffd\ufffd after<\/p>/u);
+});
