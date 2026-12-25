@@ -497,6 +497,60 @@ test('ambiguous srcset and active embedded SVG data fail closed', async (t) => {
   });
 });
 
+test('publication checks read markup written with entities inside an attribute', async (t) => {
+  const script = '&lt;svg&gt;&lt;script&gt;x&lt;/script&gt;&lt;/svg&gt;';
+  const credential = '&lt;b&gt;token=abcdefghij0123456789&lt;/b&gt;';
+  const icon = (label) =>
+    `<svg xmlns="http://www.w3.org/2000/svg" aria-label="${label}"><path d="M0 0h1v1z"/></svg>`;
+  const useIcon = '<img alt="" src="icon.svg">';
+  const { UNSAFE_HTML, REDACTION } = ARTIFACT_ERROR_CODES;
+  const refused = [
+    ['embedded SVG script', `<img src="data:image/svg+xml,${script}">`, UNSAFE_HTML],
+    [
+      'embedded SVG script with a quoted attribute',
+      '<img src="data:image/svg+xml,&lt;svg&gt;&lt;script/x=&quot;y&quot;&gt;x&lt;/script&gt;&lt;/svg&gt;">',
+      UNSAFE_HTML,
+    ],
+    ['sensitive value', '<p title="acme&lt;internal&gt;plan">x</p>', REDACTION],
+    ['credential', `<p title="${credential}">x</p>`, REDACTION],
+    ['packaged SVG script', useIcon, UNSAFE_HTML, icon(`data:image/svg+xml,${script}`)],
+    ['packaged SVG sensitive value', useIcon, REDACTION, icon('acme&lt;internal&gt;plan')],
+    ['packaged SVG credential', useIcon, REDACTION, icon(credential)],
+  ];
+  for (const [name, body, code, svg] of refused) {
+    await t.test(`refused: ${name}`, async () => {
+      const root = fixture();
+      if (svg) write(root, 'icon.svg', svg);
+      write(root, 'index.html', body);
+      await assert.rejects(
+        bundleArtifact('index.html', { root, sensitiveValues: ['acme<internal>plan'] }),
+        expectCode(code),
+      );
+    });
+  }
+
+  const doubleEncoded = script.replaceAll('&', '&amp;');
+  const accepted = [
+    [
+      'harmless embedded SVG',
+      '<img src="data:image/svg+xml,&lt;svg&gt;&lt;path/&gt;&lt;/svg&gt;">',
+    ],
+    [
+      'credential placeholder',
+      '<textarea placeholder="\nTOKEN=<paste-your-long-key-here>\n"></textarea>',
+    ],
+    ['escaped markup in text', `<code>data:image/svg+xml,${script}</code>`],
+    ['double-encoded markup', `<img src="data:image/svg+xml,${doubleEncoded}">`],
+  ];
+  for (const [name, body] of accepted) {
+    await t.test(`accepted: ${name}`, async () => {
+      const root = fixture();
+      write(root, 'index.html', body);
+      await assert.doesNotReject(bundleArtifact('index.html', { root }));
+    });
+  }
+});
+
 test('valid multi-candidate srcset is rewritten once and remains below the output cap', async () => {
   const root = fixture();
   write(root, 'one.png', Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x01]));
