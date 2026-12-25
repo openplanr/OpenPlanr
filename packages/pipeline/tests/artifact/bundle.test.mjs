@@ -541,6 +541,10 @@ test('publication checks read markup written with entities inside an attribute',
     ],
     ['escaped markup in text', `<code>data:image/svg+xml,${script}</code>`],
     ['double-encoded markup', `<img src="data:image/svg+xml,${doubleEncoded}">`],
+    [
+      'long noncharacter run beside many brackets',
+      `<p title="${'>'.repeat(20_000)}">${'\uFDD0'.repeat(20_000)}</p>`,
+    ],
   ];
   for (const [name, body] of accepted) {
     await t.test(`accepted: ${name}`, async () => {

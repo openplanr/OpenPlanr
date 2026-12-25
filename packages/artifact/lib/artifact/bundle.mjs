@@ -547,24 +547,27 @@ function assertSafeEmbeddedSvgDataUris(text, label) {
   }
 }
 
+// Two low surrogates in a row cannot occur in text decoded from UTF-8.
+const INSPECTED_LT = '\uDC00\uDC01';
+const INSPECTED_GT = '\uDC00\uDC02';
+const INSPECTION_TREE_ADAPTER = {
+  ...defaultTreeAdapter,
+  getAttrList: (node) =>
+    node.attrs.map((attr) => ({
+      ...attr,
+      value: attr.value.replaceAll('<', INSPECTED_LT).replaceAll('>', INSPECTED_GT),
+    })),
+};
+
 /**
  * Serialized markup with `<` and `>` left raw in attributes.
  * The publication checks match markup, which the serializer escapes there.
  */
 function serializeForInspection(root) {
-  const markup = serialize(root);
-  let mark = '\uFDD0';
-  while (markup.includes(mark)) mark += mark;
-  const treeAdapter = {
-    ...defaultTreeAdapter,
-    getAttrList: (node) =>
-      node.attrs.map((attr) => ({
-        ...attr,
-        value: attr.value.replaceAll('<', `${mark}l`).replaceAll('>', `${mark}g`),
-      })),
-  };
   return normalizeUtf8Text(
-    serialize(root, { treeAdapter }).replaceAll(`${mark}l`, '<').replaceAll(`${mark}g`, '>'),
+    serialize(root, { treeAdapter: INSPECTION_TREE_ADAPTER })
+      .replaceAll(INSPECTED_LT, '<')
+      .replaceAll(INSPECTED_GT, '>'),
   );
 }
 
