@@ -6,6 +6,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { AdapterError } from './adapters/generic.mjs';
 import { safeAdapterDetails } from './adapters/native.mjs';
 import { verifiedHelper } from './helper-snapshot.mjs';
+import { delegateIntegrationCommand } from './integrate.mjs';
 import {
   handoffPresentation,
   implementationReport,
@@ -345,8 +346,41 @@ async function closeCommand(input) {
 }
 
 async function executionCommand(action, input) {
+  if (input.reviewOnCompletion !== undefined && typeof input.reviewOnCompletion !== 'boolean') {
+    throw new DelegateRunError(
+      'E_DELEGATE_INPUT',
+      'reviewOnCompletion must be a boolean.',
+      input.runId,
+    );
+  }
   const outcome =
     action === 'dispatch' ? await dispatchDelegateRun(input) : await resumeDelegateRun(input);
+  if (input.reviewOnCompletion && outcome.result?.status === 'completed') {
+    const { runId, record } = outcome;
+    let review;
+    try {
+      review = await delegateIntegrationCommand('review', {
+        runId,
+        runDirectory: input.runDirectory,
+      });
+    } catch (error) {
+      const failure = delegateFailure(error);
+      throw new DelegateRunError(failure.code, failure.message, runId, {
+        ...failure.details,
+        nextAction:
+          'Execution completed. Inspect the retained run and retry integrate review without dispatching again.',
+      });
+    }
+    return {
+      runId,
+      status: outcome.status,
+      backendSessionId: record.backendSessionId,
+      review,
+      nextAction: review.ready
+        ? 'Inspect the diff at the returned revisions. If accepted, run integrate apply with reviewedTip set to review.diff.tip and independent checks; otherwise resume this run with a correction.'
+        : review.presentation.nextAction,
+    };
+  }
   return {
     runId: outcome.runId,
     status: outcome.status,

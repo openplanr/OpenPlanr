@@ -660,7 +660,7 @@
       "source": "skills/planr-delegate/openplanr.skill.json",
       "entrypoint": "skills/planr-delegate/SKILL.md",
       "description": "Coordinate an explicitly requested implementation with Claude Code, Codex or Cursor, then independently review and integrate its observed changes. Use when the user asks another coding agent to implement.",
-      "sourceDigest": "sha256:23135090d2bad29ea803a2a0633da1a02826a58093a8916ca205dcabe8f3655d",
+      "sourceDigest": "sha256:f78659a17b60543a6def7525283642cb6691df5c7ad992dd9c94a3e3a1cb801d",
       "resources": [
         {
           "path": "agents/openai.yaml",
@@ -694,7 +694,7 @@
             "cursor"
           ],
           "executable": false,
-          "digest": "sha256:89de15960cbcb406a1ada6432e8a4ed5f61dcd96d95b034531bbfad258ee304a"
+          "digest": "sha256:0c50ef2bb56f1cc5f0a12321d9d69caee0e506bc5f8a2c09dd2c135c7b18999a"
         },
         {
           "path": "references/integration-review.md",
@@ -730,7 +730,7 @@
             "cursor"
           ],
           "executable": false,
-          "digest": "sha256:29557d1d253bce98b673b63db0623fcded6226d2e1dedd1d7f235e63dc7c432d"
+          "digest": "sha256:71a49a5f86526124fd901c74677b0c0f5526fbaf92b6ff1c67a16b1d9002027f"
         },
         {
           "path": "references/operator-guide.md",

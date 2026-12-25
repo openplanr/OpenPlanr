@@ -227,13 +227,24 @@ async function integrationCommandLocked(action, input, record) {
         },
         { directory: input.runDirectory },
       );
-    const review = { runId: input.runId, ...publicReview(observed) };
+    const review = {
+      runId: input.runId,
+      ...publicReview(observed),
+      ...(observed.ready
+        ? { diff: { cwd: custody.worktreePath, base: observed.base, tip: observed.tip } }
+        : {}),
+    };
     return { ...review, presentation: reviewPresentation(review) };
   }
   if (!record.reviewedPatch?.digest)
     throw new IntegrationError(
       'E_INTEGRATION_REVIEW_REQUIRED',
       'Review the exact delegate patch before apply.',
+    );
+  if (input.reviewedTip !== undefined && input.reviewedTip !== record.reviewedPatch.digest)
+    throw new IntegrationError(
+      'E_INTEGRATION_REVIEW_DRIFT',
+      'The latest reviewed tip differs from the one accepted by the caller. Inspect the current review before applying.',
     );
   if (
     record.verification?.status === 'blocked' &&

@@ -171,6 +171,75 @@ let input='';process.stdin.on('data',chunk=>input+=chunk);process.stdin.on('end'
   };
 }
 
+test('dispatch and resume can return the exact reviewed diff before acceptance', async (t) => {
+  const f = await fixture(t);
+  const { runId } = await f.prepare();
+  const input = { runId, runDirectory: f.runDirectory, env: f.env, reviewOnCompletion: true };
+
+  const tips = [];
+  for (const [action, expected] of [
+    ['dispatch', 'implemented'],
+    ['resume', 'corrected'],
+  ]) {
+    const result = await delegateRunnerCommand(action, {
+      ...input,
+      ...(action === 'resume' ? { correction: 'Change implemented to corrected.' } : {}),
+    });
+    assert.equal(result.status, 'completed');
+    assert.equal(result.review.ready, true);
+    const { cwd, base, tip } = result.review.diff;
+    tips.push(tip);
+    assert.match(
+      execFileSync('git', ['diff', base, tip, '--'], { cwd, encoding: 'utf8' }),
+      new RegExp(`^\\+${expected}$`, 'm'),
+    );
+    assert.equal(await readFile(join(f.root, 'source.txt'), 'utf8'), 'base\n');
+  }
+  const apply = (reviewedTip) =>
+    delegateIntegrationCommand('apply', { ...input, reviewedTip, checks: passingCheck });
+  await assert.rejects(apply(tips[0]), { code: 'E_INTEGRATION_REVIEW_DRIFT' });
+  assert.equal(await readFile(join(f.root, 'source.txt'), 'utf8'), 'base\n');
+  assert.equal((await apply(tips[1])).status, 'completed');
+  assert.equal(await readFile(join(f.root, 'source.txt'), 'utf8'), 'corrected\n');
+});
+
+test('a rejected correction cannot review the previous completion', async (t) => {
+  const f = await fixture(t);
+  const { runId } = await f.prepare();
+  const input = { runId, runDirectory: f.runDirectory, env: f.env };
+  assert.equal((await delegateRunnerCommand('dispatch', input)).status, 'completed');
+  const result = await delegateRunnerCommand('resume', {
+    ...input,
+    env: { ...f.env, OPENAI_BASE_URL: 'https://different.example.test' },
+    correction: 'Correct the implementation.',
+    reviewOnCompletion: true,
+  });
+  assert.equal(result.diagnostic.code, 'E_DELEGATE_PROFILE_CHANGED');
+  assert.equal(result.review, undefined);
+  assert.equal(
+    (await readRunRecord(runId, { directory: f.runDirectory })).reviewedPatch,
+    undefined,
+  );
+});
+
+test('a denied dispatch with automatic review retains the attention state', async (t) => {
+  const f = await fixture(t, 'codex', 'denied');
+  const { runId } = await f.prepare();
+  const input = { runId, runDirectory: f.runDirectory, env: f.env };
+  await assert.rejects(
+    delegateRunnerCommand('dispatch', { ...input, reviewOnCompletion: 'true' }),
+    { code: 'E_DELEGATE_INPUT' },
+  );
+  const result = await delegateRunnerCommand('dispatch', { ...input, reviewOnCompletion: true });
+  assert.equal(result.status, 'blocked');
+  assert.equal(result.review, undefined);
+  assert.equal(result.record.backendSessionId, 'native-session');
+  assert.equal(
+    (await readRunRecord(runId, { directory: f.runDirectory })).reviewedPatch,
+    undefined,
+  );
+});
+
 for (const kind of ['claude', 'codex', 'cursor']) {
   test(`${kind}: fresh native onboarding, complete ignored context, plain completion, exact continuation and owned cleanup`, async (t) => {
     const f = await fixture(t, kind);
@@ -205,6 +274,15 @@ for (const kind of ['claude', 'codex', 'cursor']) {
     ])
       assert.deepEqual(call.secrets, [], `${phase} child received a token or key`);
     assert.match(calls[0].input, /ordered|INDEX|index/i);
+    const index = JSON.parse(
+      await readFile(join(prepared.record.runPath, 'capsule/readable/index.json'), 'utf8'),
+    );
+    assert.equal(
+      index.handoff.request,
+      'Implement source.txt using ignored.md and binding instructions.',
+    );
+    assert.match(calls[0].input, /directly from this one read/);
+    assert.ok(!calls[1].input.includes(index.handoff.request));
     assert.ok(!calls[1].input.includes('capsule.json'), 'resume does not resend full context');
     const writeFlags = {
       claude: ['--permission-mode', 'acceptEdits'],
@@ -373,6 +451,79 @@ test('optional native profiles have no renewal and legacy profile bytes remain u
   });
 });
 
+test('Codex leaves selected profiles native-managed even when the default provider is explicit', async (t) => {
+  const configDir = await mkdtemp(join(tmpdir(), 'planr-codex-profile-'));
+  t.after(() => rm(configDir, { recursive: true, force: true }));
+  const providers = `[model_providers.local]
+name = "Local"
+base_url = "http://127.0.0.1:1234/v1"
+[model_providers.remote]
+name = "Remote"
+base_url = "https://remote.example/v1"`;
+  for (const [selector, fallback, override, expected] of [
+    ['profile = "ci"', 'local', 'remote', 'native-managed'],
+    ['"profile" = "ci"', 'remote', 'local', 'native-managed'],
+    ["'profile' = 'ci'", 'local', 'remote', 'native-managed'],
+    ['"pro\\u0066ile" = "ci"', 'local', 'remote', 'native-managed'],
+    ['"pro\\x66ile" = "ci"', 'remote', 'local', 'native-managed'],
+    ['\uFEFFprofile = "ci"', 'local', 'remote', 'native-managed'],
+    ['profile = "missing"', 'local', 'remote', 'native-managed'],
+    ['# profile = "ci"', 'local', 'remote', 'local'],
+    ['', 'remote', 'local', 'external'],
+  ]) {
+    await t.test(`${selector || 'no profile'} with ${fallback} default`, async () => {
+      await writeFile(
+        join(configDir, 'config.toml'),
+        `${selector}\nmodel_provider = "${fallback}"\n${providers}\n[profiles.ci]\nmodel_provider = "${override}"\n`,
+      );
+      const env = { OPENAI_BASE_URL: 'https://explicit.example/v1' };
+      assert.equal(
+        (await resolveCodexDestination({ configDir }, env)).origin,
+        'https://explicit.example',
+      );
+      assert.equal((await resolveCodexDestination({ configDir }, {})).class, expected);
+    });
+  }
+  for (const [table, key, provider, origin] of [
+    ['model_providers.local.http_headers', 'profile', 'local', 'http://127.0.0.1:1234'],
+    ['mcp_servers.example.env', '"profile"', 'local', 'http://127.0.0.1:1234'],
+    ['mcp_servers."other".env', "'profile'", 'remote', 'https://remote.example'],
+  ]) {
+    await t.test(`unrelated ${table} key preserves ${provider}`, async () => {
+      await writeFile(
+        join(configDir, 'config.toml'),
+        `model_provider = "${provider}"\n[${table}] # settings\n${key} = "ci"\n${providers}\n`,
+      );
+      assert.equal((await resolveCodexDestination({ configDir }, {})).origin, origin);
+    });
+  }
+  for (const [fallback, override] of [
+    ['local', 'remote'],
+    ['remote', 'local'],
+  ]) {
+    for (const [label, selector] of [
+      ['nested array', 'matrix = [\n  [1, 2]\n]\n"profile" = "ci"'],
+      ['table-like array', 'matrix = [ # ]\n  ["]#"],\n  [true]\n]\nprofile = "ci"'],
+      ['escaped key after array', 'matrix = [\n  [1]\n]\n"pro\\u0066ile" = "ci"'],
+      ['line separator', '# comment\u2028[example]\nprofile = "ci"'],
+      ['paragraph separator', "# comment\u2029[example]\n'profile' = 'ci'"],
+    ]) {
+      await t.test(`${label} with ${fallback} default`, async () => {
+        await writeFile(
+          join(configDir, 'config.toml'),
+          `model_provider = "${fallback}"\n${selector}\n${providers}\n[profiles.ci]\nmodel_provider = "${override}"\n`,
+        );
+        assert.equal((await resolveCodexDestination({ configDir }, {})).class, 'native-managed');
+      });
+    }
+  }
+  await writeFile(
+    join(configDir, 'config.toml'),
+    `# comment\u2028model_provider = "local"\n${providers}\n`,
+  );
+  assert.equal((await resolveCodexDestination({ configDir }, {})).class, 'native-managed');
+});
+
 test('diagnostics never infer an inactive provider and local model health remains diagnostic', async (t) => {
   const f = await fixture(t);
   const config = join(f.base, '.codex');
@@ -384,9 +535,26 @@ test('diagnostics never infer an inactive provider and local model health remain
   assert.equal((await resolveCodexDestination(f.profile, f.env)).class, 'native-managed');
   await writeFile(
     join(config, 'config.toml'),
-    'model_provider="local"\n[model_providers.local]\nbase_url="http://127.0.0.1:1234/v1"\n',
+    'model_provider="local"\n[model_providers.local]\nname="Local"\nbase_url="http://127.0.0.1:1234/v1"\n[model_providers.other]\nbase_url="https://other.example/v1"\n',
   );
   assert.equal((await resolveCodexDestination(f.profile, f.env)).class, 'local');
+  await writeFile(
+    join(config, 'config.toml'),
+    'model_provider="local"\n[model_providers.local]\nname="Local"\n[model_providers.other]\nbase_url="http://127.0.0.1:1234/v1"\n',
+  );
+  assert.equal((await resolveCodexDestination(f.profile, f.env)).class, 'native-managed');
+  await writeFile(
+    join(config, 'config.toml'),
+    `model_provider="team's"\n[model_providers.team]\nname="Team"\nbase_url="http://localhost:1234/v1"\n[model_providers."team's"]\nbase_url="https://active.example/v1"\n`,
+  );
+  assert.equal((await resolveCodexDestination(f.profile, f.env)).origin, 'https://active.example');
+  for (const delimiter of ['"""', "'''"]) {
+    await writeFile(
+      join(config, 'config.toml'),
+      `model_provider="local"\n[model_providers.local]\nname=${delimiter}Example\nbase_url="http://localhost:1234/v1"\n${delimiter}\nbase_url="https://active.example/v1"\n`,
+    );
+    assert.equal((await resolveCodexDestination(f.profile, f.env)).class, 'native-managed');
+  }
   const readiness = nativeReadiness({ class: 'local' }, { status: 'unreachable' });
   assert.equal(readiness.dispatchable, true);
   assert.equal(readiness.diagnosticOnly, true);

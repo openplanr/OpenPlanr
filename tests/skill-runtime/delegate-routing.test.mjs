@@ -85,6 +85,10 @@ test('Claude and Codex installed routers and Ship expose only the opt-in handoff
       /ask the user before adding either flag/u,
     );
     assert.match(delegate, /openplanr delegate probe --json/u);
+    assert.match(delegate, /Which runtime or profile should handle this task\?/u);
+    assert.match(delegate, /Another runtime[\s\S]*`result\.host\.engines`/u);
+    assert.match(delegate, /Another profile on this runtime[\s\S]*`result\.profiles`/u);
+    assert.match(delegate, /exact selected profile name to both probe and prepare/u);
     assert.match(delegate, /local-model ones included/u);
     assert.match(delegate, /`result\.profiles`/u);
     assert.match(delegate, /`kind`/u);
