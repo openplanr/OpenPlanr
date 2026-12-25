@@ -1,9 +1,12 @@
+import { isUtf8 } from 'node:buffer';
 import { createHash } from 'node:crypto';
 import { lstat, mkdir, readdir, readFile, realpath, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { classifyCredentials, credentialSyntax, resolveFindings } from './credentials.mjs';
 
 export const CAPSULE_SCHEMA_VERSION = '1.0.0';
+
+const SMALL_INDEX_BYTES = 8 * 1024;
 
 const DEFAULT_LIMITS = Object.freeze({
   maxFiles: 256,
@@ -800,7 +803,10 @@ export function previewContextCapsule(capsule) {
   };
 }
 
-export async function writeContextCapsule(capsule, { directory, repositoryRoot }) {
+export async function writeContextCapsule(
+  capsule,
+  { directory, repositoryRoot, singleRead = false },
+) {
   previewContextCapsule(capsule);
   if (!directory || !repositoryRoot)
     throw new CapsuleError(
@@ -827,7 +833,8 @@ export async function writeContextCapsule(capsule, { directory, repositoryRoot }
       'E_CAPSULE_OUTPUT',
       'A private capsule cannot be written inside the source repository.',
     );
-  const mirror = decodedMirror(capsule);
+  const version = singleRead ? 2 : 1;
+  const mirror = decodedMirror(capsule, version);
   const mirrorRoot = join(physical, 'readable');
   await mkdir(mirrorRoot, { mode: 0o700 });
   for (const entry of mirror) {
@@ -836,7 +843,7 @@ export async function writeContextCapsule(capsule, { directory, repositoryRoot }
     await writeFile(target, entry.bytes, { flag: 'wx', mode: 0o600 });
   }
   capsule.mirror = {
-    version: 1,
+    version,
     files: mirror.map(({ path, bytes }) => ({
       path,
       bytes: bytes.length,
@@ -852,7 +859,41 @@ function mirrorDigest(bytes) {
   return createHash('sha256').update(bytes).digest('hex');
 }
 
-function decodedMirror(capsule) {
+function singleReadIndex(index, capsule, files) {
+  if (!capsule.readingOrder) return;
+  const requiredBytes = capsule.inventory.reduce(
+    (sum, file) => sum + (file.required ? file.bytes : 0),
+    0,
+  );
+  if (requiredBytes + Buffer.byteLength(capsule.request ?? '') > SMALL_INDEX_BYTES) return;
+  const entries = new Map(index.inventory.map((entry) => [entry.readablePath, entry]));
+  const contents = new Map(files.map((file) => [file.path, file.bytes]));
+  const inventory = [];
+  for (const path of capsule.readingOrder) {
+    const entry = entries.get(path);
+    if (!entry) return;
+    entries.delete(path);
+    if (!entry.required) {
+      inventory.push(entry);
+      continue;
+    }
+    const bytes = contents.get(path);
+    if (
+      !bytes ||
+      !isUtf8(bytes) ||
+      bytes.some((byte) => byte === 127 || (byte < 32 && byte !== 9 && byte !== 10 && byte !== 13))
+    )
+      return;
+    inventory.push({ ...entry, content: bytes.toString('utf8') });
+  }
+  if (entries.size) return;
+  const view = Buffer.from(
+    `${JSON.stringify({ ...index, inventory, handoff: { brief: capsule.brief, request: capsule.request } })}\n`,
+  );
+  if (view.length <= SMALL_INDEX_BYTES) return view;
+}
+
+function decodedMirror(capsule, version) {
   const files = capsule.files.map((file) => {
     if (!/^[a-z][a-z0-9-]*$/u.test(file.repositoryKey))
       throw new CapsuleError('E_CAPSULE_MIRROR', 'Invalid repository key in decoded context.');
@@ -865,28 +906,23 @@ function decodedMirror(capsule) {
     path: 'request.md',
     bytes: Buffer.from(`${capsule.brief}\n\n${capsule.request ?? ''}\n`, 'utf8'),
   });
+  const index = {
+    kind: 'openplanr-readable-delegation-context',
+    version: 1,
+    mode: capsule.mode,
+    selector: capsule.selector,
+    request: 'request.md',
+    inventory: capsule.inventory.map((file) => ({
+      ...file,
+      readablePath: `${file.repositoryKey}/${file.path}`,
+    })),
+    omissions: capsule.omissions,
+    ...(capsule.readingOrder ? { readingOrder: capsule.readingOrder } : {}),
+  };
+  const compact = version === 2 ? singleReadIndex(index, capsule, files) : undefined;
   files.push({
     path: 'index.json',
-    bytes: Buffer.from(
-      `${JSON.stringify(
-        {
-          kind: 'openplanr-readable-delegation-context',
-          version: 1,
-          mode: capsule.mode,
-          selector: capsule.selector,
-          request: 'request.md',
-          inventory: capsule.inventory.map((file) => ({
-            ...file,
-            readablePath: `${file.repositoryKey}/${file.path}`,
-          })),
-          omissions: capsule.omissions,
-          ...(capsule.readingOrder ? { readingOrder: capsule.readingOrder } : {}),
-        },
-        null,
-        2,
-      )}\n`,
-      'utf8',
-    ),
+    bytes: compact ?? Buffer.from(`${JSON.stringify(index, null, 2)}\n`),
   });
   return files;
 }
@@ -894,14 +930,14 @@ function decodedMirror(capsule) {
 // The serialized capsule covers this manifest; verify decoded files before any launch.
 export async function validateContextMirror(capsulePath, capsule) {
   if (!capsule.mirror) return { status: 'not-present', directory: null };
-  const expected = decodedMirror(capsule);
+  const expected = decodedMirror(capsule, capsule.mirror.version);
   const manifest = expected.map(({ path, bytes }) => ({
     path,
     bytes: bytes.length,
     digest: mirrorDigest(bytes),
   }));
   if (
-    capsule.mirror.version !== 1 ||
+    ![1, 2].includes(capsule.mirror.version) ||
     JSON.stringify(capsule.mirror.files) !== JSON.stringify(manifest)
   )
     throw new CapsuleError(

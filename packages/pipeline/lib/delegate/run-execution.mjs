@@ -66,8 +66,15 @@ const STRUCTURED_RESULT_INSTRUCTIONS = [
 function runPrompt(record) {
   return [
     `Implement the task in the readable private context at ${join(record.runPath, 'capsule', 'readable', 'index.json')}.`,
-    'Use the index readingOrder: instructions and requirements, then relevant implementation/tests; optional references are available when needed. Read each required file once from the mirror, using the worktree for edits and additional investigation.',
-    `Read ${join(record.runPath, 'capsule', 'readable', 'request.md')} and every required file in that index before editing.`,
+    ...(record.backend === 'generic'
+      ? [
+          'Use the index readingOrder: instructions and requirements, then relevant implementation/tests; optional references are available when needed. Read each required file once from the mirror, using the worktree for edits and additional investigation.',
+          `Read ${join(record.runPath, 'capsule', 'readable', 'request.md')} and every required file in that index before editing.`,
+        ]
+      : [
+          'If the index contains handoff, use its request and the complete required inventory content directly from this one read. Use the worktree for edits. Optional files are available by readablePath when needed.',
+          `Otherwise read ${join(record.runPath, 'capsule', 'readable', 'request.md')} and each required file in readingOrder before editing.`,
+        ]),
     `The integrity-covered capsule is at ${record.capsulePath}; read decoded context files directly with permitted inspection tools; no base64 decoding is needed.`,
     `Edit only the detached worktree at ${record.worktreePath}.`,
     ...(record.integrationScopePaths?.length
