@@ -184,6 +184,12 @@ describe('root release proof and public package artifacts', () => {
       });
     });
 
+    it('plans only in this repository and while publishing is switched on', () => {
+      expect(plan.if).toBe(
+        "github.repository == 'openplanr/OpenPlanr' && vars.NPM_PUBLISH_ENABLED == 'true'",
+      );
+    });
+
     it('keeps every waiting run while one waits for approval', () => {
       expect(workflow.concurrency).toEqual({
         group: 'npm-release',
