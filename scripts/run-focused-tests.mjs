@@ -22,6 +22,7 @@ const steps = Object.freeze([
       'tests/ecosystem-root/studio-style-compiler.test.mjs',
       'tests/ecosystem-root/ecosystem-generation.test.mjs',
       'tests/ecosystem-root/diagram-onboarding.test.mjs',
+      'tests/ecosystem-root/goal-guide.test.mjs',
       'tests/ecosystem-root/plugin-manifest-versions.test.mjs',
       'tests/ecosystem-root/ecosystem-schema.test.mjs',
       'tests/release-train/plan.test.mjs',
