@@ -1,5 +1,6 @@
 // A small repository with the real browser workflow, stub tools and a fake docker, for verify:pr tests.
 import { execFileSync, spawn } from 'node:child_process';
+import { once } from 'node:events';
 import {
   chmodSync,
   cpSync,
@@ -15,6 +16,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { setImmediate as nextTurn } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { dump, load } from 'js-yaml';
 import { DECIDING_FILES } from '../../../scripts/ci/verify-pr-source.mjs';
@@ -293,6 +295,24 @@ export class Fixture {
       child.on('close', (exit) => resolve({ exit, output, summary: this.summary(args[0]) }));
     });
     return { child, finished };
+  }
+
+  /** Calls `read` over and over while `script` runs with the stand-ins; gives its exit code. */
+  async readWhile(script, read) {
+    const child = spawn('bash', ['-e', '-c', script], {
+      env: this.environment(),
+      stdio: ['ignore', 'ignore', 'inherit'],
+    });
+    const closed = once(child, 'close');
+    try {
+      while (child.exitCode === null && child.signalCode === null) {
+        read();
+        await nextTurn();
+      }
+    } finally {
+      await closed;
+    }
+    return child.exitCode;
   }
 
   /** A run that posts its result. */
