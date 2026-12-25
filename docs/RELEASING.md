@@ -85,8 +85,10 @@ and the provenance and marketplace jobs skip themselves; publish and tag steps s
 
 ## Release train
 
-Publication is automated from `main`; the only hand-turned steps are merging the
-version PR and approving the `npm-release` environment once per release.
+Publication is automated from `main`. A maintainer verifies and merges the version PR,
+approves the `npm-release` environment once per release and, unless `MARKETPLACE_DIRECT_PUSH`
+is `true`, merges the marketplace PR. While Nightly is disabled, the
+maintainer also runs the suites listed under [Nightly suites](#nightly-suites).
 
 1. **Version PR.** `version-pr.yml` runs on every push to `main`. When changesets are
    pending it opens or refreshes `chore(release): version packages` (branch
@@ -122,7 +124,8 @@ version PR and approving the `npm-release` environment once per release.
    packages or one named package and version, with the same gates. Use it too when `[skip ci]`
    in a commit message kept the workflow from starting.
 
-One run publishes at a time, and later ones wait for it, also while it waits for its approval. To
+One run publishes at a time, and later ones wait for it, also while it waits for its approval. At most
+100 runs wait; GitHub cancels further ones and does not guarantee the order of the waiting ones. To
 repeat a run that failed or was cancelled, use `gh run rerun <run id>` within 30 days; it publishes
 the same commit after the same checks. The next push to `main` also publishes what is still pending,
 unless it adds a changeset: `plan` fails while a version waits for npm and a changeset is pending.
@@ -142,9 +145,9 @@ gh workflow run release-proof.yml --ref changeset-release/main
 ```
 
 They cover the CLI integration suites, the packed proofs on Node.js 22 and 24 and the dependency
-audit. These stay unproven: the Node.js 22 contributor suites, the packed proofs on Node.js 26, CLI
-coverage, Firefox and WebKit, the timing traces, and the published-package first runs on Linux and
-Windows.
+audit. These stay unproven: the Node.js 22 contributor suites, the packed proofs on Node.js 26, the
+landing custody tests on Node.js 22 and 26, CLI coverage, Firefox and WebKit, the stuck browser
+launch test, the timing traces, and the published-package first runs on Linux and Windows.
 
 ## Versions and cadence
 
