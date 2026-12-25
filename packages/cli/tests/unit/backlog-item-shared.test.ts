@@ -606,15 +606,7 @@ describe('backlog scheduling and files', () => {
       'src/a.ts',
       'src/b.ts',
     ]);
-    for (const value of [
-      'src/a.ts',
-      [12],
-      ['../a.ts'],
-      ['/a.ts'],
-      ['src/a.ts:12'],
-      ['Fix the callback failures'],
-      ['src/a.ts', 'path with spaces/file.ts'],
-    ]) {
+    for (const value of ['src/a.ts', [12], ['../a.ts'], ['/a.ts'], ['src/a.ts:12']]) {
       expect(() => backlog.normalizeBacklogFiles(value)).toThrow(/files/);
     }
   });
@@ -664,35 +656,104 @@ describe('backlog scheduling and files', () => {
     'src/a.ts:12',
     'src/a.ts:12:3',
     'src/a.ts:12-20',
-    'Fix the callback failures',
-    'path with spaces/file.ts',
     '',
     12,
   ])('rejects invalid file %s', (file) => {
     expect(() => backlogFields({ title: 'Item', files: [file] })).toThrow(/files/);
   });
 
-  it('rejects a trailing description swallowed by variadic --files', async () => {
+  it.each([
+    ['with --title', ['--title', 'Callback failures'], prose],
+    ['without a title', [], prose],
+    ['holding a URL', ['--title', 'Callback failures'], 'See https://example.test/retry for it'],
+  ])(
+    'rejects a trailing description swallowed by variadic --files: %s',
+    async (_case, title, text) => {
+      const dir = project();
+      await initProject(dir);
+      await expect(
+        cli(dir, 'backlog', 'add', ...title, '--files', 'src/a.ts', text),
+      ).rejects.toMatchObject({
+        code: 'E_BACKLOG_INVALID',
+        message: `A --files entry contains spaces and is not an existing path in this project: "${text}"`,
+        recovery: expect.stringContaining(
+          'Put the description before --files or after --, and pass --title:',
+        ),
+      });
+      expect(
+        readdirSync(path.join(dir, '.planr/backlog')).filter((name) => name.endsWith('.md')),
+      ).toEqual([]);
+    },
+  );
+
+  it('rejects prose swallowed by update --files without writing', async () => {
     const dir = project();
     await initProject(dir);
+    await cli(dir, 'backlog', 'add', 'Item', '--files', 'src/a.ts');
+    const before = backlogFile(dir, 'BL-001');
     await expect(
-      cli(
-        dir,
-        'backlog',
-        'add',
-        '--title',
-        'Callback failures',
-        '--files',
-        'src/a.ts',
-        'Check callback failures when users click retry',
-      ),
+      cli(dir, 'backlog', 'update', 'BL-001', '--files', 'src/b.ts', prose),
     ).rejects.toMatchObject({
       code: 'E_BACKLOG_INVALID',
-      message: expect.stringMatching(/without spaces|description before --files/u),
+      message: `A --files entry contains spaces and is not an existing path in this project: "${prose}"`,
+      recovery: expect.stringContaining('Pass only paths to --files.'),
     });
-    expect(
-      readdirSync(path.join(dir, '.planr/backlog')).filter((name) => name.endsWith('.md')),
-    ).toEqual([]);
+    expect(backlogFile(dir, 'BL-001')).toBe(before);
+  });
+
+  it('accepts an existing path with a space in --files', async () => {
+    const dir = project();
+    await initProject(dir);
+    mkdirSync(path.join(dir, 'docs'));
+    writeFileSync(path.join(dir, 'docs/My File.md'), '');
+    await cli(dir, 'backlog', 'add', 'Item', '--files', './docs/My File.md', 'src/a.ts');
+    expect(backlogFile(dir, 'BL-001')).toContain('files: ["docs/My File.md", "src/a.ts"]');
+    await cli(dir, 'backlog', 'update', 'BL-001', '--files', 'docs\\My File.md');
+    expect(backlogFile(dir, 'BL-001')).toContain('files: ["docs/My File.md"]');
+  });
+
+  it('still refuses an existing path with a space outside the project', async () => {
+    const dir = project();
+    await initProject(dir);
+    writeFileSync(path.join(dir, 'My File.md'), '');
+    const nested = path.join(dir, 'nested');
+    await initProject(nested);
+    await expect(
+      cli(nested, 'backlog', 'add', 'Item', '--files', '../My File.md'),
+    ).rejects.toMatchObject({
+      code: 'E_BACKLOG_INVALID',
+      message: expect.stringContaining('must be a repo-relative path'),
+    });
+  });
+
+  it('lists and filters an existing item whose file has a space', async () => {
+    const dir = project();
+    await initProject(dir);
+    writeFileSync(
+      path.join(dir, '.planr/backlog/BL-001-item.md'),
+      renderBacklogItem(
+        'BL-001',
+        { ...backlogFields({ title: 'Item' }), files: ['docs/My File.md'] },
+        '2026-11-08',
+      ),
+    );
+    for (const flags of [[], ['--files', 'docs/My File.md']]) {
+      printed = [];
+      await cli(dir, 'backlog', 'list', '--json', ...flags);
+      expect(JSON.parse(printed.join(''))).toMatchObject({
+        items: [{ id: 'BL-001', files: ['docs/My File.md'] }],
+        warnings: [],
+      });
+    }
+  });
+
+  it('accepts a path with a space in JSON --data without checking the file', async () => {
+    const dir = project();
+    await initProject(dir);
+    const data = path.join(dir, 'input.json');
+    writeFileSync(data, JSON.stringify({ title: 'Item', files: ['docs/My File.md'] }));
+    await cli(dir, 'backlog', 'add', '--data', data);
+    expect(backlogFile(dir, 'BL-001')).toContain('files: ["docs/My File.md"]');
   });
 
   it('keeps the description when -- ends the --files list', async () => {

@@ -223,11 +223,15 @@ openplanr backlog list --open --no-when
 
 `add` accepts `--when <value>` and `--files <paths...>`, or the same `when` string
 and `files` array in JSON `--data`. `update <id>` accepts both flags as replacements.
-Put the title or description before variadic `--files` values, use `--title`, or end
-the path list with `--` (`--files a.ts b.ts -- "description"`). A trailing description
-after `--files` is rejected because it does not look like a path. Files are distinct
-repo-relative paths without spaces, line numbers, absolute paths, or `..` segments.
-Frontmatter uses a flow array: `files: ["src/a.ts", "src/b.ts"]`.
+Put the title, description or ID before variadic `--files` values, or end the path list
+with `--` (`--files a.ts b.ts -- "description"`). For `add`, text given together with
+`--title` becomes the description; if JSON `--data` also has a description, the command is
+refused. A `--files` entry containing spaces is refused unless that path exists in the
+project, so a description containing spaces is not stored as a path. A one-word
+description still looks like a path. For a path with spaces that does not exist yet, use
+`files` in JSON `--data`. Files are distinct repo-relative paths without line numbers,
+absolute paths, or `..` segments. Frontmatter uses a flow array:
+`files: ["src/a.ts", "src/b.ts"]`.
 
 `when` accepts `next-unit:<ref>`, `sprint:<SPRINT-NNN or next>`, `trigger:<event>`,
 and `declined:<reason>`. A next-unit reference can be a PR number, task or backlog

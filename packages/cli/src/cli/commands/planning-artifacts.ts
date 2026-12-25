@@ -22,7 +22,7 @@ import { display, logger } from '../../utils/logger.js';
 import { parseMarkdown } from '../../utils/markdown.js';
 import { CliBoundaryError } from '../error-boundary.js';
 import { requireArtifactId } from '../helpers/artifact-id.js';
-import { configureBacklogCommands } from './backlog-commands.js';
+import { configureBacklogCommands, parseFilesFlag } from './backlog-commands.js';
 import { registerSprintRefinementCommands } from './sprint-refinement.js';
 
 type PlanningType = Extract<
@@ -170,6 +170,14 @@ async function creationData(
         ? options.file
         : undefined;
   const input = await readInputData(type, inputSource);
+  const files =
+    type === 'backlog' && Array.isArray(options.files)
+      ? parseFilesFlag(
+          projectDir,
+          options.files,
+          `Put the description before --files or after --, and pass --title: ${CLI_COMMAND} backlog add "<description>" --title "<title>" --files <paths...>. For a path with spaces that does not exist yet, use files in --data.`,
+        )
+      : input.files;
   const title = String(
     options.title ?? options.description ?? input.title ?? input.name ?? '',
   ).trim();
@@ -284,7 +292,7 @@ async function creationData(
         tags: options.tag ?? input.tags,
         epicId: options.epic ?? input.epicId,
         when: options.when ?? input.when,
-        files: options.files ?? input.files,
+        files,
       }),
     };
   return prepareSprintCreation(
