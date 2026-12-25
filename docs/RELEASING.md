@@ -85,9 +85,8 @@ and the provenance and marketplace jobs skip themselves; publish and tag steps s
 
 ## Release train
 
-Publication is automated from `main`. A maintainer verifies and merges the version PR,
-approves the `npm-release` environment once per release and, unless `MARKETPLACE_DIRECT_PUSH`
-is `true`, merges the marketplace PR. While Nightly is disabled, the
+Publication is automated from `main`. By hand, a maintainer verifies and merges the version
+PR and approves the `npm-release` environment once per release. While Nightly is disabled, the
 maintainer also runs the suites listed under [Nightly suites](#nightly-suites).
 
 1. **Version PR.** `version-pr.yml` runs on every push to `main`. When changesets are
