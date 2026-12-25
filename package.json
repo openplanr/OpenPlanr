@@ -77,6 +77,9 @@
     "vitest": "4.1.12"
   },
   "overrides": {
+    "jsdom": {
+      "parse5": "8.1.1"
+    },
     "miniflare": {
       "sharp": "0.35.5",
       "undici": "7.30.1"
