@@ -1,13 +1,5 @@
 export type ArtifactType =
-  | 'epic'
-  | 'feature'
-  | 'story'
-  | 'task'
-  | 'quick'
-  | 'backlog'
-  | 'sprint'
-  | 'adr'
-  | 'checklist';
+  'epic' | 'feature' | 'story' | 'task' | 'quick' | 'backlog' | 'sprint' | 'adr' | 'checklist';
 export type TargetCLI = 'cursor' | 'claude' | 'codex';
 /**
  * Which set of rule files `openplanr rules generate` should produce:
@@ -98,11 +90,7 @@ export interface LinearConfig {
  *   - `tShirt` — categorical XS/S/M/L/XL; no reliable numeric mapping, push skips with one-per-run warning.
  */
 export type LinearIssueEstimationType =
-  | 'notUsed'
-  | 'fibonacci'
-  | 'linear'
-  | 'exponential'
-  | 'tShirt';
+  'notUsed' | 'fibonacci' | 'linear' | 'exponential' | 'tShirt';
 
 /** Options for `openplanr linear sync` and related flows. */
 export interface LinearSyncOptions {
@@ -381,12 +369,7 @@ export interface GeneratedFile {
 // ---------------------------------------------------------------------------
 
 export type StakeholderReportType =
-  | 'sprint'
-  | 'weekly'
-  | 'executive'
-  | 'standup'
-  | 'retro'
-  | 'release';
+  'sprint' | 'weekly' | 'executive' | 'standup' | 'retro' | 'release';
 
 export type StakeholderReportFormat = 'markdown' | 'html';
 

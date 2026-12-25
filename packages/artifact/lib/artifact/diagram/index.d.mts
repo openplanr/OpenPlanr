@@ -1,12 +1,7 @@
 export type DiagramFidelity = 'editable' | 'render-only' | 'partial' | 'lossy' | 'unsupported';
 export type DiagramDetailTier = 'simplified' | 'balanced' | 'faithful';
 export type DiagramSourceChoice =
-  | 'ir'
-  | 'mermaid'
-  | 'excalidraw'
-  | 'accept-ir'
-  | 'accept-mermaid'
-  | 'accept-excalidraw';
+  'ir' | 'mermaid' | 'excalidraw' | 'accept-ir' | 'accept-mermaid' | 'accept-excalidraw';
 export type DiagramDocument = Record<string, unknown>;
 export interface DiagramBounds {
   readonly x: number;

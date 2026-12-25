@@ -152,8 +152,7 @@ export type OperateReviewCommandConfirmationV1 = Readonly<{
 }>;
 
 type CommandResult =
-  | (OperateApiEnvelopeV2 & { eventHead?: EventHead })
-  | OperateReviewCommandConfirmationV1;
+  (OperateApiEnvelopeV2 & { eventHead?: EventHead }) | OperateReviewCommandConfirmationV1;
 
 type GlobalConfirmation = {
   confirmationHash: string;

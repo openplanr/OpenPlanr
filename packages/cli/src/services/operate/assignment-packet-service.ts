@@ -40,9 +40,7 @@ const RECEIPT_KIND = 'openplanr-operate-assignment-packet-receipt';
 const RECEIPT_SWAP_PATTERN = /^\.(pkt_[a-f0-9]{32})\.receipt-(stage|backup)-([a-f0-9-]+)$/u;
 
 type PacketContractKind =
-  | 'operating-advisor-result'
-  | 'operating-challenger-review'
-  | 'operating-decision-ledger';
+  'operating-advisor-result' | 'operating-challenger-review' | 'operating-decision-ledger';
 
 export type OperateAssignmentPacket = Readonly<{
   kind: typeof PACKET_FORMAT;

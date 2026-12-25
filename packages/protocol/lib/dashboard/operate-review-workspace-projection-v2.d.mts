@@ -15,8 +15,7 @@ import type {
 export type OperateReviewWorkspaceSourceV1 = OperatingReviewReadV2 | OperatingReviewReceiptV2;
 
 export type OperateSharedTruthEventHeadV1 =
-  | Readonly<{ sequence: 0; hash: null }>
-  | Readonly<{ sequence: number; hash: string }>;
+  Readonly<{ sequence: 0; hash: null }> | Readonly<{ sequence: number; hash: string }>;
 
 export type OperateSharedTruthSummaryV1 = Readonly<{
   kind: 'operate-shared-truth-summary';

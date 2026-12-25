@@ -46,11 +46,7 @@ import type { DiagramEditorFailure } from '../diagram/editor/session.mjs';
 
 /** A shape the editor can create: a node kind, a note, a container or a lane. */
 export type DiagramObjectKind =
-  | DiagramAuthoringNodeKind
-  | 'annotation'
-  | 'container'
-  | 'horizontal-lane'
-  | 'vertical-lane';
+  DiagramAuthoringNodeKind | 'annotation' | 'container' | 'horizontal-lane' | 'vertical-lane';
 type CreateCommand = Extract<DiagramCommand, { type: 'create' }>;
 type GeometryCommand = Extract<DiagramCommand, { type: 'geometry' }>;
 type GeometryChange = GeometryCommand['changes'][number];

@@ -96,9 +96,7 @@ export type DiagramEditTransactionV12 = Omit<
   >;
 };
 export type VersionedDiagramEditTransaction =
-  | DiagramEditTransaction
-  | DiagramEditTransactionV11
-  | DiagramEditTransactionV12;
+  DiagramEditTransaction | DiagramEditTransactionV11 | DiagramEditTransactionV12;
 export declare const DIAGRAM_AUTHORING_BUNDLE_V12_SCHEMA: Record<string, unknown>;
 export declare const DIAGRAM_EDIT_TRANSACTION_V12_SCHEMA: Record<string, unknown>;
 export declare const DIAGRAM_REVIEW_BUNDLE_V12_SCHEMA: Record<string, unknown>;

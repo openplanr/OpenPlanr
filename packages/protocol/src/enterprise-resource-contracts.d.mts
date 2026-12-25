@@ -21,11 +21,9 @@ export type EnterpriseEvidenceReferenceV11 = ResourceSuccessor<EnterpriseEvidenc
 export type EnterpriseSyncStateV11 = ResourceSuccessor<EnterpriseSyncState>;
 export type VersionedEnterpriseReviewThread = EnterpriseReviewThread | EnterpriseReviewThreadV11;
 export type VersionedEnterpriseChangeProposal =
-  | EnterpriseChangeProposal
-  | EnterpriseChangeProposalV11;
+  EnterpriseChangeProposal | EnterpriseChangeProposalV11;
 export type VersionedEnterpriseEvidenceReference =
-  | EnterpriseEvidenceReference
-  | EnterpriseEvidenceReferenceV11;
+  EnterpriseEvidenceReference | EnterpriseEvidenceReferenceV11;
 export type VersionedEnterpriseSyncState = EnterpriseSyncState | EnterpriseSyncStateV11;
 export type EnterpriseAgentHandoffV11 = Omit<
   ResourceSuccessor<EnterpriseAgentHandoff>,

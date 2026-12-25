@@ -12,9 +12,7 @@ export type EvaluationCapability =
   | 'publish'
   | 'deploy';
 export type EvaluationGraderType =
-  | 'deterministic-schema'
-  | 'deterministic-behaviour'
-  | 'live-model-judgement';
+  'deterministic-schema' | 'deterministic-behaviour' | 'live-model-judgement';
 export type EvaluationAbsenceCode =
   | 'grader-missing'
   | 'grader-errored'
@@ -36,10 +34,7 @@ export type EvaluationMetric =
   | 'latency-regression'
   | 'cost-regression';
 export type EvaluationUnwaivableMetric =
-  | 'schema-validity'
-  | 'package-parity'
-  | 'finding-severity-p0'
-  | 'finding-severity-p1';
+  'schema-validity' | 'package-parity' | 'finding-severity-p0' | 'finding-severity-p1';
 export type EvaluationWaivableMetric = Exclude<EvaluationMetric, EvaluationUnwaivableMetric>;
 export type EvaluationWaiverReasonCode =
   | 'accepted-risk'

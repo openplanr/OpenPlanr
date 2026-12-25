@@ -60,8 +60,7 @@ export interface OperateEvidenceArtifactReferenceV2 {
 }
 
 export type OperateEvidenceCaptureV2 =
-  | OperateEvidenceByteCaptureV2
-  | OperateEvidenceArtifactReferenceV2;
+  OperateEvidenceByteCaptureV2 | OperateEvidenceArtifactReferenceV2;
 
 export type OperateEvidenceStaticResolutionV2 =
   | {

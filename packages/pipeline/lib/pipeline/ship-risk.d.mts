@@ -1,9 +1,5 @@
 export type ShipSpecialistId =
-  | 'security'
-  | 'performance'
-  | 'migration'
-  | 'api-contract'
-  | 'data-integrity';
+  'security' | 'performance' | 'migration' | 'api-contract' | 'data-integrity';
 export type BrowserSurface = 'ui' | 'authentication' | 'session' | 'navigation' | 'network';
 export interface ShipRiskInput {
   subjectDigest: `sha256:${string}`;

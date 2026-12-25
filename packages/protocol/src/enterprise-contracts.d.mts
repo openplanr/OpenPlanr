@@ -16,12 +16,7 @@ export type EnterpriseAction =
   | 'review.resolve';
 export type EnterpriseProjectRole = 'maintainer' | 'author' | 'reviewer' | 'viewer';
 export type EnterpriseJson =
-  | null
-  | boolean
-  | number
-  | string
-  | EnterpriseJson[]
-  | { [key: string]: EnterpriseJson };
+  null | boolean | number | string | EnterpriseJson[] | { [key: string]: EnterpriseJson };
 export interface EnterpriseScope {
   organizationId: EnterpriseId;
   projectId: EnterpriseId;

@@ -117,7 +117,7 @@
     "planr-pipeline": "0.65.0"
   },
   "devDependencies": {
-    "@biomejs/biome": "^2.6.3",
+    "@biomejs/biome": "^2.6.11",
     "@changesets/cli": "^3.2.0",
     "@tailwindcss/vite": "4.3.5",
     "@tanstack/react-query": "5.108.9",

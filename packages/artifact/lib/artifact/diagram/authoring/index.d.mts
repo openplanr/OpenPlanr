@@ -16,12 +16,7 @@ export type { DiagramAuthoringValidationError } from '@openplanr/protocol/diagra
 export type { DiagramAuthoringBundle, DiagramEditTransaction };
 
 export type DiagramJsonValue =
-  | null
-  | boolean
-  | number
-  | string
-  | DiagramJsonValue[]
-  | { [key: string]: DiagramJsonValue };
+  null | boolean | number | string | DiagramJsonValue[] | { [key: string]: DiagramJsonValue };
 export interface DiagramKernelFailure {
   ok: false;
   diagnostics: DiagramAuthoringValidationError[];

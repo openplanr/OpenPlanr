@@ -15,8 +15,7 @@ export interface DesignFrame {
 }
 
 export type DesignProp =
-  | { type: 'enum'; options: string[]; default: string }
-  | { type: 'boolean'; default: boolean };
+  { type: 'enum'; options: string[]; default: string } | { type: 'boolean'; default: boolean };
 
 export type DesignPropValue = string | boolean;
 

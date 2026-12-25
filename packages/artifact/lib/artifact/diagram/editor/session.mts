@@ -108,12 +108,7 @@ export interface DiagramEditorView {
   snap: boolean;
 }
 export type DiagramEditorSaveState =
-  | 'saved'
-  | 'unsaved'
-  | 'saving'
-  | 'offline'
-  | 'conflict'
-  | 'access-changed';
+  'saved' | 'unsaved' | 'saving' | 'offline' | 'conflict' | 'access-changed';
 export interface DiagramEditorState {
   bundle: DiagramAuthoringBundle | null;
   acknowledged: DiagramStoreBasis | null;

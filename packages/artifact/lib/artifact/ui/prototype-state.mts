@@ -1,11 +1,6 @@
 /** Bounded, page-local prototype state. This bridge carries no management capability. */
 export type PrototypeJson =
-  | null
-  | boolean
-  | number
-  | string
-  | PrototypeJson[]
-  | { [key: string]: PrototypeJson };
+  null | boolean | number | string | PrototypeJson[] | { [key: string]: PrototypeJson };
 export interface PrototypeSnapshot {
   session: { [key: string]: PrototypeJson };
   forms: { [viewId: string]: { [field: string]: PrototypeJson } };

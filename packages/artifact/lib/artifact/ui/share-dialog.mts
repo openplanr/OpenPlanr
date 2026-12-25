@@ -236,9 +236,7 @@ type ShareResult = ReturnType<typeof frozenResult>;
 type TargetedEvent<E extends Event> = E & { target: Element };
 /** A caught value as the dialog reads it. */
 type Thrown =
-  | { message?: string; name?: string; details?: { effect?: unknown } }
-  | null
-  | undefined;
+  { message?: string; name?: string; details?: { effect?: unknown } } | null | undefined;
 
 export class ArtifactShareUiError extends Error {
   declare code: string;

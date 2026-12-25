@@ -439,7 +439,7 @@
     {
       "source": "packages/artifact/lib/artifact/diagram/authoring/index.d.mts",
       "target": "lib/artifact/diagram/authoring/index.d.mts",
-      "sha256": "8058d5aa0f9d965e43187314b548862429522a87bd52f6ac8fbddf13fee75e43",
+      "sha256": "73172fdaf0b7dc4af506205ee701ade7b3f754e3f01717fb663b04a2b9cb05d2",
       "mode": "644"
     },
     {
@@ -727,7 +727,7 @@
     {
       "source": "packages/artifact/lib/artifact/diagram/index.d.mts",
       "target": "lib/artifact/diagram/index.d.mts",
-      "sha256": "be74a7c52466e42effabd3630aeb35ea382c5ec34a4fdfd538367ea76e183125",
+      "sha256": "c646172fa3753a2f4dc62817df5b16b83b9a1090254e004675d873b7bd7be19c",
       "mode": "644"
     },
     {

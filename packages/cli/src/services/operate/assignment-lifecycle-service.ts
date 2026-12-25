@@ -39,9 +39,7 @@ type AssignmentCommit = (
 ) => Promise<OperateStoredRuntime>;
 
 type LifecycleRefusalCode =
-  | 'ASSIGNMENT_NOT_AVAILABLE'
-  | 'CAPABILITY_DENIED'
-  | 'OPERATE_STORE_CORRUPT';
+  'ASSIGNMENT_NOT_AVAILABLE' | 'CAPABILITY_DENIED' | 'OPERATE_STORE_CORRUPT';
 
 type Refuse = (
   code: LifecycleRefusalCode,

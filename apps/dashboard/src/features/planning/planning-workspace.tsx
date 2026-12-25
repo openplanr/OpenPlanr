@@ -10,13 +10,7 @@ import type { PlanningGraphEnvelope } from './planning-api.js';
 import type { PlanningModelGraph, PlanningModelNode } from './planning-model.js';
 
 export type PlanningPresentation =
-  | 'ready'
-  | 'refreshing'
-  | 'read-only'
-  | 'stale'
-  | 'partial'
-  | 'blocked'
-  | 'offline';
+  'ready' | 'refreshing' | 'read-only' | 'stale' | 'partial' | 'blocked' | 'offline';
 
 export type PlanningWorkspaceModel = Readonly<{
   envelope: PlanningGraphEnvelope;

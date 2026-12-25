@@ -54,9 +54,7 @@ export type DashboardSearchCommandHit = DashboardSearchCommand &
   }>;
 
 export type DashboardSearchHit =
-  | DashboardSearchDestinationHit
-  | DashboardSearchPlanningHit
-  | DashboardSearchCommandHit;
+  DashboardSearchDestinationHit | DashboardSearchPlanningHit | DashboardSearchCommandHit;
 
 const DEFAULT_COMMANDS: readonly DashboardSearchCommand[] = Object.freeze([
   Object.freeze({

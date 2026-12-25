@@ -28,9 +28,7 @@ import {
 import { renderArtifactRail } from './renderers.mjs';
 
 type DiagramReviewBundle =
-  | LegacyDiagramReviewBundle
-  | DiagramReviewBundleV11
-  | DiagramReviewBundleV12;
+  LegacyDiagramReviewBundle | DiagramReviewBundleV11 | DiagramReviewBundleV12;
 function assertDiagramReviewBundle(value: unknown): DiagramReviewBundle {
   assertVersionedDiagramReviewBundle(value);
   return value as DiagramReviewBundle;

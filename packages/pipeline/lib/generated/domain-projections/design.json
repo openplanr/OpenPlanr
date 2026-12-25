@@ -433,7 +433,7 @@
     {
       "source": "packages/design/lib/design/handoff-resolution.d.mts",
       "target": "lib/design/handoff-resolution.d.mts",
-      "sha256": "ccb4c9aa4af889ca68c670f7387a35dfb0df73a0b8696bdc58a80a600bf79c78",
+      "sha256": "32a96aac6ef867c8566f411654be3e650ecd5f090480c2004f31d4453ae52d87",
       "mode": "644"
     },
     {

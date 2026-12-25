@@ -185,14 +185,7 @@ export function runDesignCommand(
 
 export type RuntimeAdapterId = 'claude-code' | 'codex' | 'cursor';
 export type RuntimeAdapterEntrypoint =
-  | 'plan'
-  | 'design'
-  | 'ship'
-  | 'land'
-  | 'dashboard'
-  | 'artifact'
-  | 'sync'
-  | 'doctor';
+  'plan' | 'design' | 'ship' | 'land' | 'dashboard' | 'artifact' | 'sync' | 'doctor';
 
 /** One entry of the certified adapter registry (`registry/adapters.json`). */
 export interface RuntimeAdapter {
@@ -551,8 +544,7 @@ export interface StructuredActionV1 {
 
 /** Answers keyed by question ID. */
 export type GuidedAnswerInput =
-  | Readonly<Record<string, GuidedAnswerValue>>
-  | ReadonlyMap<string, GuidedAnswerValue>;
+  Readonly<Record<string, GuidedAnswerValue>> | ReadonlyMap<string, GuidedAnswerValue>;
 
 export const GUIDED_INTERACTION_CONTRACTS: Readonly<Record<string, unknown>>;
 export function validateGuidedInteractionArtifact(
@@ -703,13 +695,7 @@ export function projectPipelineOperatingOriginCorrelation(
   > | null,
 ): Readonly<ProvenanceCorrelationV1> | null;
 export type EcosystemSagaStepStatus =
-  | 'pending'
-  | 'ready'
-  | 'in-progress'
-  | 'completed'
-  | 'failed'
-  | 'compensated'
-  | 'skipped';
+  'pending' | 'ready' | 'in-progress' | 'completed' | 'failed' | 'compensated' | 'skipped';
 
 export interface EcosystemSagaParticipantV1 {
   id: string;
@@ -1285,12 +1271,7 @@ export type LiveRoomSigningKey<R extends LiveRoomSignerRole = LiveRoomSignerRole
 } & ({ readonly value: string } | { readonly publicKey: string });
 
 export type LiveRoomEventKind =
-  | 'pin'
-  | 'reply'
-  | 'pin_status'
-  | 'recommendation'
-  | 'owner_decision'
-  | 'review_snapshot';
+  'pin' | 'reply' | 'pin_status' | 'recommendation' | 'owner_decision' | 'review_snapshot';
 export type LiveRoomReplyPayload = { pinId: string; reply: ArtifactReviewReply };
 export type LiveRoomPinStatusPayload = { pinId: string; status: ArtifactReviewPin['status'] };
 export type LiveRoomRecommendationPayload = {

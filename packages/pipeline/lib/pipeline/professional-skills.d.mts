@@ -1,14 +1,8 @@
 export type ProfessionalSkillId =
-  | 'planr-browser-qa'
-  | 'planr-investigate'
-  | 'planr-plan-review'
-  | 'planr-spec';
+  'planr-browser-qa' | 'planr-investigate' | 'planr-plan-review' | 'planr-spec';
 export type ProfessionalSkillHost = 'claude-code' | 'codex' | 'cursor';
 export type ProfessionalSkillAuthority =
-  | 'planning-write'
-  | 'review-evidence'
-  | 'diagnose-or-authorized-fix'
-  | 'quality-evidence';
+  'planning-write' | 'review-evidence' | 'diagnose-or-authorized-fix' | 'quality-evidence';
 export interface ProfessionalSkillContractRef {
   id: string;
   version: string;

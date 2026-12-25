@@ -12,8 +12,7 @@ import type {
 import type { OperateExperienceSurfaceBaseV1 } from './operate-experience-surface-contract.mjs';
 
 export type OperateAuditEventHeadV1 =
-  | Readonly<{ sequence: 0; hash: null }>
-  | Readonly<{ sequence: number; hash: string }>;
+  Readonly<{ sequence: 0; hash: null }> | Readonly<{ sequence: number; hash: string }>;
 
 type NullableDeepLink<T extends object> = Readonly<
   Omit<T, 'deepLink'> & { deepLink: string | null }

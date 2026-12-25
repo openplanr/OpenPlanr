@@ -19,22 +19,10 @@ import { isCanonicalPlanningId } from '../../lib/routing/planning-view-codec.js'
  */
 
 export type PlanningArtifactType =
-  | 'epic'
-  | 'feature'
-  | 'story'
-  | 'task'
-  | 'spec'
-  | 'backlog'
-  | 'quick'
-  | 'sprint'
-  | 'adr';
+  'epic' | 'feature' | 'story' | 'task' | 'spec' | 'backlog' | 'quick' | 'sprint' | 'adr';
 
 export type PlanningArtifactStatus =
-  | 'done'
-  | 'in-progress'
-  | 'blocked'
-  | 'outstanding'
-  | 'addressed';
+  'done' | 'in-progress' | 'blocked' | 'outstanding' | 'addressed';
 
 export type PlanningModelNode = Readonly<{
   id: string;

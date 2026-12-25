@@ -45,9 +45,7 @@ export type HostInteractionBinding =
   | HeadlessHostInteractionBinding;
 
 export type InteractiveHostInteractionBinding =
-  | NativeHostInteractionBinding
-  | ChatHostInteractionBinding
-  | TerminalHostInteractionBinding;
+  NativeHostInteractionBinding | ChatHostInteractionBinding | TerminalHostInteractionBinding;
 
 export type HostInteractionBindings =
   | readonly [HeadlessHostInteractionBinding]

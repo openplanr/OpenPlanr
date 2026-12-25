@@ -3,12 +3,7 @@ import type { OperateTodaySurfaceModel } from './today-model.js';
 /** Presentation model for Operate Today, built from whichever Operate source the page has. */
 
 export type TodayRowKind =
-  | 'decision'
-  | 'approval'
-  | 'action'
-  | 'verification'
-  | 'outcome'
-  | 'question';
+  'decision' | 'approval' | 'action' | 'verification' | 'outcome' | 'question';
 export type TodayRow = Readonly<{
   key: string;
   kind: TodayRowKind;

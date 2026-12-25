@@ -1085,9 +1085,7 @@ export interface OperatingIntelligencePreflightIssueV2 {
 }
 
 export type OperatingIntelligenceResultV2 =
-  | OperatingAdvisorResultV2
-  | OperatingChallengerReviewV2
-  | OperatingDecisionLedgerV2;
+  OperatingAdvisorResultV2 | OperatingChallengerReviewV2 | OperatingDecisionLedgerV2;
 
 export type OperatingIntelligenceResultPreflightV2 = Readonly<
   | { valid: true; value: OperatingIntelligenceResultV2; issues: readonly [] }

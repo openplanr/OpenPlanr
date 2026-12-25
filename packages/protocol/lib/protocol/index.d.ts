@@ -90,17 +90,10 @@ export type OperatingAssignmentStateV2 =
   | 'abandoned'
   | 'failed';
 export type OperatingReviewStateV2 =
-  | 'pending'
-  | 'approved'
-  | 'changes_requested'
-  | 'rejected'
-  | 'cancelled';
+  'pending' | 'approved' | 'changes_requested' | 'rejected' | 'cancelled';
 export type OperatePhase1AssignmentKindV2 = 'advisor' | 'challenger' | 'chair';
 export type OperatingAssignmentKindV2 =
-  | OperatePhase1AssignmentKindV2
-  | 'context-capture'
-  | 'execution'
-  | 'verification';
+  OperatePhase1AssignmentKindV2 | 'context-capture' | 'execution' | 'verification';
 export type OperatePhase1TriggerV2 = { kind: 'manual' };
 export type OperateToolNameV2 =
   | 'operate.cycle.start'
@@ -207,8 +200,7 @@ export interface OperatingEvidenceInputAbsenceV2 {
 }
 
 export type OperatingAssignmentInputAbsenceV2 =
-  | OperatingRoleInputAbsenceV2
-  | OperatingEvidenceInputAbsenceV2;
+  OperatingRoleInputAbsenceV2 | OperatingEvidenceInputAbsenceV2;
 
 export interface OperatingAnalysisProfileV2 {
   id: string;
@@ -361,9 +353,7 @@ export interface OperatingChairAssignmentV2 extends OperatingIntelligenceAssignm
 }
 
 export type OperatingIntelligenceAssignmentV2 =
-  | OperatingAdvisorAssignmentV2
-  | OperatingChallengerAssignmentV2
-  | OperatingChairAssignmentV2;
+  OperatingAdvisorAssignmentV2 | OperatingChallengerAssignmentV2 | OperatingChairAssignmentV2;
 
 /** Execution and verification retain their existing governed-work compatibility. */
 export interface OperatingGovernedAssignmentV2 extends OperatingAssignmentBaseV2 {
@@ -1404,20 +1394,9 @@ export interface OperatingLearningV2 {
   createdAt: string;
 }
 export type OperatingExecutionVerificationStatusV2 =
-  | 'success'
-  | 'failure'
-  | 'blocked'
-  | 'uncertain'
-  | 'partial'
-  | 'cancelled'
-  | 'rolled-back';
+  'success' | 'failure' | 'blocked' | 'uncertain' | 'partial' | 'cancelled' | 'rolled-back';
 export type OperatingHypothesisVerificationStatusV2 =
-  | 'pending'
-  | 'confirmed'
-  | 'failed'
-  | 'blocked'
-  | 'cancelled'
-  | 'revisit';
+  'pending' | 'confirmed' | 'failed' | 'blocked' | 'cancelled' | 'revisit';
 export interface OperatingVerificationFeedbackV2 {
   actionId: string;
   verificationPlanId: string;
@@ -1721,8 +1700,7 @@ export interface OperatingReviewIntelligenceDecisionSummaryV2
   dissentIds: string[];
 }
 export type OperatingReviewDecisionSummaryV2 =
-  | OperatingReviewPersistentWorkDecisionSummaryV2
-  | OperatingReviewIntelligenceDecisionSummaryV2;
+  OperatingReviewPersistentWorkDecisionSummaryV2 | OperatingReviewIntelligenceDecisionSummaryV2;
 
 export interface OperatingReviewFindingSummaryBaseV2 {
   findingId: string;
@@ -1746,8 +1724,7 @@ export interface OperatingReviewIntelligenceFindingSummaryV2
   contradictingEvidenceRefIds: string[];
 }
 export type OperatingReviewFindingSummaryV2 =
-  | OperatingReviewPersistentWorkFindingSummaryV2
-  | OperatingReviewIntelligenceFindingSummaryV2;
+  OperatingReviewPersistentWorkFindingSummaryV2 | OperatingReviewIntelligenceFindingSummaryV2;
 
 export interface OperatingReviewRoleGapSummaryV2 {
   absenceId: string;
@@ -1770,8 +1747,7 @@ export interface OperatingReviewEvidenceGapSummaryV2 {
 }
 
 export type OperatingReviewGapSummaryV2 =
-  | OperatingReviewRoleGapSummaryV2
-  | OperatingReviewEvidenceGapSummaryV2;
+  OperatingReviewRoleGapSummaryV2 | OperatingReviewEvidenceGapSummaryV2;
 
 export interface OperatingReviewReadV2 {
   kind: 'operating-review-read';
@@ -1912,8 +1888,7 @@ export type OperateApiFailureV2<TTool extends OperateToolNameV2 = OperateToolNam
 }[TTool];
 
 export type OperateApiEnvelopeV2<TTool extends OperateToolNameV2 = OperateToolNameV2> =
-  | OperateApiSuccessV2<TTool>
-  | OperateApiFailureV2<TTool>;
+  OperateApiSuccessV2<TTool> | OperateApiFailureV2<TTool>;
 
 export type OperateToolCallV2 = {
   [TTool in OperateToolNameV2]:
@@ -2611,18 +2586,9 @@ export interface AgentRuntimeManifestV2 {
 }
 
 export type OperatingFindingStateV2 =
-  | 'open'
-  | 'accepted'
-  | 'resolved'
-  | 'rejected'
-  | 'deferred'
-  | 'superseded';
+  'open' | 'accepted' | 'resolved' | 'rejected' | 'deferred' | 'superseded';
 export type OperatingDecisionStateV2 =
-  | 'proposed'
-  | 'approved'
-  | 'rejected'
-  | 'deferred'
-  | 'superseded';
+  'proposed' | 'approved' | 'rejected' | 'deferred' | 'superseded';
 export type OperatingActionStateV2 =
   | 'proposed'
   | 'approved'
@@ -2743,8 +2709,7 @@ export interface OperatingIntelligenceDecisionV2 extends OperatingDecisionBaseV2
   dissentIds: string[];
 }
 export type OperatingDecisionV2 =
-  | OperatingPersistentWorkDecisionV2
-  | OperatingIntelligenceDecisionV2;
+  OperatingPersistentWorkDecisionV2 | OperatingIntelligenceDecisionV2;
 export interface OperatingActionV2Base {
   kind: 'operating-action';
   schemaVersion: '1.0.0';
@@ -2967,8 +2932,7 @@ export interface OperateGovernedRegistrationProfileV2 {
   };
 }
 export type OperateGovernedReconciliationV2 =
-  | { supported: false; mode: 'none' }
-  | { supported: true; mode: 'deterministic' };
+  { supported: false; mode: 'none' } | { supported: true; mode: 'deterministic' };
 export interface OperatingActionPolicyV2 {
   kind: 'operating-action-policy';
   schemaVersion: '1.0.0';
@@ -3300,10 +3264,7 @@ export interface OperateTrustedExecutorBindingV2 {
 }
 
 export type OperatingDeliveryRouteKindV1 =
-  | 'contained-execution'
-  | 'planning-work'
-  | 'human-external'
-  | 'observe-only';
+  'contained-execution' | 'planning-work' | 'human-external' | 'observe-only';
 export type OperateExperienceAccessLevelV1 = 'public' | 'internal' | 'confidential' | 'restricted';
 declare const positiveOperateExperienceEventSequenceV1Brand: unique symbol;
 export type PositiveOperateExperienceEventSequenceV1 = number & {
@@ -4738,5 +4699,4 @@ export interface OperatingExecutiveBoardCompatibilityV2 extends OperatingExecuti
 }
 
 export type OperatingExecutiveBoardV2 =
-  | OperatingExecutiveBoardMaterializedV2
-  | OperatingExecutiveBoardCompatibilityV2;
+  OperatingExecutiveBoardMaterializedV2 | OperatingExecutiveBoardCompatibilityV2;

@@ -33,15 +33,7 @@ export type ChromePanelOptions = Readonly<{
   role?: 'navigation' | 'sidebar';
 }>;
 export type ChromeRegion =
-  | 'skip-link'
-  | 'menu'
-  | 'toolbar'
-  | 'action'
-  | 'canvas'
-  | 'sidebar'
-  | 'zoom'
-  | 'history'
-  | 'help';
+  'skip-link' | 'menu' | 'toolbar' | 'action' | 'canvas' | 'sidebar' | 'zoom' | 'history' | 'help';
 export type ChromeRegionOptions = Readonly<{ panelId?: string }>;
 export type ChromeSurfaceOptions = Readonly<{
   persistent: boolean;
