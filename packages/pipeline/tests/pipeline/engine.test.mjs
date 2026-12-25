@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { test } from 'node:test';
+import { after, test } from 'node:test';
+import { createTempDir, removeTempDirs } from '../../../../tests/support/temp-dir.mjs';
 import { prepareShipContext } from '../../lib/pipeline/engine.mjs';
 import {
   completePlan,
@@ -13,8 +13,10 @@ import {
 } from '../../lib/pipeline/index.mjs';
 import { buildPlanContext, buildShipContext } from '../../lib/pipeline/ship-context.mjs';
 
+after(removeTempDirs);
+
 function project() {
-  const root = mkdtempSync(join(tmpdir(), 'openplanr-engine-'));
+  const root = createTempDir('openplanr-engine-');
   mkdirSync(join(root, '.planr'), { recursive: true });
   mkdirSync(join(root, 'input', 'tech'), { recursive: true });
   writeFileSync(

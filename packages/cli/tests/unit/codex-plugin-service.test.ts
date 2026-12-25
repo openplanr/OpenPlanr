@@ -2,6 +2,7 @@ import { cpSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } fr
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { createTempDir, removeTempDirs } from '../../../../tests/support/temp-dir.mjs';
 
 import {
   applyCodexPluginIntegration,
@@ -20,10 +21,11 @@ afterEach(() => {
   if (previousCodexHome === undefined) delete process.env.CODEX_HOME;
   else process.env.CODEX_HOME = previousCodexHome;
   rmSync(nativeHome, { recursive: true, force: true });
+  removeTempDirs();
 });
 
 function hostPackageFixture(): string {
-  const root = mkdtempSync(path.join(tmpdir(), 'openplanr-codex-marketplace-'));
+  const root = createTempDir('openplanr-codex-marketplace-');
   mkdirSync(path.join(root, '.claude-plugin'), { recursive: true });
   writeFileSync(
     path.join(root, '.claude-plugin', 'marketplace.json'),

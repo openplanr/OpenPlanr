@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import test from 'node:test';
+import test, { after } from 'node:test';
 import { launchBrowser } from '../../../../tests/support/browser-launcher.mjs';
+import { createTempDir, removeTempDirs } from '../../../../tests/support/temp-dir.mjs';
 import { bundleBrandGalleryFixture, mountBrandGallery } from '../helpers/brand-gallery-fixture.mjs';
 import { assertParityRow, redesignParityRows } from '../helpers/redesign-parity-rows.mjs';
+
+after(removeTempDirs);
 
 async function clipboard(page, mode = 'success') {
   await page.evaluate((mode) => {
@@ -71,7 +72,7 @@ test('shared patterns match token parity in both themes and viewports', {
   const browser = await launchBrowser();
   t.after(() => browser.close());
   const code = await bundleBrandGalleryFixture();
-  const evidence = mkdtempSync(join(tmpdir(), 'openplanr-redesign-'));
+  const evidence = createTempDir('openplanr-redesign-');
   t.diagnostic(`Gallery screenshots: ${evidence}`);
   for (const theme of ['dark', 'light']) {
     for (const viewport of ['D', 'M']) {
