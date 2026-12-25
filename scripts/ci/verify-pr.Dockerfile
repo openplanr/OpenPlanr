@@ -1,6 +1,6 @@
 # The image every verify:pr gate runs in: the workflows' Playwright image, plus the tools a hosted
-# ubuntu-24.04 runner has and that image lacks. The digest is the arm64 build of v1.64.1-noble.
-FROM mcr.microsoft.com/playwright:v1.64.1-noble@sha256:f609973e8fd93f38a5ddfd706a65805294247dae8d81b2541c0afe2787746197
+# ubuntu-24.04 runner has and that image lacks. The digest is the arm64 build of v1.66.1-noble.
+FROM mcr.microsoft.com/playwright:v1.66.1-noble@sha256:741f0fb6d90c109928b4b38fa577acc2e2205993c6c4ed2a297ce0d14b2d1fc7
 
 RUN apt-get update \
   && apt-get install -y --no-install-recommends iptables jq make xz-utils \

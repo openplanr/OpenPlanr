@@ -56,7 +56,7 @@ jobs:
     if: needs.changes.outputs.canvas == 'true'
     runs-on: ubuntu-24.04
     # The Playwright image carries the browsers and their system libraries, so no job waits on apt.
-    container: mcr.microsoft.com/playwright:v1.64.1-noble
+    container: mcr.microsoft.com/playwright:v1.66.1-noble
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -92,7 +92,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.dashboard == 'true'
     runs-on: ubuntu-24.04
-    container: mcr.microsoft.com/playwright:v1.64.1-noble
+    container: mcr.microsoft.com/playwright:v1.66.1-noble
     timeout-minutes: 12
     # Shards split by test count, so the slowest tests run in their own lane instead of one shard.
     env:
@@ -141,7 +141,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.artifact == 'true'
     runs-on: ubuntu-24.04
-    container: mcr.microsoft.com/playwright:v1.64.1-noble
+    container: mcr.microsoft.com/playwright:v1.66.1-noble
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
