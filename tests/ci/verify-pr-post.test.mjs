@@ -437,6 +437,15 @@ describe('verify:pr posting', { concurrency: 2 }, () => {
       assert.deepEqual(fixture.posts(), ['verify/ci success', ...FAILURE]);
     }));
 
+  it('shows whole answers to a reader while the fake gh writes them', () =>
+    withFixture('gh writes', async (fixture) => {
+      const post = 'gh api -f context=verify/ci -f state=success -f description=text';
+      const path = `repos/openplanr/OpenPlanr/statuses/${fixture.base}`;
+      const script = `for post in {1..40}; do ${post} --method POST ${path}; done`;
+      assert.equal(await fixture.readWhile(script, () => fixture.posts()), 0);
+      assert.equal(fixture.posts().length, 40);
+    }));
+
   it('limits a status to fixed words, job names and a commit', () => {
     const switches = {
       reviewed: 'ab'.repeat(20),
