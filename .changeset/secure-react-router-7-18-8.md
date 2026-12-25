@@ -3,6 +3,6 @@
 "@openplanr/dashboard-app": patch
 ---
 
-Update the dashboard's React Router dependency to 7.18.8, past the versions
-affected by its open security advisories. The dashboard's own navigation is
-unchanged.
+Update React Router to 7.18.8. The published dashboard does not include it, so
+its security advisories did not affect installed dashboards, and nothing changes
+for users.
