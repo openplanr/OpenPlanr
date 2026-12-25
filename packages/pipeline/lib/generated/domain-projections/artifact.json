@@ -379,7 +379,7 @@
     {
       "source": "packages/artifact/lib/artifact/bundle.mjs",
       "target": "lib/artifact/bundle.mjs",
-      "sha256": "c689587c293051297ac6c98ee70bc884b594ca3ac87427d108dee5c55e3aac28",
+      "sha256": "406313eebbfde22fa18604b9a70e9682f9eb6974585b4011f04e06c8ec04e790",
       "mode": "644"
     },
     {

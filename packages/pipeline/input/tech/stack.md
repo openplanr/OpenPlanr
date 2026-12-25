@@ -147,7 +147,7 @@ MustPreserve:
 
 ```text
 Dependencies:
-  parse5: "8.0.1 — standards-based HTML parse/serialize"
+  parse5: "8.1.1 — standards-based HTML parse/serialize"
   esbuild: "0.28.1 — deterministic local-only JS/module/CSS graph bundling"
   pako: "2.1.0 — Node/browser raw-DEFLATE parity"
 DevDependencies:
