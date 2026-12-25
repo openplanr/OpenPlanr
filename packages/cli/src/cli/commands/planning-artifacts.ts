@@ -180,6 +180,13 @@ async function creationData(
       `${CLI_COMMAND} ${type} create requires --title or JSON input with a title.`,
       'Pass a title, or a title field in --data.',
     );
+  if (type === 'backlog' && options.description && input.description)
+    throw planningInputError(
+      type,
+      'CONFLICT',
+      'The backlog command received a description both as text and in the JSON input.',
+      'Give the description once: as text, or as description in the JSON input.',
+    );
   const base = { ...input, title };
 
   if (type === 'epic')
@@ -272,6 +279,7 @@ async function creationData(
       ...base,
       ...backlogFields({
         ...base,
+        description: options.description ?? input.description,
         priority: options.priority ?? input.priority,
         tags: options.tag ?? input.tags,
         epicId: options.epic ?? input.epicId,
@@ -394,8 +402,10 @@ function registerCommon(
     const command = args.at(-1) as Command;
     const options = command.opts<Record<string, unknown>>();
     const positional = args.at(0);
-    if (Array.isArray(positional) && positional.length > 0 && !options.title) {
-      options.title = positional.join(' ');
+    if (Array.isArray(positional) && positional.length > 0) {
+      const text = positional.join(' ');
+      if (!options.title) options.title = text;
+      else if (type === 'backlog' && text.trim()) options.description = text;
     }
     const inputSource = options.data ?? options.file;
     if (options.data && options.file) {
@@ -423,9 +433,6 @@ function registerCommon(
           missing: ['descriptionOrFile'],
         },
       );
-    }
-    if (type === 'backlog' && options.title && !options.description) {
-      options.description = options.title;
     }
     await create(type, program, options);
   });

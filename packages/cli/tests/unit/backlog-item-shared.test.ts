@@ -67,6 +67,8 @@ function backlogFile(dir: string, id: string): string {
   return readFileSync(path.join(backlogDir, name), 'utf8');
 }
 
+const prose = 'Check callback failures when users click retry';
+
 const input = {
   title: 'README states 100 requests a minute; the code enforces "60"',
   priority: 'low',
@@ -726,6 +728,45 @@ describe('backlog scheduling and files', () => {
     const raw = backlogFile(dir, 'BL-001');
     expect(raw).toContain('title: "Check callback failures when users click retry"');
     expect(raw).toContain('files: ["src/a.ts"]');
+  });
+
+  it.each([
+    ['after --', ['--title', 'Callback failures', '--files', 'src/a.ts', '--', prose]],
+    ['before the flags', [prose, '--title', 'Callback failures', '--files', 'src/a.ts']],
+  ])('stores text given beside --title as the description: %s', async (_position, args) => {
+    const dir = project();
+    await initProject(dir);
+    await cli(dir, 'backlog', 'add', ...args);
+    const raw = backlogFile(dir, 'BL-001');
+    expect(raw).toContain('title: "Callback failures"');
+    expect(raw).toContain('files: ["src/a.ts"]');
+    expect(raw).toContain(`## Description\n${prose}\n`);
+  });
+
+  it('writes the same item for text alone as for the same --title', async () => {
+    const dir = project();
+    await initProject(dir);
+    await cli(dir, 'backlog', 'add', prose);
+    const date = /^created: "(.+)"$/mu.exec(backlogFile(dir, 'BL-001'))?.[1] ?? '';
+    const expected = renderBacklogItem('BL-001', backlogFields({ title: prose }), date);
+    expect(backlogFile(dir, 'BL-001')).toBe(expected);
+    expect(expected).not.toContain('## Description');
+  });
+
+  it('refuses a description given both as text and in JSON', async () => {
+    const dir = project();
+    await initProject(dir);
+    const data = path.join(dir, 'input.json');
+    writeFileSync(data, JSON.stringify({ description: 'From JSON' }));
+    await expect(
+      cli(dir, 'backlog', 'add', prose, '--title', 'Callback failures', '--data', data),
+    ).rejects.toMatchObject({
+      code: 'E_PLANNING_INPUT_CONFLICT',
+      message: 'The backlog command received a description both as text and in the JSON input.',
+    });
+    expect(readdirSync(path.join(dir, '.planr/backlog'))).toEqual([]);
+    await cli(dir, 'backlog', 'add', '--title', 'Callback failures', '--data', data);
+    expect(backlogFile(dir, 'BL-001')).toContain('## Description\nFrom JSON\n');
   });
 
   it('rejects incorrectly typed metadata', () => {
