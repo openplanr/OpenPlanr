@@ -1,7 +1,5 @@
 # OpenPlanr — Agent Instructions
 
-> Generated from the OpenPlanr instruction source on 2026-08-30
-
 This project uses OpenPlanr planning context under `.planr/`.
 
 ## OpenPlanr context

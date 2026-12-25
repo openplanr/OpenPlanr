@@ -372,6 +372,8 @@ export interface GeneratedFile {
   content: string;
   /** When set, content is spliced into the existing file between managed-block markers instead of overwriting. */
   markerName?: string;
+  /** A CLAUDE.md that imports AGENTS.md: created when absent, never overwritten. */
+  claudeImport?: boolean;
 }
 
 // ---------------------------------------------------------------------------

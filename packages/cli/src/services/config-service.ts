@@ -19,7 +19,7 @@ export class ConfigNotFoundError extends Error {
 }
 
 /**
- * A config file that exists but does not satisfy the schema. Previously
+ * A config file that exists but cannot be parsed or does not satisfy the schema. Previously
  * `configSchema.parse` threw a raw `ZodError` straight through the CLI's top-level
  * handler, which rethrows anything without an `E_` code — so a single missing field
  * (`targets` and `createdAt` are required while every other field defaults) crashed
@@ -63,7 +63,16 @@ export async function loadConfig(projectDir: string): Promise<OpenPlanrConfig> {
     throw new ConfigNotFoundError(projectDir);
   }
   const raw = await readFile(configPath);
-  const parsed = JSON.parse(raw);
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch (error) {
+    throw new ConfigInvalidError(
+      'E_CONFIG_INVALID',
+      `${CONFIG_FILENAME} is not valid JSON — ${error instanceof Error ? error.message : String(error)}`,
+      `Fix the JSON syntax in ${CONFIG_FILENAME} and retry.`,
+    );
+  }
   const result = configSchema.safeParse(parsed);
   if (!result.success) {
     throw new ConfigInvalidError(

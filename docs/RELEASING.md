@@ -38,6 +38,10 @@ LTS patch for routine work.
 
 ## Publication gates
 
+Pull requests merge with the two [verification](../CONTRIBUTING.md#pull-request-verification)
+statuses and without a merge queue. Publishing is unavailable for these commits until
+`publish-packages.yml` accepts those statuses.
+
 `publish-packages.yml` runs only from this repository's `main`, requires the green
 Workspace CI run for the exact commit, and publishes through npm trusted publishing
 (npm 11.5.1 or later, Node 22.14 or later) with provenance. Each pending package is
@@ -52,7 +56,7 @@ required reviewer, npm trusted publishers for organization `openplanr`, reposito
 variable `NPM_PUBLISH_ENABLED=true`; and the release GitHub App (variable
 `RELEASE_APP_ID`, secret `RELEASE_APP_PRIVATE_KEY`) installed on `openplanr/OpenPlanr`
 and `openplanr/marketplace` with Contents and Pull requests write access, together with
-"Allow auto-merge" and the `main` merge queue. Without the App variable the version PR
+"Allow auto-merge". Without the App variable the version PR
 and the provenance and marketplace jobs skip themselves; publish and tag steps still run.
 
 ## Release train
@@ -69,7 +73,8 @@ version PR and approving the `npm-release` environment once per release.
    internal ranges into `package-lock.json` without re-resolving third-party packages, so
    `npm ci` still accepts it on every supported Node line), and `npm run generate` so the
    Protocol projections and plugin manifests are inside the PR. The
-   PR is opened by the release GitHub App, so Workspace CI runs on it. Merging it is the release decision.
+   PR is opened by the release GitHub App, so Workspace CI runs on it, and `verify:pr` needs
+   `--approve-commit` for it. Merging it is the release decision.
 2. **Publish.** `publish-packages.yml` runs after every green Workspace CI merge queue
    run for `main`, once that commit has landed on `main`; a commit that does not land
    within 15 minutes publishes nothing. Its `plan` job lists the public package versions

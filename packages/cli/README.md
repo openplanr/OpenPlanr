@@ -44,7 +44,7 @@ openplanr setup --runtime claude --scope user
 
 cd your-project
 openplanr init
-openplanr rules generate --target claude   # adds the skill map to CLAUDE.md (or codex → AGENTS.md)
+openplanr rules generate --target claude   # writes AGENTS.md; CLAUDE.md imports it with @AGENTS.md
 ```
 
 Restart the coding agent, then ask for a specification: `/planr:spec "…"` in Claude Code,
