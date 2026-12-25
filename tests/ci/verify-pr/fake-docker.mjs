@@ -9,6 +9,7 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
@@ -59,12 +60,15 @@ function run() {
   if (args.includes('NET_ADMIN')) return;
   const { env, label, rest } = options(args);
   const id = `c${process.pid}`;
-  mkdirSync(containerPath(id, ''), { recursive: true });
-  if (existsSync(imagePath(rest[0])))
-    cpSync(imagePath(rest[0]), containerPath(id, ''), { recursive: true });
+  // `ps` may list the containers at any time, so a container appears only once it is complete.
+  const draft = join(state, id);
+  mkdirSync(draft);
+  if (existsSync(imagePath(rest[0]))) cpSync(imagePath(rest[0]), draft, { recursive: true });
   for (const name of ['work', 'runner-temp', 'home', 'reports', 'opt'])
-    mkdirSync(containerPath(id, name), { recursive: true });
-  writeFileSync(containerPath(id, 'meta.json'), JSON.stringify({ env, label }));
+    mkdirSync(join(draft, name), { recursive: true });
+  writeFileSync(join(draft, 'meta.json'), JSON.stringify({ env, label }));
+  mkdirSync(containers, { recursive: true });
+  renameSync(draft, containerPath(id, ''));
   process.stdout.write(`${id}\n`);
 }
 
