@@ -14,6 +14,7 @@ through the root `package.json`; use the root lockfile.
 | `run-focused-tests.mjs`, `workspace-command.mjs`            | Repeatable workspace verification                                                                            |
 | `verify-packed-workspace*.mjs`                              | Isolated public-package install proof                                                                        |
 | `ci/first-run-journeys.mjs`                                 | Nightly install, init, doctor and upgrade of the published CLI                                               |
+| `ci/verify-pr*`                                             | Run every required check for one commit and post the results as statuses                                     |
 | `migration/`                                                | Executable legacy contract preservation checks                                                               |
 | `prepare-publication.mjs`                                   | Validate and pack one reviewed public release; does not publish                                              |
 
