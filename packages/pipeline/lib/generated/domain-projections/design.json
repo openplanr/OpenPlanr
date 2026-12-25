@@ -721,7 +721,7 @@
     {
       "source": "packages/design/templates/studio/studio.js",
       "target": "templates/studio/studio.js",
-      "sha256": "320023c0555916bf4ad1cf05ed138957b076bf437d9d672c2d5cc70f58c2d9f6",
+      "sha256": "5c41e98dd323c239bbd50eb77e5d0c1960a4ca492fdaf3762214a32f20530988",
       "mode": "644"
     }
   ]

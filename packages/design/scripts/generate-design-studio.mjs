@@ -15,7 +15,7 @@ export const DESIGN_STUDIO_BUNDLE_BANNER =
  * Raise one deliberately, keeping about 20% headroom over the measured size.
  */
 export const DESIGN_STUDIO_ASSET_BUDGETS = Object.freeze({
-  'templates/studio/studio.js': Object.freeze({ bytes: 1_400_000, gzipBytes: 260_000 }),
+  'templates/studio/studio.js': Object.freeze({ bytes: 1_400_000, gzipBytes: 316_000 }),
 });
 
 export class DesignStudioGenerationError extends Error {

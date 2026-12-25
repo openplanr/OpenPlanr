@@ -88,10 +88,12 @@ async function fixture(t, { controlled = false } = {}) {
   dom.window.HTMLElement.prototype.scrollIntoView = () => {};
   const doc = dom.window.document;
   const pointerListeners = new Set();
+  const keyListeners = new Set();
   const addListener = doc.addEventListener.bind(doc);
   const removeListener = doc.removeEventListener.bind(doc);
   doc.addEventListener = (type, listener, options) => {
     if (type === 'pointerdown') pointerListeners.add(listener);
+    if (type === 'keydown') keyListeners.add(listener);
     return addListener(type, listener, options);
   };
   doc.removeEventListener = (type, listener, options) => {
@@ -101,6 +103,8 @@ async function fixture(t, { controlled = false } = {}) {
   dom.window.fixtureConfig = { controlled };
   dom.window.eval(compiled.outputFiles[0].text);
   await eventually(() => assert.ok(doc.querySelector('[aria-label="Actions"]')));
+  // Radix focuses the first item only when its keydown listener saw the opening key.
+  await eventually(() => assert.ok(keyListeners.size));
   const trigger = doc.querySelector('[aria-label="Actions"]');
   const press = (key) =>
     doc.activeElement.dispatchEvent(

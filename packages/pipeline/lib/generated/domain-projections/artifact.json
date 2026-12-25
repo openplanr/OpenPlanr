@@ -823,7 +823,7 @@
     {
       "source": "packages/artifact/lib/artifact/diagram/rendering/png.mjs",
       "target": "lib/artifact/diagram/rendering/png.mjs",
-      "sha256": "a7f1ae925c108551300e9ab8bdebd70ce8a73a02a5f59248cd8f731535d9e61c",
+      "sha256": "abffdfab413f0a694abf37e0ca435741afa2dda93f1971a06b334bf5d0765ebb",
       "mode": "644"
     },
     {
@@ -1537,7 +1537,7 @@
     {
       "source": "packages/artifact/lib/artifact/ui/generated/artifact-shell-assets.json",
       "target": "lib/artifact/ui/generated/artifact-shell-assets.json",
-      "sha256": "1838852b2a83fb604a4156aa8d448728f1f439f5e9c343c9e00f1c6ef8f89843",
+      "sha256": "fd95a6aaba42437ae88a4e7dad8eb86ee19e540cf459834b2165dd629ee65f23",
       "mode": "644"
     },
     {
@@ -2089,19 +2089,19 @@
     {
       "source": "packages/artifact/templates/diagram-owner.js",
       "target": "templates/diagram-owner.js",
-      "sha256": "09aa0da6bea5b051c2abefd3c34953f3b36890007d98010a97d0f570ab4b5d12",
+      "sha256": "1bb9e8999e5a64d32059720d0afb646f80a749b535131ca8010ade085916a366",
       "mode": "644"
     },
     {
       "source": "packages/artifact/templates/diagram-studio.js",
       "target": "templates/diagram-studio.js",
-      "sha256": "745beaeeb5cd16f1a131a2bcbb0d7a2d5191cb1e510eaa902a9b5cfd365c2f16",
+      "sha256": "cf426828b647c7775807e83a009080033a8ef07e0f9b4a9a7c22d28bb97c5f68",
       "mode": "644"
     },
     {
       "source": "packages/artifact/THIRD_PARTY_NOTICES.md",
       "target": "THIRD_PARTY-DIAGRAM-NOTICES.md",
-      "sha256": "f17d5cb243b573453b2d8060d410726660ed8d398dbaf7f03161f0b859234f62",
+      "sha256": "4f50aa88bd9570a2dbe7c7e4f864e54707e3d8882d34a73fd397bbf454ea3acf",
       "mode": "644"
     }
   ]

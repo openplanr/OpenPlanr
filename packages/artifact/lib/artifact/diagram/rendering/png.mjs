@@ -12,7 +12,7 @@ const INTER_REGULAR_DIGEST =
 export const DIAGRAM_FONT = Object.freeze({
   family: 'Inter',
   package: '@expo-google-fonts/inter',
-  packageVersion: '0.4.2',
+  packageVersion: '0.4.3',
   license: 'OFL-1.1',
   asset: '400Regular/Inter_400Regular.ttf',
   digest: INTER_REGULAR_DIGEST,

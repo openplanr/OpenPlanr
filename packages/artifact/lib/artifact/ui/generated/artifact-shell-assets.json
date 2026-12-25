@@ -77,8 +77,8 @@
     },
     {
       "path": "templates/diagram-owner.js",
-      "bytes": 1306999,
-      "sha256": "09aa0da6bea5b051c2abefd3c34953f3b36890007d98010a97d0f570ab4b5d12",
+      "bytes": 1330059,
+      "sha256": "1bb9e8999e5a64d32059720d0afb646f80a749b535131ca8010ade085916a366",
       "budget": {
         "bytes": 1800000,
         "gzipBytes": 340000
@@ -86,8 +86,8 @@
     },
     {
       "path": "templates/diagram-studio.js",
-      "bytes": 1140982,
-      "sha256": "745beaeeb5cd16f1a131a2bcbb0d7a2d5191cb1e510eaa902a9b5cfd365c2f16",
+      "bytes": 1174563,
+      "sha256": "cf426828b647c7775807e83a009080033a8ef07e0f9b4a9a7c22d28bb97c5f68",
       "budget": {
         "bytes": 1250000,
         "gzipBytes": 230000

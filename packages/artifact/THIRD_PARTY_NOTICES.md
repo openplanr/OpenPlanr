@@ -12,7 +12,7 @@ assets. They remain under their own licenses; OpenPlanr's source remains MIT.
 The packages are dynamically installed npm dependencies. OpenPlanr does not copy
 or modify their source.
 
-## Inter font 0.4.2
+## Inter font 0.4.3
 
 - Package: `@expo-google-fonts/inter`
 - Used asset: `400Regular/Inter_400Regular.ttf`

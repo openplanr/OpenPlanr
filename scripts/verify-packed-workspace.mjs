@@ -65,7 +65,7 @@ const UNSAFE_DEPENDENCY_SPECIFIER =
   /^(?:file:|link:|workspace:|\/|\\|[A-Za-z]:[\\/]|\.\.?(?:[\\/]|$))/u;
 const NON_PROTOCOL_ROOT_REGISTRIES = new Set(['registry/generated-skill-assets.json']);
 const PIPELINE_OPTIONAL_DEPENDENCIES = Object.freeze({
-  '@expo-google-fonts/inter': '0.4.2',
+  '@expo-google-fonts/inter': '0.4.3',
   '@resvg/resvg-js': '2.6.2',
 });
 // Design runtime files the packed workflow package must carry.
