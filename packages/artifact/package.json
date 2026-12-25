@@ -79,17 +79,17 @@
     "node": ">=22.13.0"
   },
   "dependencies": {
-    "@expo-google-fonts/inter": "0.4.2",
+    "@expo-google-fonts/inter": "0.4.3",
     "@openplanr/canvas": "0.0.1",
     "@openplanr/protocol": "0.19.0",
     "@resvg/resvg-js": "2.6.2",
-    "@types/react": "19.3.0",
+    "@types/react": "19.3.4",
     "esbuild": "0.28.2",
     "pako": "2.1.0",
-    "parse5": "8.0.1",
+    "parse5": "8.1.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "radix-ui": "1.8.1"
+    "radix-ui": "1.9.1"
   },
   "scripts": {
     "generate": "node scripts/generate-artifact-shell.mjs",
