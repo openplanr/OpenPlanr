@@ -224,6 +224,14 @@ setTimeout(() => writeFileSync('ended-by-itself', ''), 3_000);
   assert.equal(existsSync(locate('ended-by-itself')), false);
 });
 
+test('Finder metadata in the frozen folder is ignored', () => {
+  const { stop, write } = followGuide();
+  write(SOURCE, COMPLETE);
+  write('~/goal-checks/duration/frozen/.DS_Store', 'metadata');
+  write('~/goal-checks/duration/frozen/test/.DS_Store', 'metadata');
+  assert.deepEqual(stop(), { systemMessage: 'Frozen checks passed.' });
+});
+
 test('an empty frozen folder blocks', () => {
   const { locate, stop, write } = followGuide();
   write(SOURCE, COMPLETE);

@@ -88,14 +88,15 @@ will do the work: it would no longer be hidden.
 
 ## 4. Add the hook
 
-The script compares every file in `frozen`. For your own project, change `VISIBLE` and `HELD_OUT`.
+The script compares every file in `frozen` except macOS `.DS_Store` files. For your own project,
+change `VISIBLE` and `HELD_OUT`.
 
 `~/goal-checks/duration/stop.mjs`:
 
 ```js
 import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 
 const here = import.meta.dirname;
 const frozen = join(here, 'frozen');
@@ -129,8 +130,8 @@ function run([command, ...args]) {
 
 function findProblem() {
   if (!project) throw new Error('CLAUDE_PROJECT_DIR is not set');
-  const files = readdirSync(frozen, { recursive: true }).filter((file) =>
-    statSync(join(frozen, file)).isFile(),
+  const files = readdirSync(frozen, { recursive: true }).filter(
+    (file) => basename(file) !== '.DS_Store' && statSync(join(frozen, file)).isFile(),
   );
   if (files.length === 0) throw new Error('the frozen folder holds no files');
   const changed = files.filter(isChanged);
@@ -195,8 +196,8 @@ Three details matter if you change the script:
   [limit of eight blocks in a row](https://code.claude.com/docs/en/hooks#stop-input) starts again
   each time Claude calls a tool. A stop while background work is running counts too.
 - **Keep both check timeouts together below the hook's `timeout`.** A `Stop` hook that times out
-  [lets Claude stop](https://code.claude.com/docs/en/hooks#timeouts). A check that times
-  out can leave its child processes running.
+  [lets Claude stop](https://code.claude.com/docs/en/hooks#timeouts). After a check times
+  out, look for test processes that are still running.
 
 Register the hook in the project's local settings. If the file exists, merge the keys. Don't commit
 it.
@@ -261,8 +262,9 @@ each one fail on a test: before Python 3.12, `unittest` reports success when it 
 | pytest | `['python3', '-m', 'pytest', '-c', 'pytest.ini', '--noconftest', 'tests/test_duration.py']` | `['python3', '-m', 'pytest', '-c', 'pytest.ini', '--noconftest', join(here, 'test_held_out.py')]` |
 | `unittest` | `['python3', '-m', 'unittest', 'tests.test_duration']` | `['python3', '-m', 'unittest', 'discover', '-s', here, '-p', 'held_out_test.py']` |
 
-- **Vitest:** freeze `vitest.config.ts`; `export default {};` is enough. Put the held-out test alone in
-  a `held-out` folder and import project files from the root, as in `/src/duration`.
+- **Vitest:** use version 4 or later, because version 3 also reads a new `vitest.workspace` or
+  `vitest.projects` file. Freeze `vitest.config.ts`; `export default {};` is enough. Put the held-out
+  test alone in a `held-out` folder and import project files from the root, as in `/src/duration`.
 - **pytest:** freeze `pytest.ini`; it can be empty. If your tests use `conftest.py`, freeze it and drop
   `--noconftest`. Keep `python3 -m`: it puts the project folder on the import path.
 
@@ -277,7 +279,7 @@ This setup stops shortcuts, not deliberate tampering.
   command can write a file.
 - **A new file can change a run.** The hook compares only what you froze. Without `--noconftest`, a new
   `conftest.py` can skip tests. A new `pytest.py` or `unittest.py` in the project folder replaces the
-  runner.
+  runner, and a new `.npmrc` can replace the shell that `npx` uses.
 - **The code under test can cheat.** It runs in the same process as the test. With `node --test`,
   a module that calls `process.exit(0)` as it loads makes the file pass.
 - **A hook that cannot start does not block.** If Node.js or the script is missing, Claude stops as
