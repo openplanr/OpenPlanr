@@ -52,11 +52,13 @@ statuses and without a merge queue. Before it installs anything, `publish-packag
 Anything else is refused with the reason in the job summary. A refused commit is delayed, not
 prevented: a verified pull request merged later contains its content and can publish it. Review the
 refused commit before merging on top of it. If the pull request was merged moments before, GitHub may not
-have linked it to the commit yet; rerun the failed job.
+have linked it to the commit yet; rerun the failed job. The job also fails, with the reason in the
+summary, when GitHub does not answer a call within 60 seconds or its answer cannot be read.
 
-An accepted commit's job summary lists the text of its statuses and of every pull request merged
-since the last `openplanr` tag, with notes such as "Windows not checked", "fewer tests" and "CI
-files changed". Read it before approving. The statuses rest on the maintainer's account: a token
+An accepted commit's job summary lists the text of its statuses and of every commit since the last
+`openplanr` tag, with notes such as "Windows not checked", "fewer tests" and "CI files changed". A
+listed commit whose own content does not pass the rule is marked "not verified" with the reason;
+that does not refuse the release. Read the list before approving. The statuses rest on the maintainer's account: a token
 with the `repo` scope of that account can post them, merge and approve the release.
 
 You can check any commit without publishing. The command only reads and needs a signed-in `gh`:

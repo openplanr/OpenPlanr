@@ -6,12 +6,30 @@ export const CONTEXTS = Object.freeze(['verify/ci', 'verify/browser']);
 /** The only account whose statuses count. It is matched by id, because a login can change hands. */
 export const VERIFIER = Object.freeze({ login: 'AsemDevs', id: 49765634, type: 'User' });
 
-/** Says that a commit must not be published, as opposed to GitHub not answering. */
-export class RefusedCommit extends Error {}
+export const FULL_SHA = /^[0-9a-f]{40}$/u;
 
-const refuse = (reason) => {
-  throw new RefusedCommit(reason);
+const REVIEW =
+  'Review this commit before you merge a verified pull request on top of it: that merge publishes its content too.';
+
+/** Says that a commit must not be published, as opposed to GitHub not answering. */
+export class RefusedCommit extends Error {
+  constructor(reason, advice = REVIEW) {
+    super(reason);
+    this.advice = advice;
+  }
+}
+
+const refuse = (reason, advice) => {
+  throw new RefusedCommit(reason, advice);
 };
+
+/** Renders text from GitHub as inline code on one line, without the `##[` of a runner command. */
+const quote = (text) =>
+  `\`${String(text)
+    .replace(/[\s\p{C}`]+/gu, ' ')
+    .replaceAll('##[', '## [')
+    .trim()}\``;
+
 const byVerifier = ({ creator }) => creator?.id === VERIFIER.id && creator.type === VERIFIER.type;
 const nameOf = ({ creator }) => creator?.login ?? 'an unknown account';
 
@@ -26,28 +44,69 @@ async function mergedPull({ repo, commit, read }) {
       `GitHub's answer for #${unnamed[0].number} has no merge_commit_sha, so it does not show which commit the merge created`,
     );
   const found = pulls.filter(({ merge_commit_sha: merge }) => merge === commit);
-  if (found.length !== 1)
+  if (found.length === 0)
     refuse(
-      `expected one pull request merged into main as this commit, found ${found.length}; if it was merged moments ago, rerun this job`,
+      'no pull request was merged into main as this commit',
+      `If it was merged moments ago, rerun this job. ${REVIEW}`,
     );
+  if (found.length > 1)
+    refuse(`expected one pull request merged into main as this commit, found ${found.length}`);
   return found[0];
 }
 
-/** Returns the newest status of each context; GitHub lists the latest first. */
+/** Returns the status with the highest id of each context. */
 async function newestStatuses(head, read) {
   const statuses = await read(`commits/${head}/statuses?per_page=100`);
-  return CONTEXTS.map((name) => [name, statuses.find(({ context }) => context === name)]);
+  if (!statuses.every(({ id }) => Number.isSafeInteger(id)))
+    throw new Error(`a status of ${head} has no numeric id, so the newest one is unknown`);
+  const latest = statuses.toSorted((a, b) => b.id - a.id);
+  return CONTEXTS.map((name) => [name, latest.find(({ context }) => context === name)]);
 }
 
 function statusProblem(name, status, mergedAt) {
   if (!status) return `has no ${name} status among its newest 100`;
   const { state, created_at: created } = status;
   if (!byVerifier(status))
-    return `has a ${name} status by ${nameOf(status)}, and only ${VERIFIER.login} counts`;
-  if (state !== 'success') return `has the ${name} status ${state}, not success`;
+    return `has a ${name} status by ${quote(nameOf(status))}, and only ${VERIFIER.login} counts`;
+  if (state !== 'success') return `has the ${name} status ${quote(state)}, not success`;
   if (!(Date.parse(created) <= Date.parse(mergedAt)))
-    return `got its ${name} status at ${created}, after the merge at ${mergedAt}`;
+    return `got its ${name} status at ${quote(created)}, after the merge at ${quote(mergedAt)}`;
   return undefined;
+}
+
+/**
+ * Judges the content of a commit on main: returns its pull request, the newest statuses and, when
+ * they do not verify the content, the problem.
+ */
+async function judgeContent({ repo, commit, read }) {
+  const { number, head, merged_at: mergedAt } = await mergedPull({ repo, commit, read });
+  const statuses = await newestStatuses(head.sha, read);
+  const found = { number, head: head.sha, mergedAt, statuses };
+  if (head.repo?.full_name !== repo) {
+    const origin = head.repo ? quote(head.repo.full_name) : 'a deleted repository';
+    return { ...found, problem: `#${number} comes from ${origin}, not ${repo}` };
+  }
+  const treeOf = async (sha) => (await read(`git/commits/${sha}`)).tree?.sha;
+  const [tree, verified] = [await treeOf(commit), await treeOf(head.sha)];
+  if (!FULL_SHA.test(tree) || !FULL_SHA.test(verified))
+    return {
+      ...found,
+      problem: `GitHub's answer does not show the trees of this commit and of the head ${quote(head.sha)} of #${number}`,
+    };
+  if (tree !== verified)
+    return {
+      ...found,
+      problem: `its tree ${tree} differs from ${verified}, the tree of the head ${quote(head.sha)} of #${number}`,
+    };
+  const problems = statuses
+    .map(([name, status]) => statusProblem(name, status, mergedAt))
+    .filter(Boolean);
+  if (problems.length > 0)
+    return {
+      ...found,
+      problem: `the head ${quote(head.sha)} of #${number} ${problems.join('; it ')}`,
+    };
+  return { ...found, tree };
 }
 
 /**
@@ -57,30 +116,11 @@ function statusProblem(name, status, mergedAt) {
 export async function requireVerifiedCommit({ repo, commit, read }) {
   const { status: place } = await read(`compare/main...${commit}?per_page=1`);
   if (place !== 'identical' && place !== 'behind')
-    refuse(`it is not on main (compare status ${place})`);
-  const pull = await mergedPull({ repo, commit, read });
-  const { number, head, merged_at: mergedAt } = pull;
-  if (head.repo?.full_name !== repo)
-    refuse(`#${number} comes from ${head.repo?.full_name ?? 'a deleted repository'}, not ${repo}`);
-  const treeOf = async (sha) => (await read(`git/commits/${sha}`)).tree.sha;
-  const [tree, verified] = [await treeOf(commit), await treeOf(head.sha)];
-  if (tree !== verified)
-    refuse(
-      `its tree ${tree} differs from ${verified}, the tree of the head ${head.sha} of #${number}`,
-    );
-  const statuses = await newestStatuses(head.sha, read);
-  const problems = statuses
-    .map(([name, status]) => statusProblem(name, status, mergedAt))
-    .filter(Boolean);
-  if (problems.length > 0) refuse(`the head ${head.sha} of #${number} ${problems.join('; it ')}`);
-  return { number, head: head.sha, tree, mergedAt, statuses };
+    refuse(`it is not on main (compare status ${quote(place)})`, '');
+  const { problem, ...evidence } = await judgeContent({ repo, commit, read });
+  if (problem) refuse(problem);
+  return evidence;
 }
-
-/** Renders text from GitHub as inline code on one line. */
-const quote = (text) =>
-  `\`${String(text)
-    .replace(/[\s\p{C}`]+/gu, ' ')
-    .trim()}\``;
 
 function describeStatuses(statuses) {
   const texts = statuses.map(([, status]) => {
@@ -116,8 +156,9 @@ async function commitsSince(tag, commit, read) {
 }
 
 /**
- * Lists the verification notes of every pull request merged since the last CLI tag, for the person
- * who approves the release. What cannot be read is named in the list and refuses nothing.
+ * Lists the verification notes of every commit since the last CLI tag, and why the rule would
+ * refuse it, for the person who approves the release. `commit` must be on main. Nothing in the list
+ * refuses the release; what cannot be read is named.
  */
 export async function notesSinceLastTag({ repo, commit, read }) {
   let tag;
@@ -130,13 +171,19 @@ export async function notesSinceLastTag({ repo, commit, read }) {
   }
   const lines = [];
   for (const sha of commits) {
-    const short = sha.slice(0, 8);
+    const short = quote(String(sha).slice(0, 8));
     try {
-      const { number, head } = await mergedPull({ repo, commit: sha, read });
-      const statuses = describeStatuses(await newestStatuses(head.sha, read));
-      lines.push(`[#${number}](https://github.com/${repo}/pull/${number}) (${short}): ${statuses}`);
+      const { number, statuses, problem } = await judgeContent({ repo, commit: sha, read });
+      const refusal = problem ? `; not verified: ${problem}` : '';
+      lines.push(
+        `[#${number}](https://github.com/${repo}/pull/${number}) (${short}): ${describeStatuses(statuses)}${refusal}`,
+      );
     } catch (error) {
-      lines.push(`${short}: the notes could not be read: ${quote(error.message)}`);
+      lines.push(
+        error instanceof RefusedCommit
+          ? `${short}: not verified: ${error.message}`
+          : `${short}: could not be read: ${quote(error.message)}`,
+      );
     }
   }
   return { since: tag, lines };
@@ -148,11 +195,11 @@ export function renderEvidence({ repo, commit, evidence, notes }) {
   return [
     '## Verified content',
     '',
-    `- Commit \`${commit}\` on main, merged ${mergedAt} from [#${number}](https://github.com/${repo}/pull/${number})`,
-    `- Verified head \`${head}\` with the same tree \`${tree}\``,
+    `- Commit \`${commit}\` on main, merged ${quote(mergedAt)} from [#${number}](https://github.com/${repo}/pull/${number})`,
+    `- Verified head ${quote(head)} with the same tree \`${tree}\``,
     ...statuses.map(
       ([name, status]) =>
-        `- ${name}: ${quote(status.description)}, posted by ${VERIFIER.login} at ${status.created_at}`,
+        `- ${name}: ${quote(status.description)}, posted by ${VERIFIER.login} at ${quote(status.created_at)}`,
     ),
     '',
     'The statuses do not cover the suites in `nightly.yml`; see `docs/RELEASING.md`.',
@@ -164,6 +211,9 @@ export function renderEvidence({ repo, commit, evidence, notes }) {
   ].join('\n');
 }
 
-export function renderRefusal(commit, reason) {
-  return `Refused to publish ${commit}: ${reason}. Review this commit before you merge a verified pull request on top of it: that merge publishes its content too.`;
+/** Says why `commit` is not published: the rule refused it, or it could not be checked. */
+export function renderFailure(commit, error) {
+  if (error instanceof RefusedCommit)
+    return `Refused to publish ${commit}: ${error.message}. ${error.advice}`.trim();
+  return `Could not check ${commit}, so it is not published: ${quote(error)}. Rerun this job.`;
 }
