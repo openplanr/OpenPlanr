@@ -41,7 +41,7 @@ export function configureBacklogCommands(program: Command, root: Command): void 
     )
     .option(
       '--files <paths...>',
-      'repo-relative paths without line numbers; put a description before this flag or after --',
+      'repo-relative paths without line numbers; put a description first, right after add, or after --',
     );
 
   command('list')
@@ -87,7 +87,7 @@ export function configureBacklogCommands(program: Command, root: Command): void 
         fields.files = parseFilesFlag(
           projectDir,
           options.files,
-          "Pass only paths to --files. To change the description, edit the backlog item's file.",
+          "Pass only paths to --files. For a path with spaces that does not exist yet, edit files in the item's frontmatter. To change the description, edit the item's file.",
         );
       await updateArtifactFields(projectDir, await loadConfig(projectDir), 'backlog', id, fields);
       logger.success(`Updated ${id}.`);

@@ -175,7 +175,7 @@ async function creationData(
       ? parseFilesFlag(
           projectDir,
           options.files,
-          `Put the description before --files or after --, and pass --title: ${CLI_COMMAND} backlog add "<description>" --title "<title>" --files <paths...>. For a path with spaces that does not exist yet, use files in --data.`,
+          `Put the description first, right after add, or after --, and pass --title: ${CLI_COMMAND} backlog add "<description>" --title "<title>" --files <paths...>. For a path with spaces that does not exist yet, use files in --data.`,
         )
       : input.files;
   const title = String(

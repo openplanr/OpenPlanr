@@ -677,7 +677,7 @@ describe('backlog scheduling and files', () => {
         code: 'E_BACKLOG_INVALID',
         message: `A --files entry contains spaces and is not an existing path in this project: "${text}"`,
         recovery: expect.stringContaining(
-          'Put the description before --files or after --, and pass --title:',
+          'Put the description first, right after add, or after --, and pass --title:',
         ),
       });
       expect(
@@ -696,7 +696,7 @@ describe('backlog scheduling and files', () => {
     ).rejects.toMatchObject({
       code: 'E_BACKLOG_INVALID',
       message: `A --files entry contains spaces and is not an existing path in this project: "${prose}"`,
-      recovery: expect.stringContaining('Pass only paths to --files.'),
+      recovery: expect.stringContaining("edit files in the item's frontmatter"),
     });
     expect(backlogFile(dir, 'BL-001')).toBe(before);
   });
