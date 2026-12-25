@@ -96,7 +96,8 @@ version PR and approving the `npm-release` environment once per release.
    `npm ci` still accepts it on every supported Node line), and `npm run generate` so the
    Protocol projections and plugin manifests are inside the PR. The
    PR is opened by the release GitHub App, so Workspace CI runs on it, and `verify:pr` needs
-   `--approve-commit` for it. Merging it is the release decision.
+   `--approve-commit` for it. Run the [Nightly suites](#nightly-suites) first. Merging it is
+   the release decision.
 2. **Publish.** `publish-packages.yml` runs on every push to `main`. Its `plan` job lists the
    public package versions that commit declares but npm does not have
    (`scripts/release-train/plan-release.mjs`); with nothing pending it ends there. Otherwise
@@ -123,6 +124,25 @@ One run publishes at a time, and later ones wait for it, also while it waits for
 repeat a run that failed or was cancelled, use `gh run rerun <run id>` within 30 days; it publishes
 the same commit after the same checks. The next push to `main` also publishes what is still pending,
 unless it adds a changeset: `plan` fails while a version waits for npm and a changeset is pending.
+
+## Nightly suites
+
+`verify/ci` and `verify/browser` do not cover the suites in `nightly.yml`. While that workflow is
+enabled, `version-pr.yml` starts it on the version pull request: read its result before merging.
+While a maintainer has disabled it, `version-pr.yml` only warns in its job summary. Then run these
+before merging, the first two in a clean, installed, generated and built checkout of
+`changeset-release/main`:
+
+```bash
+npm test --workspace=openplanr
+npm run verify:packed:strict
+gh workflow run release-proof.yml --ref changeset-release/main
+```
+
+They cover the CLI integration suites, the packed proofs on Node.js 22 and 24 and the dependency
+audit. These stay unproven: the Node.js 22 contributor suites, the packed proofs on Node.js 26, CLI
+coverage, Firefox and WebKit, the timing traces, and the published-package first runs on Linux and
+Windows.
 
 ## Versions and cadence
 

@@ -46,9 +46,25 @@ jobs:
           pr-title: 'chore(release): version packages'
           create-github-releases: false
           github-token: ${{ steps.app.outputs.token }}
-      # The release PR carries the nightly evidence for its exact commit.
+      # The release PR carries the nightly evidence for its exact commit, unless a maintainer
+      # switched Nightly off; the release guide lists what to run by hand then.
       - name: Run the nightly suites on the version PR branch
         if: steps.changesets.outputs.pr-number != ''
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh workflow run nightly.yml --repo "$GITHUB_REPOSITORY" --ref changeset-release/main
+        run: |
+          state=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/nightly.yml" --jq .state)
+          case "$state" in
+            active)
+              gh workflow run nightly.yml --repo "$GITHUB_REPOSITORY" --ref changeset-release/main
+              ;;
+            disabled_manually)
+              message="The Nightly suites did not run on the version pull request: nightly.yml is disabled_manually. Before merging it, run the suites docs/RELEASING.md lists."
+              echo "::warning title=Nightly suites did not run::$message"
+              echo "$message" >> "$GITHUB_STEP_SUMMARY"
+              ;;
+            *)
+              echo "::error title=Nightly suites did not run::nightly.yml has the unexpected state '$state'"
+              exit 1
+              ;;
+          esac
