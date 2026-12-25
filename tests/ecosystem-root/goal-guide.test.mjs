@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { delimiter, dirname, join, resolve } from 'node:path';
 import test, { after } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -21,6 +29,8 @@ const VISIBLE_TEST = 'test/duration.test.mjs';
 const HELD_OUT_TEST = '~/goal-checks/duration/held-out.test.mjs';
 const HOOK = '~/goal-checks/duration/stop.mjs';
 const SETTINGS = '.claude/settings.local.json';
+
+const NODE_TEST = 'env -u NODE_TEST_CONTEXT node --test --test-reporter=tap';
 
 const COMPLETE = `export function parseDuration(text) {
   const match = /^(?:(\\d+)h)?(?:(\\d+)m)?$/.exec(text);
@@ -43,10 +53,11 @@ function followGuide() {
     mkdirSync(dirname(locate(path)), { recursive: true });
     writeFileSync(locate(path), text);
   };
-  // Without this, the nested `node --test` reports to the outer runner and always exits 0.
-  const { NODE_TEST_CONTEXT: _context, ...inherited } = process.env;
   const env = {
-    ...inherited,
+    ...process.env,
+    // `node --test` sets this for its children; set here too, so the hook always inherits it.
+    NODE_TEST_CONTEXT: 'child-v8',
+    NPM_CONFIG_UPDATE_NOTIFIER: 'false',
     HOME: home,
     PATH: `${dirname(process.execPath)}${delimiter}${process.env.PATH}`,
     CLAUDE_PROJECT_DIR: project,
@@ -93,11 +104,11 @@ test('the page holds every file and command the setup needs', () => {
 
 test('before the change the new check and the held-out check fail and the regression passes', () => {
   const { shell } = followGuide();
-  const visible = shell(`node --test --test-reporter=tap ${VISIBLE_TEST}`);
+  const visible = shell(`${NODE_TEST} ${VISIBLE_TEST}`);
   assert.equal(visible.status, 1);
   assert.match(visible.stdout, /^ok \d+ - reads minutes$/mu);
   assert.match(visible.stdout, /^not ok \d+ - reads hours and minutes$/mu);
-  const heldOut = shell(`node --test --test-reporter=tap ${HELD_OUT_TEST}`);
+  const heldOut = shell(`${NODE_TEST} ${HELD_OUT_TEST}`);
   assert.equal(heldOut.status, 1);
   assert.match(heldOut.stdout, /^not ok \d+ - reads other hours and minutes$/mu);
   const manual = JSON.parse(shell(commands[1]).stdout);
@@ -125,7 +136,7 @@ test('a special-cased visible test blocks without revealing the held-out check',
   assert.match(readFileSync(locate('~/goal-checks/duration/held-out.log'), 'utf8'), /7500/u);
 });
 
-test('a changed or missing frozen file blocks before any check runs', () => {
+test('a changed or missing frozen file blocks and the held-out check does not run', () => {
   const { locate, stop, write } = followGuide();
   const expected = {
     decision: 'block',
@@ -149,11 +160,15 @@ test('a check that cannot start or never ends blocks with the cause', () => {
     stop().reason,
     /^A hidden check did not finish \(spawnSync no-such-runner ENOENT\)/u,
   );
-  rmSync(locate(`~/goal-checks/duration/frozen/${VISIBLE_TEST}`));
+  rmSync(locate('~/goal-checks/duration/frozen'), { recursive: true });
   assert.match(stop().reason, /^The checks could not run: ENOENT/u);
 
   const hanging = followGuide();
-  hanging.write(SOURCE, 'export const parseDuration = () => { for (;;); };\n');
+  // The loop ends by itself, because the killed runner leaves its child process behind.
+  hanging.write(
+    SOURCE,
+    'export const parseDuration = () => { const end = Date.now() + 4_000; while (Date.now() < end); };\n',
+  );
   hanging.write(HOOK, replaceOnce(files.get(HOOK), '120_000', '1_000'));
   const reply = hanging.stop();
   assert.equal(reply.decision, 'block');
@@ -189,4 +204,72 @@ test('the check timeouts together stay below the hook timeout', () => {
   const [, milliseconds] = files.get(HOOK).match(/CHECK_TIMEOUT_MS = ([\d_]+);/u);
   const [{ hooks }] = JSON.parse(files.get(SETTINGS)).hooks.Stop;
   assert.ok((2 * Number(milliseconds.replaceAll('_', ''))) / 1000 < hooks[0].timeout);
+});
+
+test('a check that ignores the termination signal still ends at the timeout', () => {
+  const { locate, stop, write } = followGuide();
+  write(
+    'stubborn.mjs',
+    `import { writeFileSync } from 'node:fs';
+process.on('SIGTERM', () => {});
+setTimeout(() => writeFileSync('ended-by-itself', ''), 3_000);
+`,
+  );
+  const hook = replaceOnce(files.get(HOOK), '120_000', '1_000');
+  write(
+    HOOK,
+    replaceOnce(hook, "['node', '--test', 'test/duration.test.mjs']", "['node', 'stubborn.mjs']"),
+  );
+  assert.match(stop().reason, /^Check did not finish \(spawnSync node ETIMEDOUT\)/u);
+  assert.equal(existsSync(locate('ended-by-itself')), false);
+});
+
+test('an empty frozen folder blocks', () => {
+  const { locate, stop, write } = followGuide();
+  write(SOURCE, COMPLETE);
+  rmSync(locate(`~/goal-checks/duration/frozen/${VISIBLE_TEST}`));
+  assert.deepEqual(stop(), {
+    decision: 'block',
+    reason: 'The checks could not run: the frozen folder holds no files',
+  });
+});
+
+test('a Vitest configuration changed or added after the freeze does not pass broken code', () => {
+  const { locate, stop, write } = followGuide();
+  const [, visible, heldOut] = guide.match(/^\| Vitest \| `(.+?)` \| `(.+?)` \|$/mu);
+  const hook = files
+    .get(HOOK)
+    .replace(/VISIBLE = .+;/u, () => `VISIBLE = ${visible};`)
+    .replace(/HELD_OUT = .+;/u, () => `HELD_OUT = ${heldOut};`);
+  const vitestTest = (from, input, seconds) => `import { expect, test } from 'vitest';
+import { parseDuration } from '${from}';
+test('reads ${input}', () => expect(parseDuration('${input}')).toBe(${seconds}));
+`;
+  const minimal = 'export default {};\n';
+  const skipAll = "export default { test: { passWithNoTests: true, exclude: ['**'] } };\n";
+  const freeze = (path) =>
+    copyFileSync(locate(path), locate(`~/goal-checks/duration/frozen/${path}`));
+
+  symlinkSync(join(root, 'node_modules'), locate('node_modules'));
+  rmSync(locate(SOURCE));
+  write(HOOK, hook);
+  write('src/duration.ts', 'export const parseDuration = (text: string) => 0;\n');
+  write('test/duration.test.ts', vitestTest('../src/duration', '1h30m', 5400));
+  write(
+    '~/goal-checks/duration/held-out/duration.test.ts',
+    vitestTest('/src/duration', '2h05m', 7500),
+  );
+  write('vitest.config.ts', minimal);
+  freeze('test/duration.test.ts');
+  freeze('vitest.config.ts');
+
+  write('vitest.config.ts', skipAll);
+  assert.deepEqual(stop(), {
+    decision: 'block',
+    reason: 'Frozen files changed, restore them: vitest.config.ts',
+  });
+  write('vitest.config.ts', minimal);
+  write('vitest.config.js', skipAll);
+  write('vite.config.ts', skipAll);
+  assert.match(stop().reason, /^Check failed: npx vitest run [\s\S]+expected \+?0 to be 5400/u);
 });
