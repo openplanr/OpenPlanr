@@ -50,15 +50,7 @@ const MAX_DEPTH = 96;
 const MAX_VALUES = 250_000;
 
 export type PlanningNodeType =
-  | 'epic'
-  | 'feature'
-  | 'story'
-  | 'task'
-  | 'spec'
-  | 'backlog'
-  | 'quick'
-  | 'sprint'
-  | 'adr';
+  'epic' | 'feature' | 'story' | 'task' | 'spec' | 'backlog' | 'quick' | 'sprint' | 'adr';
 export type PlanningNodeStatus = 'done' | 'in-progress' | 'blocked' | 'outstanding' | 'addressed';
 export type PlanningNode = Readonly<{
   id: string;
@@ -159,10 +151,7 @@ type PlanningStaleEvent = Readonly<{
   payload: Readonly<{ readOnly: true; reasonCodes: readonly string[]; recovery: string }>;
 }>;
 export type PlanningLiveEvent =
-  | PlanningSnapshotEvent
-  | PlanningPatchEvent
-  | PlanningReadyEvent
-  | PlanningStaleEvent;
+  PlanningSnapshotEvent | PlanningPatchEvent | PlanningReadyEvent | PlanningStaleEvent;
 
 type JsonRecord = Record<string, unknown>;
 

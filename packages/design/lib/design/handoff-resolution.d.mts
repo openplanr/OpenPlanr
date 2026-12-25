@@ -1,9 +1,5 @@
 export type DesignReviewResolutionOutcome =
-  | 'accepted'
-  | 'open'
-  | 'blocking'
-  | 'deferred'
-  | 'declined';
+  'accepted' | 'open' | 'blocking' | 'deferred' | 'declined';
 export type DesignReviewResolutionStatus = 'ready' | 'attention' | 'blocked' | 'stale';
 
 export interface DesignHandoffResolutionInput {

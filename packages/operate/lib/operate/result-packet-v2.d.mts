@@ -12,9 +12,7 @@ export interface OperatingResultInputArtifactV2 {
 }
 
 export type OperatingResultTemplateV2 =
-  | OperatingAdvisorResultV2
-  | OperatingChallengerReviewV2
-  | OperatingDecisionLedgerV2;
+  OperatingAdvisorResultV2 | OperatingChallengerReviewV2 | OperatingDecisionLedgerV2;
 
 export interface OperatingResultSchemaDependencyV2 {
   readonly kind: string;

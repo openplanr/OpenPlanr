@@ -1,8 +1,7 @@
 export type ReleaseRepositoryKey = 'pipeline' | 'web' | 'cli' | 'skills' | 'marketplace';
 
 export type ReleaseCompatibilityDerivation =
-  | 'caret-range-from-producer-declared-version'
-  | 'exact-producer-declared-version';
+  'caret-range-from-producer-declared-version' | 'exact-producer-declared-version';
 
 export type ReleaseLedgerAbsenceReason =
   | 'input-missing'

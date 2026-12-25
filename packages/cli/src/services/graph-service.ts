@@ -10,15 +10,7 @@ import {
 } from './graph-read-model.js';
 
 export type GraphNodeType =
-  | 'epic'
-  | 'feature'
-  | 'story'
-  | 'task'
-  | 'spec'
-  | 'backlog'
-  | 'quick'
-  | 'sprint'
-  | 'adr';
+  'epic' | 'feature' | 'story' | 'task' | 'spec' | 'backlog' | 'quick' | 'sprint' | 'adr';
 
 export type GraphStatus = 'done' | 'in-progress' | 'blocked' | 'outstanding' | 'addressed';
 export type GraphEdgeKind = 'contains' | 'depends_on';

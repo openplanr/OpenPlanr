@@ -19,11 +19,7 @@ export type ConsentDecision = 'granted' | 'declined' | 'withdrawn';
 export type ConsentResolutionDecision = ConsentDecision | 'unset';
 export type LearningCategory = 'context' | 'review' | 'implementation' | 'diagnostic';
 export type OperationClass =
-  | 'planning'
-  | 'read-only'
-  | 'implementation'
-  | 'external-effect'
-  | 'destructive';
+  'planning' | 'read-only' | 'implementation' | 'external-effect' | 'destructive';
 
 declare const preparedLearningBrand: unique symbol;
 
@@ -198,8 +194,7 @@ export interface PreparedLearningUnavailableResult {
 }
 
 export type PreparedLearningResult =
-  | PreparedLearningCompletedResult
-  | PreparedLearningUnavailableResult;
+  PreparedLearningCompletedResult | PreparedLearningUnavailableResult;
 
 export interface LearningPersistenceResult {
   readonly status: 'completed' | 'blocked' | 'unavailable';

@@ -326,7 +326,6 @@ export type OperateApiFailureV2<Operation extends OperateToolNameV2 = OperateToo
 }[Operation];
 
 export type OperateApiEnvelopeV2<Operation extends OperateToolNameV2 = OperateToolNameV2> =
-  | OperateApiSuccessV2<Operation>
-  | OperateApiFailureV2<Operation>;
+  OperateApiSuccessV2<Operation> | OperateApiFailureV2<Operation>;
 
 export type OperateEventHeadV2 = Readonly<{ sequence: number; hash: string | null }>;

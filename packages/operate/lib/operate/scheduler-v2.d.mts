@@ -24,8 +24,7 @@ export interface OperatingDependencyAbsenceProofV2 {
 }
 
 export type OperatingDependencyProofV2 =
-  | OperatingDependencyValidatedProofV2
-  | OperatingDependencyAbsenceProofV2;
+  OperatingDependencyValidatedProofV2 | OperatingDependencyAbsenceProofV2;
 
 export interface OperatingAssignmentReleaseIntentV2 {
   assignmentId: string;

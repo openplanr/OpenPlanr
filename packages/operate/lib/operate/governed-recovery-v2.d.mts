@@ -20,10 +20,7 @@ import type {
 } from './reference-governed-executors-v2.d.mts';
 
 export type OperatingGovernedRecoveryClassificationV2 =
-  | 'applied'
-  | 'not-applied'
-  | 'partial'
-  | 'unknown';
+  'applied' | 'not-applied' | 'partial' | 'unknown';
 
 export interface OperatingReconciliationProofV2 {
   kind: 'operating-reconciliation-proof';

@@ -315,8 +315,7 @@ export type OperateExecutiveBoardEvidenceGapV1 = Readonly<{
 }>;
 
 export type OperateExecutiveBoardGapV1 =
-  | OperateExecutiveBoardRoleGapV1
-  | OperateExecutiveBoardEvidenceGapV1;
+  OperateExecutiveBoardRoleGapV1 | OperateExecutiveBoardEvidenceGapV1;
 
 export type OperateExecutiveBoardChairSynthesisV1 = Readonly<{
   artifact: Readonly<{

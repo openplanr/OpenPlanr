@@ -199,8 +199,7 @@ async function gitSucceeds(projectDir: string, args: string[]): Promise<boolean>
 }
 
 export type GitCommitResult =
-  | { committed: true; sha: string; paths: string[] }
-  | { committed: false; reason: string };
+  { committed: true; sha: string; paths: string[] } | { committed: false; reason: string };
 
 /** Thrown when git cannot run or `projectDir` is not inside a repository. */
 export class GitUnavailableError extends Error {

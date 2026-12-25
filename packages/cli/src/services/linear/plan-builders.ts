@@ -19,12 +19,7 @@ import {
 } from './scope-loaders.js';
 
 export type LinearPushItemKind =
-  | 'project'
-  | 'feature'
-  | 'story'
-  | 'taskList'
-  | 'quickTask'
-  | 'backlogItem';
+  'project' | 'feature' | 'story' | 'taskList' | 'quickTask' | 'backlogItem';
 
 export type LinearPushAction = 'create' | 'update' | 'skip';
 

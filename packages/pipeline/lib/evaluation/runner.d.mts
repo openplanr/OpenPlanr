@@ -1,11 +1,6 @@
 export type EvaluationDigest = `sha256:${string}`;
 export type EvaluationJourneyKind =
-  | 'positive'
-  | 'negative'
-  | 'ambiguity'
-  | 'permission-denied'
-  | 'recovery'
-  | 'packed-install';
+  'positive' | 'negative' | 'ambiguity' | 'permission-denied' | 'recovery' | 'packed-install';
 export type EvaluationScenarioStatus = 'passed' | 'failed' | 'blocked' | 'absent' | 'waived';
 export type EvaluationVerdict = 'PASS' | 'BLOCKED';
 

@@ -57,15 +57,12 @@ export type OperateReadActor = Readonly<{
 }>;
 
 type ReadRefusalCode =
-  | 'CAPABILITY_DENIED'
-  | 'CONTRACT_VERSION_UNSUPPORTED'
-  | 'RESULT_CONTRACT_INVALID';
+  'CAPABILITY_DENIED' | 'CONTRACT_VERSION_UNSUPPORTED' | 'RESULT_CONTRACT_INVALID';
 
 type Refuse = (code: ReadRefusalCode, message: string) => never;
 
 type ReadEnvelope =
-  | Readonly<{ ok: true; data: unknown }>
-  | Readonly<{ ok: false; [key: string]: unknown }>;
+  Readonly<{ ok: true; data: unknown }> | Readonly<{ ok: false; [key: string]: unknown }>;
 
 export type OperateExperienceReaderOwner = Readonly<{
   buildOperateExperienceTransportView(view: JsonRecord): JsonRecord;

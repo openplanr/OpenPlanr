@@ -2,18 +2,9 @@ import type { ShapeReference } from './shape-library-contracts.mjs';
 export type DiagramAuthoringDigest = `sha256:${string}`;
 export type DiagramAuthoringProfile = 'flowchart' | 'process' | 'swimlane' | 'architecture';
 export type DiagramAuthoringNodeKind =
-  | 'process'
-  | 'start'
-  | 'end'
-  | 'decision'
-  | 'data-store'
-  | 'component';
+  'process' | 'start' | 'end' | 'decision' | 'data-store' | 'component';
 export type DiagramAuthoringRelationKind =
-  | 'association'
-  | 'dependency'
-  | 'flow'
-  | 'message'
-  | 'transition';
+  'association' | 'dependency' | 'flow' | 'message' | 'transition';
 export type DiagramAuthoringContractKind =
   | 'diagram-document'
   | 'diagram-presentation'
