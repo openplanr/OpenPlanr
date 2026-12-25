@@ -390,7 +390,7 @@ test('the approval summary quotes every text of the evidence', async () => {
   });
   assert.equal(output.split('## [error').length - 1, 8);
   assert.doesNotMatch(output, /##\[/u);
-  assert.match(output, /- `undefined`: could not be read: /u);
+  assert.match(output, /- `undefine`: could not be read: /u);
 });
 
 test('says why when the list of pull requests cannot be read', async () => {
