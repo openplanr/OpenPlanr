@@ -52,6 +52,27 @@ it('normalizes an empty block-list override without --files and lists without wa
   expect(JSON.parse(listed.stdout)).toEqual(result);
 });
 
+it('passes text given beside --title to the override as the description', async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'openplanr-backlog-template-description-'));
+  roots.push(dir);
+  const override = path.join(dir, 'templates');
+  mkdirSync(path.join(override, 'backlog'), { recursive: true });
+  writeFileSync(
+    path.join(override, 'backlog/backlog-item.md.hbs'),
+    '---\nid: "{{id}}"\ntitle: "{{title}}"\n---\nCustom body: {{description}}\n',
+  );
+  await saveConfig(dir, { ...createDefaultConfig('template'), templateOverrides: override });
+  vi.spyOn(console, 'log').mockImplementation(() => {});
+  const program = new Command().exitOverride().option('--project-dir <path>');
+  registerBacklogCommand(program);
+  const add = ['node', 'openplanr', '--project-dir', dir, 'backlog', 'add'];
+  await program.parseAsync([...add, 'Some prose', '--title', 'Custom', '--files', 'src/a.ts']);
+  const raw = readFileSync(path.join(dir, '.planr/backlog/BL-001-custom.md'), 'utf8');
+  expect(raw).toContain('title: "Custom"');
+  expect(raw).toContain('files: ["src/a.ts"]');
+  expect(raw).toContain('Custom body: Some prose\n');
+});
+
 it.each(['omitted', 'rendered', 'block', 'blank', 'separated'])(
   'post-writes backlog metadata when the override has %s keys',
   async (mode) => {

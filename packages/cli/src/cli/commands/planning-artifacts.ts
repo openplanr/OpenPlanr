@@ -22,7 +22,7 @@ import { display, logger } from '../../utils/logger.js';
 import { parseMarkdown } from '../../utils/markdown.js';
 import { CliBoundaryError } from '../error-boundary.js';
 import { requireArtifactId } from '../helpers/artifact-id.js';
-import { configureBacklogCommands } from './backlog-commands.js';
+import { configureBacklogCommands, parseFilesFlag } from './backlog-commands.js';
 import { registerSprintRefinementCommands } from './sprint-refinement.js';
 
 type PlanningType = Extract<
@@ -170,6 +170,14 @@ async function creationData(
         ? options.file
         : undefined;
   const input = await readInputData(type, inputSource);
+  const files =
+    type === 'backlog' && Array.isArray(options.files)
+      ? parseFilesFlag(
+          projectDir,
+          options.files,
+          `Put the description first, right after add, or after --, and pass --title: ${CLI_COMMAND} backlog add "<description>" --title "<title>" --files <paths...>. For a path with spaces that does not exist yet, use files in --data.`,
+        )
+      : input.files;
   const title = String(
     options.title ?? options.description ?? input.title ?? input.name ?? '',
   ).trim();
@@ -179,6 +187,13 @@ async function creationData(
       'REQUIRED',
       `${CLI_COMMAND} ${type} create requires --title or JSON input with a title.`,
       'Pass a title, or a title field in --data.',
+    );
+  if (type === 'backlog' && options.description && input.description)
+    throw planningInputError(
+      type,
+      'CONFLICT',
+      'The backlog command received a description both as text and in the JSON input.',
+      'Give the description once: as text, or as description in the JSON input.',
     );
   const base = { ...input, title };
 
@@ -272,11 +287,12 @@ async function creationData(
       ...base,
       ...backlogFields({
         ...base,
+        description: options.description ?? input.description,
         priority: options.priority ?? input.priority,
         tags: options.tag ?? input.tags,
         epicId: options.epic ?? input.epicId,
         when: options.when ?? input.when,
-        files: options.files ?? input.files,
+        files,
       }),
     };
   return prepareSprintCreation(
@@ -394,8 +410,10 @@ function registerCommon(
     const command = args.at(-1) as Command;
     const options = command.opts<Record<string, unknown>>();
     const positional = args.at(0);
-    if (Array.isArray(positional) && positional.length > 0 && !options.title) {
-      options.title = positional.join(' ');
+    if (Array.isArray(positional) && positional.length > 0) {
+      const text = positional.join(' ');
+      if (!options.title) options.title = text;
+      else if (type === 'backlog' && text.trim()) options.description = text;
     }
     const inputSource = options.data ?? options.file;
     if (options.data && options.file) {
@@ -423,9 +441,6 @@ function registerCommon(
           missing: ['descriptionOrFile'],
         },
       );
-    }
-    if (type === 'backlog' && options.title && !options.description) {
-      options.description = options.title;
     }
     await create(type, program, options);
   });
