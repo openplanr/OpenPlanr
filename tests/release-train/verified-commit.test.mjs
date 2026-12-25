@@ -373,6 +373,26 @@ test('no text from GitHub reaches the output with a runner command', async () =>
   }
 });
 
+test('the approval summary quotes every text of the evidence', async () => {
+  const text = '##[error]x';
+  const evidence = await judge();
+  const statuses = evidence.statuses.map(([name, status]) => [
+    name,
+    { ...status, description: text, created_at: text },
+  ]);
+  const output = renderEvidence({
+    repo,
+    commit: COMMIT,
+    evidence: { ...evidence, head: text, mergedAt: text, statuses },
+    notes: await notes((answers) => {
+      answers[`${SINCE}&page=1`].commits = [{ sha: text }, {}];
+    }),
+  });
+  assert.equal(output.split('## [error').length - 1, 8);
+  assert.doesNotMatch(output, /##\[/u);
+  assert.match(output, /- `undefined`: could not be read: /u);
+});
+
 test('says why when the list of pull requests cannot be read', async () => {
   const cases = [
     [(answers) => delete answers[TAGS], /`no answer for git\/matching-refs/u],
