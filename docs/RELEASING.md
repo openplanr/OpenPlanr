@@ -39,11 +39,33 @@ LTS patch for routine work.
 ## Publication gates
 
 Pull requests merge with the two [verification](../CONTRIBUTING.md#pull-request-verification)
-statuses and without a merge queue. Publishing is unavailable for these commits until
-`publish-packages.yml` accepts those statuses.
+statuses and without a merge queue. Before it installs anything, `publish-packages.yml` runs
+`scripts/release-train/verified-commit.mjs`, which accepts a commit only when all of this holds:
 
-`publish-packages.yml` runs only from this repository's `main`, requires the green
-Workspace CI run for the exact commit, and publishes through npm trusted publishing
+- The commit is on `main`. Later commits on `main` do not matter.
+- Exactly one pull request was merged into `main` as this commit, from a branch in this repository.
+- The commit has the same Git tree as the head of that pull request.
+- The newest `verify/ci` and the newest `verify/browser` status of that head are successes that
+  `AsemDevs` posted before the merge. The account is matched by its GitHub id, which the script
+  holds, so another verifier takes a reviewed change to the script.
+
+Anything else is refused with the reason in the job summary. A refused commit is delayed, not
+prevented: a verified pull request merged later contains its content and can publish it. Review the
+refused commit before merging on top of it. If the pull request was merged moments before, GitHub may not
+have linked it to the commit yet; rerun the failed job.
+
+An accepted commit's job summary lists the text of its statuses and of every pull request merged
+since the last `openplanr` tag, with notes such as "Windows not checked", "fewer tests" and "CI
+files changed". Read it before approving. The statuses rest on the maintainer's account: a token
+with the `repo` scope of that account can post them, merge and approve the release.
+
+You can check any commit without publishing. The command only reads and needs a signed-in `gh`:
+
+```bash
+node scripts/release-train/verified-commit.mjs --repo openplanr/OpenPlanr --commit <full SHA>
+```
+
+The workflow publishes through npm trusted publishing
 (npm 11.5.1 or later, Node 22.14 or later) with provenance. Each pending package is
 independently installed, audited, rebuilt, checked for tracked drift, and packed; the
 packed archive is the one published. Protocol publishes before the pipeline, and the
@@ -75,11 +97,10 @@ version PR and approving the `npm-release` environment once per release.
    Protocol projections and plugin manifests are inside the PR. The
    PR is opened by the release GitHub App, so Workspace CI runs on it, and `verify:pr` needs
    `--approve-commit` for it. Merging it is the release decision.
-2. **Publish.** `publish-packages.yml` runs after every green Workspace CI merge queue
-   run for `main`, once that commit has landed on `main`; a commit that does not land
-   within 15 minutes publishes nothing. Its `plan` job lists the public package versions
-   that commit declares but npm does not have (`scripts/release-train/plan-release.mjs`);
-   with nothing pending it ends there. Otherwise `verify` rebuilds the exact commit,
+2. **Publish.** `publish-packages.yml` runs on every push to `main`. Its `plan` job lists the
+   public package versions that commit declares but npm does not have
+   (`scripts/release-train/plan-release.mjs`); with nothing pending it ends there. Otherwise
+   `verify` applies the [rule above](#publication-gates), rebuilds the exact commit,
    checks for tracked drift and packs every pending package with its publication proof;
    `publish` waits for the one `npm-release` approval, then publishes in dependency order (Protocol → pipeline →
    CLI) through npm trusted publishing, refusing any existing version with different
@@ -95,7 +116,13 @@ version PR and approving the `npm-release` environment once per release.
    opens a PR there, or pushes to its `main` when the repository variable
    `MARKETPLACE_DIRECT_PUSH` is `true`.
 4. **Fallback.** `workflow_dispatch` on `publish-packages.yml` publishes all pending
-   packages or one named package and version, with the same gates.
+   packages or one named package and version, with the same gates. Use it too when `[skip ci]`
+   in a commit message kept the workflow from starting.
+
+One run publishes at a time, and later ones wait for it, also while it waits for its approval. To
+repeat a run that failed or was cancelled, use `gh run rerun <run id>` within 30 days; it publishes
+the same commit after the same checks. The next push to `main` also publishes what is still pending,
+unless it adds a changeset: `plan` fails while a version waits for npm and a changeset is pending.
 
 ## Versions and cadence
 
