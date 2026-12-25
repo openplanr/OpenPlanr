@@ -2,7 +2,7 @@
 // `gh.jsonl`, every call. `later` in the answers replaces them once a pull request is read again;
 // `others` are further open pull requests, `failing` lists the posts to reject as
 // `<context> <state>`, and `slow` posts wait after they count.
-import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
@@ -12,7 +12,12 @@ if (command !== 'api') throw new Error(`fake gh has no ${command}`);
 appendFileSync(join(directory, 'gh.jsonl'), `${JSON.stringify(args)}\n`);
 const file = join(directory, 'github.json');
 const state = JSON.parse(readFileSync(file, 'utf8'));
-const save = () => writeFileSync(file, JSON.stringify(state));
+// A test may read the answers at any time, and a file written in place is empty for a moment.
+const save = () => {
+  const draft = `${file}.${process.pid}`;
+  writeFileSync(draft, JSON.stringify(state));
+  renameSync(draft, file);
+};
 const path = args.at(-1).replace(/^repos\/openplanr\/OpenPlanr\//u, '');
 
 async function postStatus() {

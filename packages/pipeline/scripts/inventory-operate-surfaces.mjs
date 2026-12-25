@@ -51,7 +51,7 @@ export const PROTECTED_USER_OWNED_PATHS = Object.freeze({
   'bin/openplanr-pipeline.mjs': '1b76f1405af5a3129d8f5fe414042b3e42316ff63f1f2176af479d2f4116ac1c',
   'lib/pipeline/engine.mjs': 'e22204f331f5498d9c230c13e8c39b5c2277f986651620c609d69722266d0c55',
   'tests/pipeline/engine.test.mjs':
-    '5e61f6e66dbe58f1b98c8ad910f4c0ea821d307fa881d3cc5cc609de7b3dc95e',
+    '666ac6dad7c7d68bc9e425e1f76d3ef99d6b6c1e907df9e5ea92d787d5c1f475',
 });
 
 const knownRepositories = Object.freeze([

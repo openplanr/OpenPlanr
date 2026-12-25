@@ -1023,6 +1023,13 @@ echo '{"runId":"<runId>","scopePaths":["src"]}' | openplanr delegate integrate r
 openplanr delegate integrate apply --input apply.json --json
 ```
 
+Set `reviewOnCompletion: true` in the JSON input to `dispatch` or `resume` to
+return the observed review as soon as execution completes. A ready review includes
+`diff.cwd`, `diff.base` and `diff.tip` for inspecting the exact patch. Attention
+states return their usual diagnostics. The coordinator still selects independent
+checks and explicitly accepts with `integrate apply`, passing the inspected tip
+as `reviewedTip` to reject a different review recorded in the meantime.
+
 | Action | Does |
 | --- | --- |
 | `probe` | Finds Git, the installed `claude`, `codex` and Cursor `agent` CLIs, and saved profiles, with each one's destination and sign-in |

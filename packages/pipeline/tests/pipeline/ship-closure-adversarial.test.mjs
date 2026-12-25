@@ -4,7 +4,6 @@ import {
   chmodSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
   readlinkSync,
   realpathSync,
@@ -13,11 +12,12 @@ import {
   unlinkSync,
   writeFileSync,
 } from 'node:fs';
-import { hostname, tmpdir } from 'node:os';
+import { hostname } from 'node:os';
 import { basename, dirname, join, relative } from 'node:path';
-import { test } from 'node:test';
+import { after, test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { Worker } from 'node:worker_threads';
+import { createTempDir, removeTempDirs } from '../../../../tests/support/temp-dir.mjs';
 
 import {
   advanceShip,
@@ -38,6 +38,8 @@ import {
   shipReopenConfirmationPhrase,
 } from '../../lib/pipeline/ship-closure.mjs';
 import { sha256Jcs } from '../../lib/protocol/jcs.mjs';
+
+after(removeTempDirs);
 
 const repositoryRoot = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
 const cliPath = join(repositoryRoot, 'bin', 'openplanr-pipeline.mjs');
@@ -79,7 +81,7 @@ function taskMarkdown({ id, storyId = 'US-001', dependsOn = [], preserve = [] })
 }
 
 function project(slug = 'hostile', { tasks = [{ id: 'T-001' }], commit = true } = {}) {
-  const root = mkdtempSync(join(tmpdir(), 'openplanr-closure-hostile-'));
+  const root = createTempDir('openplanr-closure-hostile-');
   mkdirSync(join(root, '.planr'), { recursive: true });
   mkdirSync(join(root, 'input', 'tech'), { recursive: true });
   mkdirSync(join(root, 'src'), { recursive: true });
@@ -475,7 +477,7 @@ test('active event replay is exact-only and illegal/backward transitions are rej
     () => advance(root, 'illegal', started.runId, taskCompleted(opened.generation)),
     'E_SHIP_STATE_TRANSITION_INVALID',
   );
-  let state = getShipClosure({ projectRoot: root, feature: 'illegal', runId: started.runId });
+  const state = getShipClosure({ projectRoot: root, feature: 'illegal', runId: started.runId });
   errorCode(
     () => advance(root, 'illegal', started.runId, reviewClosed(state, { phase: 'targeted' })),
     'E_SHIP_STATE_TRANSITION_INVALID',
@@ -910,7 +912,7 @@ test('receipt validation rejects circular or future final gate evidence reuse', 
 
 test('storage rejects symlink custody, reclaims provably stale locks, and preserves live locks', () => {
   const unsafe = project('unsafe-store');
-  const target = mkdtempSync(join(tmpdir(), 'openplanr-closure-store-target-'));
+  const target = createTempDir('openplanr-closure-store-target-');
   symlinkSync(target, join(unsafe.prepared.specDir, '.ship'));
   errorCode(
     () =>
@@ -985,10 +987,7 @@ test('storage rejects symlink custody, reclaims provably stale locks, and preser
   mkdirSync(join(shipRoot, 'receipts'), { recursive: true });
   mkdirSync(join(shipRoot, 'locks'), { recursive: true });
   const linkedRunId = `ship_${'e'.repeat(32)}`;
-  const linkedTarget = join(
-    mkdtempSync(join(tmpdir(), 'openplanr-linked-custody-')),
-    'record.json',
-  );
+  const linkedTarget = join(createTempDir('openplanr-linked-custody-'), 'record.json');
   writeFileSync(linkedTarget, '{}\n');
   symlinkSync(linkedTarget, join(shipRoot, 'active', `${linkedRunId}.json`));
   errorCode(
@@ -1135,7 +1134,7 @@ test('candidate identity binds dirty baseline plus add/delete/rename/symlink/mod
 
 test('gate reuse includes dependency evidence and mandatory final suite always executes', () => {
   const { root } = project('gate-custody');
-  const counterRoot = mkdtempSync(join(tmpdir(), 'openplanr-gate-counter-'));
+  const counterRoot = createTempDir('openplanr-gate-counter-');
   const counterA = join(counterRoot, 'a');
   const counterB = join(counterRoot, 'b');
   const append = (path) => `require('node:fs').appendFileSync(${JSON.stringify(path)}, 'x')`;
@@ -1228,7 +1227,7 @@ test('gate reuse includes dependency evidence and mandatory final suite always e
 
 test('a cross-repository bounded input invalidates reusable evidence when only that repository changes', () => {
   const { root } = project('cross-repository-gate-input');
-  const secondary = mkdtempSync(join(tmpdir(), 'openplanr-cross-gate-input-'));
+  const secondary = createTempDir('openplanr-cross-gate-input-');
   mkdirSync(join(secondary, 'src'), { recursive: true });
   writeFileSync(join(secondary, 'src', 'index.js'), 'export const secondary = true;\n');
   git(secondary, 'init', '-q');
@@ -1236,7 +1235,7 @@ test('a cross-repository bounded input invalidates reusable evidence when only t
   git(secondary, 'config', 'user.name', 'Test');
   git(secondary, 'add', '.');
   git(secondary, 'commit', '-qm', 'baseline');
-  const counterRoot = mkdtempSync(join(tmpdir(), 'openplanr-cross-gate-counter-'));
+  const counterRoot = createTempDir('openplanr-cross-gate-counter-');
   const artifactCounter = join(counterRoot, 'artifact');
   const finalCounter = join(counterRoot, 'final');
   const append = (path) => `require('node:fs').appendFileSync(${JSON.stringify(path)}, 'x')`;
@@ -1338,24 +1337,21 @@ test('a cross-repository bounded input invalidates reusable evidence when only t
 
 test('gate runner issues exact sealed repository roots and strips spoofed capabilities', () => {
   const { root } = project('gate-root-capabilities');
-  const secondary = mkdtempSync(join(tmpdir(), 'openplanr-gate-root-secondary-'));
+  const secondary = createTempDir('openplanr-gate-root-secondary-');
   writeFileSync(join(secondary, 'secondary.txt'), 'secondary\n');
   git(secondary, 'init', '-q');
   git(secondary, 'config', 'user.email', 'test@example.com');
   git(secondary, 'config', 'user.name', 'Test');
   git(secondary, 'add', '.');
   git(secondary, 'commit', '-qm', 'baseline');
-  const unrelated = mkdtempSync(join(tmpdir(), 'openplanr-gate-root-unrelated-'));
+  const unrelated = createTempDir('openplanr-gate-root-unrelated-');
   writeFileSync(join(unrelated, 'unrelated.txt'), 'unrelated\n');
   git(unrelated, 'init', '-q');
   git(unrelated, 'config', 'user.email', 'test@example.com');
   git(unrelated, 'config', 'user.name', 'Test');
   git(unrelated, 'add', '.');
   git(unrelated, 'commit', '-qm', 'baseline');
-  const observedPath = join(
-    mkdtempSync(join(tmpdir(), 'openplanr-gate-root-observed-')),
-    'env.json',
-  );
+  const observedPath = join(createTempDir('openplanr-gate-root-observed-'), 'env.json');
   const observeEnvironment = [
     "const { writeFileSync } = require('node:fs');",
     `writeFileSync(${JSON.stringify(observedPath)}, JSON.stringify({`,
@@ -1445,7 +1441,7 @@ test('gate runner issues exact sealed repository roots and strips spoofed capabi
 
 test('gate reuse is invalidated by sealed candidate changes outside bounded inputs', () => {
   const { root } = project('gate-candidate-wide-custody');
-  const counter = join(mkdtempSync(join(tmpdir(), 'openplanr-gate-candidate-counter-')), 'runs');
+  const counter = join(createTempDir('openplanr-gate-candidate-counter-'), 'runs');
   const append = `require('node:fs').appendFileSync(${JSON.stringify(counter)}, 'x')`;
   const gates = [
     {
@@ -1565,10 +1561,7 @@ test('projection crash repairs from receipt and never duplicates manifest or pro
     feature: 'projection-repair',
     humanReviewConfirmed: true,
   });
-  const hostileTarget = join(
-    mkdtempSync(join(tmpdir(), 'openplanr-projection-target-')),
-    'hostile-target',
-  );
+  const hostileTarget = join(createTempDir('openplanr-projection-target-'), 'hostile-target');
   writeFileSync(hostileTarget, 'do not overwrite\n');
   const qaReport = join(prepared.specDir, 'qa-report.md');
   symlinkSync(hostileTarget, qaReport);
@@ -1765,7 +1758,7 @@ test('disjoint explicit task runs retain mixed terminal projection without recer
 
 test('owner reopen permits only cross-repository input expansion and forms one linear chain', () => {
   const { root } = project('multi-reopen');
-  const second = mkdtempSync(join(tmpdir(), 'openplanr-closure-secondary-'));
+  const second = createTempDir('openplanr-closure-secondary-');
   mkdirSync(join(second, 'input', 'tech'), { recursive: true });
   mkdirSync(join(second, 'src'), { recursive: true });
   mkdirSync(join(second, 'tests'), { recursive: true });
@@ -2280,7 +2273,7 @@ test('task receipts remain a bijection with task state and respect frozen DAG ch
     feature: 'event-bijection',
     humanReviewConfirmed: true,
   });
-  let summary = advance(root, 'event-bijection', started.runId, taskCompleted(0, 'T-001'));
+  const summary = advance(root, 'event-bijection', started.runId, taskCompleted(0, 'T-001'));
   advance(root, 'event-bijection', started.runId, taskCompleted(summary.generation, 'T-002'));
   const state = getShipClosure({
     projectRoot: root,

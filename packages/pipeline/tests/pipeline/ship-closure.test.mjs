@@ -4,16 +4,15 @@ import { createHash } from 'node:crypto';
 import {
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
   readlinkSync,
   symlinkSync,
   unlinkSync,
   writeFileSync,
 } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
-import { test } from 'node:test';
+import { after, test } from 'node:test';
+import { createTempDir, removeTempDirs } from '../../../../tests/support/temp-dir.mjs';
 
 import {
   attestBrowserQaEvidence,
@@ -41,6 +40,8 @@ import {
 import { sha256Jcs } from '../../lib/protocol/jcs.mjs';
 import { runCommandInOwnerPty } from './helpers/landing-owner-pty.mjs';
 
+after(removeTempDirs);
+
 function git(root, ...args) {
   return execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
 }
@@ -54,7 +55,7 @@ function ownerReopen(receiptHash, reason) {
 }
 
 function project(slug = 'closure') {
-  const root = mkdtempSync(join(tmpdir(), 'openplanr-closure-'));
+  const root = createTempDir('openplanr-closure-');
   mkdirSync(join(root, '.planr'), { recursive: true });
   mkdirSync(join(root, 'input', 'tech'), { recursive: true });
   mkdirSync(join(root, 'src'), { recursive: true });
@@ -619,7 +620,7 @@ test('targeted blocking findings terminate and arbitrary late reviews cannot min
 
 test('structured Preserve detects directory and symlink changes across repositories', () => {
   const { root, prepared } = project('preserve');
-  const second = mkdtempSync(join(tmpdir(), 'openplanr-closure-second-'));
+  const second = createTempDir('openplanr-closure-second-');
   mkdirSync(join(second, 'input', 'tech'), { recursive: true });
   mkdirSync(join(second, 'src'), { recursive: true });
   mkdirSync(join(second, 'tests'), { recursive: true });
@@ -699,8 +700,8 @@ test('structured Preserve detects directory and symlink changes across repositor
 
 test('runtime-sealed multi-repository candidate uses the same canonical tuple order as closure validation', () => {
   const { root } = project('prefixed-repositories');
-  const cli = mkdtempSync(join(tmpdir(), 'openplanr-cli-closure-'));
-  const web = mkdtempSync(join(tmpdir(), 'openplanr-web-closure-'));
+  const cli = createTempDir('openplanr-cli-closure-');
+  const web = createTempDir('openplanr-web-closure-');
   mkdirSync(join(cli, 'src'), { recursive: true });
   mkdirSync(join(web, 'src'), { recursive: true });
   writeFileSync(join(cli, 'src', 'index.js'), 'export const cli = 0;\n');
@@ -1010,7 +1011,7 @@ test('disjoint task receipts aggregate planning truth and reopen one exact prior
 
 test('config-owned multi-repository gates round-trip through CLI start, block, finalize, and owner reopen', async () => {
   const { root } = project('multi-cli');
-  const secondary = mkdtempSync(join(tmpdir(), 'openplanr-multi-cli-'));
+  const secondary = createTempDir('openplanr-multi-cli-');
   mkdirSync(join(secondary, 'input', 'tech'), { recursive: true });
   mkdirSync(join(secondary, 'src'), { recursive: true });
   mkdirSync(join(secondary, 'tests'), { recursive: true });

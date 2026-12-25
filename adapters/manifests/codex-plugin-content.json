@@ -314,7 +314,7 @@
       "assets": [
         {
           "path": "skills/delegate/SKILL.md",
-          "digest": "sha256:c29dbd7b4b997d114800041d314a9ef3b88228fcd28b0b8a53909cc554e5a1d7"
+          "digest": "sha256:d707007c994d9d1cc36986450e61486c85eabcd5e86742158fc7df360f091c20"
         },
         {
           "path": "skills/delegate/openplanr.skill.json",
@@ -330,7 +330,7 @@
         },
         {
           "path": "skills/delegate/references/capsule-contract.md",
-          "digest": "sha256:89de15960cbcb406a1ada6432e8a4ed5f61dcd96d95b034531bbfad258ee304a"
+          "digest": "sha256:0c50ef2bb56f1cc5f0a12321d9d69caee0e506bc5f8a2c09dd2c135c7b18999a"
         },
         {
           "path": "skills/delegate/references/integration-review.md",
@@ -342,7 +342,7 @@
         },
         {
           "path": "skills/delegate/references/openplanr-cli.md",
-          "digest": "sha256:29557d1d253bce98b673b63db0623fcded6226d2e1dedd1d7f235e63dc7c432d"
+          "digest": "sha256:71a49a5f86526124fd901c74677b0c0f5526fbaf92b6ff1c67a16b1d9002027f"
         },
         {
           "path": "skills/delegate/references/operator-guide.md",

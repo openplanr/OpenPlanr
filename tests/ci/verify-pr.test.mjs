@@ -469,4 +469,16 @@ describe('verify:pr replay', { concurrency: 2 }, () => {
       );
       assert.deepEqual(fixture.containers(), []);
     }));
+
+  it('shows whole containers to a reader while the fake docker creates them', () =>
+    withFixture('docker writes', async (fixture) => {
+      const script = `docker commit "$(docker run --label name=first image)" snapshot
+        for container in {1..30}; do docker run --label name=next snapshot; done`;
+      const labels = () =>
+        fixture
+          .containers()
+          .map((path) => JSON.parse(readFileSync(join(path, 'meta.json'), 'utf8')).label);
+      assert.equal(await fixture.readWhile(script, labels), 0);
+      assert.deepEqual(labels().sort(), ['name=first', ...Array(30).fill('name=next')]);
+    }));
 });

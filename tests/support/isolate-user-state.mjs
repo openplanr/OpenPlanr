@@ -1,13 +1,18 @@
 /**
- * Points every user-state location at a per-run temporary home before any test runs.
+ * Points every user-state location, and the temp folder, at a per-run folder before any test runs.
  * Load it first: `node --import <this file> --test ...`, a vitest setup file, or an import
  * at the top of a test runner, so child processes inherit the same environment.
+ * The run folder is removed on exit; a later run removes the folders of runs that died by signal.
  */
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir, userInfo } from 'node:os';
 import { join } from 'node:path';
+import { createRunFolder, ensureTestParent, sweepDeadRunFolders } from './temp-dir.mjs';
 
 const MARKER = 'OPENPLANR_TEST_ISOLATED_HOME';
+
+/** The folder this process created and removes on exit; undefined when an outer run owns it. */
+export let ownedRunFolder;
 
 function playwrightCache(realHome) {
   if (process.platform === 'darwin') return join(realHome, 'Library', 'Caches', 'ms-playwright');
@@ -18,7 +23,12 @@ function playwrightCache(realHome) {
 
 if (!process.env[MARKER]) {
   const realHome = userInfo().homedir;
-  const home = realpathSync(mkdtempSync(join(tmpdir(), 'openplanr-test-home-')));
+  // Not resolved: tests have always seen `os.tmpdir()` as the OS reports it.
+  const { parent, fallback } = ensureTestParent(tmpdir());
+  sweepDeadRunFolders(parent);
+  const run = createRunFolder(parent);
+  const home = join(realpathSync(run), 'h');
+  mkdirSync(home);
   // Tool caches stay where they are: they are not OpenPlanr state and refetching is slow.
   process.env.npm_config_cache ??= join(realHome, '.npm');
   const browsers = playwrightCache(realHome);
@@ -30,6 +40,8 @@ if (!process.env[MARKER]) {
 
   process.env.HOME = home;
   process.env.USERPROFILE = home;
+  for (const name of ['TMPDIR', 'TMP', 'TEMP']) process.env[name] = run;
+  process.env.OPENPLANR_TEST_TEMP_ROOT = run;
   // Cleared, not set: the default `~/.planr` now resolves inside `home`, and tests that set
   // their own `OPENPLANR_HOME` keep it, since `PLANR_HOME` would take precedence.
   for (const name of ['PLANR_HOME', 'OPENPLANR_HOME', 'CODEX_HOME', 'CLAUDE_CONFIG_DIR'])
@@ -47,5 +59,6 @@ if (!process.env[MARKER]) {
     mkdirSync(process.env.APPDATA, { recursive: true });
   }
   process.env[MARKER] = home;
-  process.on('exit', () => rmSync(home, { recursive: true, force: true, maxRetries: 3 }));
+  ownedRunFolder = fallback ? parent : run;
+  process.on('exit', () => rmSync(ownedRunFolder, { recursive: true, force: true, maxRetries: 3 }));
 }
