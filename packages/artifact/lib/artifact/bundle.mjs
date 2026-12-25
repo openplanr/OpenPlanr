@@ -12,7 +12,7 @@ import { isIP } from 'node:net';
 import { dirname, extname, isAbsolute, relative, resolve } from 'node:path';
 import { ARTIFACT_ERROR_CODES, PipelineError } from '@openplanr/protocol/errors';
 import { build, transform } from 'esbuild';
-import { parse, parseFragment, serialize } from 'parse5';
+import { defaultTreeAdapter, parse, parseFragment, serialize } from 'parse5';
 import { digestArtifact, MAX_ARTIFACT_HTML_BYTES, normalizeUtf8Text } from './envelope.mjs';
 import { containsCredentialMaterial } from './internal/credential-material.mjs';
 import { isPathContained } from './internal/path-util.mjs';
@@ -545,6 +545,30 @@ function assertSafeEmbeddedSvgDataUris(text, label) {
     const markup = decodeSvgDataUri(reference, label);
     if (markup !== null) assertSafeSvgMarkup(markup, label);
   }
+}
+
+// Two low surrogates in a row cannot occur in text decoded from UTF-8.
+const INSPECTED_LT = '\uDC00\uDC01';
+const INSPECTED_GT = '\uDC00\uDC02';
+const INSPECTION_TREE_ADAPTER = {
+  ...defaultTreeAdapter,
+  getAttrList: (node) =>
+    node.attrs.map((attr) => ({
+      ...attr,
+      value: attr.value.replaceAll('<', INSPECTED_LT).replaceAll('>', INSPECTED_GT),
+    })),
+};
+
+/**
+ * Serialized markup with `<` and `>` left raw in attributes.
+ * The publication checks match markup, which the serializer escapes there.
+ */
+function serializeForInspection(root) {
+  return normalizeUtf8Text(
+    serialize(root, { treeAdapter: INSPECTION_TREE_ADAPTER })
+      .replaceAll(INSPECTED_LT, '<')
+      .replaceAll(INSPECTED_GT, '>'),
+  );
 }
 
 class BundleContext {
@@ -1521,7 +1545,10 @@ async function bundleSvg(context, path, sourceBuffer) {
     assertBoundedSerialization(fragment, 'packaged SVG');
     const output = Buffer.from(normalizeUtf8Text(serialize(fragment)), 'utf8');
     context.assertGeneratedFragment(output.toString('utf8'), 'packaged SVG');
-    context.assertPrivacySafe(output.toString('utf8'), `bundled ${context.logicalPath(path)}`);
+    context.assertPrivacySafe(
+      serializeForInspection(fragment),
+      `bundled ${context.logicalPath(path)}`,
+    );
     context.svgCache.set(path, output);
     return output;
   } finally {
@@ -1854,7 +1881,9 @@ async function rewriteHtml(context, entryPath, input) {
   // element text — which cannot trigger a fetch. Machine-path, repository, key,
   // and sensitive-value redaction stay whole-document (allowRemoteUrls only
   // gates the remote-URL asset pattern).
-  context.assertPrivacySafe(html, 'bundled HTML', { allowRemoteUrls: true });
+  context.assertPrivacySafe(serializeForInspection(document), 'bundled HTML', {
+    allowRemoteUrls: true,
+  });
   const finalDocument = parse(html);
   const remaining = descendants(finalDocument);
   while (remaining.length > 0) {

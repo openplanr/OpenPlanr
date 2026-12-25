@@ -208,3 +208,11 @@ test('repeated acyclic imports fail before allocating exponential CSS output', (
     /complexity.*budget/,
   );
 });
+
+test('deeply nested markup bundles without exhausting the call stack', (t) => {
+  const depth = 10_000;
+  const root = fixture(t, { 'screen.html': `${'<div>'.repeat(depth)}Content` });
+  const { html } = bundle(root);
+  assert.equal(html.split('<div>').length - 1, depth);
+  assert.equal(html.split('</div>').length - 1, depth);
+});
