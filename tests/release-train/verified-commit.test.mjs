@@ -507,11 +507,11 @@ childProcess.execFile = execFile;
 syncBuiltinESMExports();
 `,
   );
-  const { status, summary } = run((answers) => (answers[STATUSES] = 'hang'), {
+  const { status, summary } = run((answers) => (answers[PLACE] = 'hang'), {
     nodeOptions: ['--require', preload],
   });
   assert.equal(status, 1);
-  assert.match(summary, /statuses\?per_page=100 passed the time limit of 60 s`/u);
+  assert.match(summary, /gh api compare\/main\.\.\..* passed the time limit of 60 s`/u);
 });
 
 test('the command takes only a full commit SHA', () => {
