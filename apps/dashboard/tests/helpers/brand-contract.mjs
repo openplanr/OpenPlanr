@@ -68,9 +68,9 @@ export const statuses = {
 export const types = ['spec', 'us', 't', 'bl', 'adr', 'epic', 'sprint', 'qt'];
 export const surfaces = ['bg', 'panel', 'card', 'raised'];
 export const fontPins = {
-  '@fontsource/outfit': '5.3.0',
-  '@fontsource-variable/dm-sans': '5.3.0',
-  '@fontsource/source-code-pro': '5.3.1',
+  '@fontsource/outfit': '5.3.1',
+  '@fontsource-variable/dm-sans': '5.3.1',
+  '@fontsource/source-code-pro': '5.3.2',
 };
 export const tintRatios = {
   light: [
