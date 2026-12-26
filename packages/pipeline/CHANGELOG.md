@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.66.0
+
+### Minor Changes
+
+- 3783192: Recorded delegation can return a scoped patch review when a worker finishes or returns from a correction. The review identifies the exact Git revisions to inspect before running independent checks and accepting the change. The initial handoff also gives the worker concrete cases that distinguish correct behavior from plausible regressions.
+- 3783192: Small text-only delegation tasks can deliver the complete required context in one verified index read. Larger tasks retain the existing indexed file workflow.
+
+### Patch Changes
+
+- 059a919: When a review frame times out while loading, its diagnostics now report an elapsed time of at least the load deadline, to within a millisecond, instead of sometimes a shorter one.
+- 0f3ffd2: The artifact review and protocol docs now list every secret a live room's private recovery file holds: the room key, the read capability, the reviewer, owner-verdict and management capabilities, and the owner signer.
+- 3783192: Codex profile verification recognizes an endpoint listed after other settings in the selected provider's configuration.
+- d0eca55: Update parse5 to 8.1.1 (GHSA-wp8c-jm64-5g84): unpaired low surrogates and very deep nesting no longer throw, and pages with `<` or `>` in an attribute, `&#13;` or an interrupted character reference can get a new digest when bundled again, which makes their earlier reviews stale.
+- 7eebf95: Update radix-ui to 1.9.1, `@types/react` to 19.3.4 and `@expo-google-fonts/inter` to 0.4.3. The Inter font file is unchanged; newly rendered diagrams record version 0.4.3 in their assets file.
+  
+  In the diagram and design studios on narrow windows, pressing Escape while an input method is composing text no longer closes the Review and Screens side panels.
+- 5c82a17: Update the conformance examples' lockfiles to Vite 8.3.7; installing the package does not install Vite.
+- f922db8: Read object entries in inline planning lists consistently across the CLI and dashboard. Dashboard detail, editor link, and operating origin reads report verification failures and preserve recovery for temporary errors.
+
 ## 0.65.0
 
 ### Minor Changes

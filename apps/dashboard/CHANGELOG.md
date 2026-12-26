@@ -1,5 +1,17 @@
 # @openplanr/dashboard-app
 
+## 0.1.27
+
+### Patch Changes
+
+- 7eebf95: Pressing Escape while an input method is composing text no longer closes the dashboard dialog you are typing in. The dashboard's copy-link buttons show a redrawn link icon.
+- ca854d6: Update React Router to 7.18.8. The published dashboard does not include it, so
+  its security advisories did not affect installed dashboards, and nothing changes
+  for users.
+- 5c82a17: Build the dashboard with Vite 8.4.5. Installing OpenPlanr does not install the
+  Vite development server, so the security advisory fixed in 8.3.7 did not affect
+  installed dashboards, and the Vite update changes nothing for users.
+
 ## 0.1.26
 
 ### Patch Changes

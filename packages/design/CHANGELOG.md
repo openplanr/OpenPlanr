@@ -1,5 +1,14 @@
 # @openplanr/design
 
+## 0.6.5
+
+### Patch Changes
+
+- Updated dependencies [059a919]
+- Updated dependencies [d0eca55]
+- Updated dependencies [7eebf95]
+  - @openplanr/artifact@0.8.5
+
 ## 0.6.4
 
 ### Patch Changes
