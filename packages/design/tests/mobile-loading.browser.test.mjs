@@ -176,6 +176,8 @@ test(`mobile reviews demand-load bounded product documents and remain usable (${
     ]) {
       const context = await browser.newContext({
         ...playwright.devices['iPhone 13'],
+        // Chromium 161 mis-sizes this page's out-of-process frame under emulated density, losing clicks.
+        ...(engine === 'chromium' && host === 'portable' ? { deviceScaleFactor: 1 } : {}),
         reducedMotion: 'no-preference',
       });
       await context.addInitScript(() => {

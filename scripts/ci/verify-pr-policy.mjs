@@ -5,7 +5,7 @@ import { join } from 'node:path';
 
 /** The runner and image of the workflows, which verify-pr.Dockerfile stands in for. */
 export const RUNS_ON = 'ubuntu-24.04';
-export const PLAYWRIGHT_IMAGE = 'mcr.microsoft.com/playwright:v1.64.1-noble';
+export const PLAYWRIGHT_IMAGE = 'mcr.microsoft.com/playwright:v1.66.1-noble';
 
 /**
  * The workflow steps that read GitHub, by the digest of the whole step, and the gate that stands in
@@ -28,7 +28,7 @@ export const PINNED_JOBS = Object.freeze({
 
 /** The digest of the browser workflow that the lanes below replay. Update both together. */
 export const BROWSER_WORKFLOW_SHA256 =
-  'dc4ea282363daa330c21d65e3449d54adb18d6381fe13f5708c0532f85acffda';
+  'a20f1c87a3b66bb1b3b831d9ef9b45b92ae333f34d40f865b1e7583b46790fd0';
 
 const step = (name, script, env = {}, timeoutMinutes = undefined) => ({
   name,
