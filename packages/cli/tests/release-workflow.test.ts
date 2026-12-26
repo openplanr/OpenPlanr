@@ -112,7 +112,9 @@ describe('root release proof and public package artifacts', () => {
     expect(publishPackagesWorkflow).toContain(
       'node scripts/release-train/publish-archives.mjs --bundles release --tag "$RELEASE_TAG" --commit "$RELEASE_COMMIT"',
     );
-    expect(publishPackagesWorkflow).toContain("workflows: ['Workspace CI']");
+    expect(publishPackagesWorkflow).toContain(
+      'node scripts/release-train/verified-commit.mjs --repo "$GITHUB_REPOSITORY" --commit "$RELEASE_COMMIT"',
+    );
     expect(publishPackagesWorkflow).not.toContain('npm publish');
     expect(publishArchives).toContain("'dist.integrity'");
     expect(publishArchives).toContain('candidateIntegrity');
@@ -154,29 +156,91 @@ describe('root release proof and public package artifacts', () => {
     expect(project?.run).toContain('--sha256 "$PLUGIN_SHA256"');
   });
 
-  it('gates publication on the Workspace CI event its workflow_run trigger selects', () => {
-    const workflow = YAML.parse(publishPackagesWorkflow) as {
-      on: { workflow_run: { branches: string[] } };
-      jobs: { plan: { if: string }; verify: { steps: { with?: { script?: string } }[] } };
+  describe('publication of a pushed commit', () => {
+    type Step = Record<string, unknown> & { run?: string; env?: Record<string, string> };
+    type Job = {
+      if?: string;
+      needs?: string | string[];
+      environment?: string;
+      permissions?: Record<string, string>;
+      env?: Record<string, string>;
+      steps: Step[];
     };
-    // Queue runs report gh-readonly-queue/<base>/... as head_branch; push runs report the base.
-    const triggerEvents = [
-      ...new Set(
-        workflow.on.workflow_run.branches.map((branch) =>
-          branch.startsWith('gh-readonly-queue/') ? 'merge_group' : 'push',
-        ),
-      ),
-    ];
-    const gateEvents = [
-      ...workflow.jobs.plan.if.matchAll(/github\.event\.workflow_run\.event == '([^']+)'/gu),
-    ].map((match) => match[1]);
-    const lookupEvents = workflow.jobs.verify.steps.flatMap((step) =>
-      [...(step.with?.script ?? '').matchAll(/\bevent: '([^']+)'/gu)].map((match) => match[1]),
-    );
+    const workflow = YAML.parse(publishPackagesWorkflow) as {
+      on: Record<string, unknown>;
+      permissions: Record<string, string>;
+      concurrency: Record<string, unknown>;
+      env?: Record<string, string>;
+      jobs: Record<string, Job>;
+    };
+    const { plan, verify, publish, marketplace } = workflow.jobs;
 
-    expect(triggerEvents).toEqual(['merge_group']);
-    expect(gateEvents).toEqual(triggerEvents);
-    expect(lookupEvents).toEqual(triggerEvents);
+    it('starts only on a push to main or by hand, for the pushed commit', () => {
+      expect(Object.keys(workflow.on).sort()).toEqual(['push', 'workflow_dispatch']);
+      expect(workflow.on.push).toEqual({ branches: ['main'] });
+      expect(plan.steps[0].with).toEqual({
+        ref: '${{ github.sha }}',
+        'persist-credentials': false,
+      });
+    });
+
+    it('plans only in this repository and while publishing is switched on', () => {
+      expect(plan.if).toBe(
+        "github.repository == 'openplanr/OpenPlanr' && vars.NPM_PUBLISH_ENABLED == 'true'",
+      );
+    });
+
+    it('keeps every waiting run while one waits for approval', () => {
+      expect(workflow.concurrency).toEqual({
+        group: 'npm-release',
+        'cancel-in-progress': false,
+        queue: 'max',
+      });
+    });
+
+    it('requires verified content before it installs or builds anything', () => {
+      const [checkout, node, rule, install] = verify.steps;
+      expect(checkout).toEqual({
+        uses: expect.stringMatching(/^actions\/checkout@/u),
+        with: { ref: '${{ needs.plan.outputs.commit }}', 'persist-credentials': false },
+      });
+      expect(node.uses).toMatch(/^actions\/setup-node@/u);
+      // Equality also rules out `if` and `continue-on-error`.
+      expect(rule).toEqual({
+        name: 'Require a commit on main with verified content',
+        env: {
+          GH_TOKEN: '${{ github.token }}',
+          RELEASE_COMMIT: '${{ needs.plan.outputs.commit }}',
+        },
+        run: 'node scripts/release-train/verified-commit.mjs --repo "$GITHUB_REPOSITORY" --commit "$RELEASE_COMMIT"',
+      });
+      expect(install).toEqual({ run: 'npm ci' });
+      const withToken = verify.steps.filter((step) => /token/iu.test(JSON.stringify(step.env)));
+      expect(withToken).toEqual([rule]);
+      expect([workflow.env, verify.env]).toEqual([undefined, undefined]);
+    });
+
+    it('publishes only after the rule passed and the release environment approved', () => {
+      expect(verify.needs).toBe('plan');
+      expect(verify.if).toBe("needs.plan.outputs.has_pending == 'true'");
+      expect(publish.needs).toEqual(['plan', 'verify']);
+      expect(publish.if).toBeUndefined();
+      expect(publish.environment).toBe('npm-release');
+      for (const job of [plan, verify, publish])
+        expect(job).not.toHaveProperty('continue-on-error');
+    });
+
+    it('gives each job only the permissions it needs', () => {
+      expect(workflow.permissions).toEqual({ contents: 'read' });
+      expect(plan.permissions).toBeUndefined();
+      expect(marketplace.permissions).toBeUndefined();
+      expect(verify.permissions).toEqual({
+        contents: 'read',
+        'pull-requests': 'read',
+        statuses: 'read',
+      });
+      expect(publish.permissions).toEqual({ contents: 'write', 'id-token': 'write' });
+    });
   });
 
   it('certifies one frozen build through deterministic packs and installed bytes', () => {

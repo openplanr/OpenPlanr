@@ -1,0 +1,194 @@
+{
+  "compare/main...7eebf95ecc0bd8259529493e7b0cf3a764c2f333?per_page=1": {
+    "status": "behind",
+    "ahead_by": 0,
+    "behind_by": 1
+  },
+  "commits/7eebf95ecc0bd8259529493e7b0cf3a764c2f333/pulls?per_page=100": [
+    {
+      "number": 712,
+      "state": "closed",
+      "user": {
+        "login": "dependabot[bot]",
+        "id": 49699333,
+        "type": "Bot"
+      },
+      "merged_at": "2026-12-25T18:54:43Z",
+      "merge_commit_sha": "7eebf95ecc0bd8259529493e7b0cf3a764c2f333",
+      "head": {
+        "ref": "dependabot/npm_and_yarn/npm-compatible-updates-3b12212f3e",
+        "sha": "16eb42496f4e3889cf85905338cf349db2b494a0",
+        "repo": {
+          "full_name": "openplanr/OpenPlanr"
+        }
+      },
+      "base": {
+        "ref": "main",
+        "sha": "253ca8f889296179d1a6e069f6c834ea044d8728",
+        "repo": {
+          "full_name": "openplanr/OpenPlanr"
+        }
+      }
+    }
+  ],
+  "git/commits/7eebf95ecc0bd8259529493e7b0cf3a764c2f333": {
+    "sha": "7eebf95ecc0bd8259529493e7b0cf3a764c2f333",
+    "tree": {
+      "sha": "6989227d83691f4b5aa39476cce04cf82626e418"
+    },
+    "parents": [
+      {
+        "sha": "253ca8f889296179d1a6e069f6c834ea044d8728"
+      }
+    ]
+  },
+  "git/commits/16eb42496f4e3889cf85905338cf349db2b494a0": {
+    "sha": "16eb42496f4e3889cf85905338cf349db2b494a0",
+    "tree": {
+      "sha": "6989227d83691f4b5aa39476cce04cf82626e418"
+    },
+    "parents": [
+      {
+        "sha": "de01e3c1c8b8cc47b47a11f4481ec27b9b9fd9dc"
+      }
+    ]
+  },
+  "commits/16eb42496f4e3889cf85905338cf349db2b494a0/statuses?per_page=100": [
+    {
+      "id": 62557421727,
+      "state": "success",
+      "context": "verify/browser",
+      "description": "All checks passed",
+      "created_at": "2026-12-25T18:54:08Z",
+      "creator": {
+        "login": "AsemDevs",
+        "id": 49765634,
+        "type": "User"
+      }
+    },
+    {
+      "id": 62557421339,
+      "state": "success",
+      "context": "verify/ci",
+      "description": "All checks passed",
+      "created_at": "2026-12-25T18:54:08Z",
+      "creator": {
+        "login": "AsemDevs",
+        "id": 49765634,
+        "type": "User"
+      }
+    },
+    {
+      "id": 62555879735,
+      "state": "failure",
+      "context": "verify/browser",
+      "description": "Some checks did not pass",
+      "created_at": "2026-12-25T18:12:39Z",
+      "creator": {
+        "login": "AsemDevs",
+        "id": 49765634,
+        "type": "User"
+      }
+    },
+    {
+      "id": 62555879149,
+      "state": "failure",
+      "context": "verify/ci",
+      "description": "Some checks did not pass",
+      "created_at": "2026-12-25T18:12:38Z",
+      "creator": {
+        "login": "AsemDevs",
+        "id": 49765634,
+        "type": "User"
+      }
+    }
+  ],
+  "commits/ccfa6ef24747e84ea11739a09851f17253cb9366/pulls?per_page=100": [
+    {
+      "number": 692,
+      "state": "closed",
+      "user": {
+        "login": "AsemDevs",
+        "id": 49765634,
+        "type": "User"
+      },
+      "merged_at": "2026-12-10T12:55:10Z",
+      "merge_commit_sha": "ccfa6ef24747e84ea11739a09851f17253cb9366",
+      "head": {
+        "ref": "fix/instruction-file-drift",
+        "sha": "df5f13b2ebe588beb80168ab48164b3d7af45609",
+        "repo": {
+          "full_name": "openplanr/OpenPlanr"
+        }
+      },
+      "base": {
+        "ref": "main",
+        "sha": "e5d413a0592dbfddc3eeea42b530a9c75e1d5dbe",
+        "repo": {
+          "full_name": "openplanr/OpenPlanr"
+        }
+      }
+    }
+  ],
+  "git/commits/ccfa6ef24747e84ea11739a09851f17253cb9366": {
+    "sha": "ccfa6ef24747e84ea11739a09851f17253cb9366",
+    "tree": {
+      "sha": "eabecb2c44ee4f91165c7fa39439b10754db1130"
+    },
+    "parents": [
+      {
+        "sha": "e5d413a0592dbfddc3eeea42b530a9c75e1d5dbe"
+      }
+    ]
+  },
+  "git/commits/df5f13b2ebe588beb80168ab48164b3d7af45609": {
+    "sha": "df5f13b2ebe588beb80168ab48164b3d7af45609",
+    "tree": {
+      "sha": "eabecb2c44ee4f91165c7fa39439b10754db1130"
+    },
+    "parents": [
+      {
+        "sha": "7a547befd13fb4840af13bc1d7482b3c5ae5643c"
+      },
+      {
+        "sha": "e5d413a0592dbfddc3eeea42b530a9c75e1d5dbe"
+      }
+    ]
+  },
+  "commits/df5f13b2ebe588beb80168ab48164b3d7af45609/statuses?per_page=100": [],
+  "git/matching-refs/tags/openplanr@": [
+    {
+      "ref": "refs/tags/openplanr@3.7.2",
+      "object": {
+        "sha": "56b7626ad5e3f8f29394243dc5829174168e7853",
+        "type": "tag"
+      }
+    },
+    {
+      "ref": "refs/tags/openplanr@3.7.3",
+      "object": {
+        "sha": "31d2de2ffed2882b22a6621ebe4defbe68dc3672",
+        "type": "tag"
+      }
+    },
+    {
+      "ref": "refs/tags/openplanr@3.8.0",
+      "object": {
+        "sha": "30871ffc6a73567639f76f02d368dcdbc14a2731",
+        "type": "tag"
+      }
+    }
+  ],
+  "compare/openplanr@3.8.0...7eebf95ecc0bd8259529493e7b0cf3a764c2f333?per_page=100&page=1": {
+    "status": "ahead",
+    "total_commits": 2,
+    "commits": [
+      {
+        "sha": "ccfa6ef24747e84ea11739a09851f17253cb9366"
+      },
+      {
+        "sha": "7eebf95ecc0bd8259529493e7b0cf3a764c2f333"
+      }
+    ]
+  }
+}
