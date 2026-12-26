@@ -33,7 +33,7 @@ function child(code, args = [], env = process.env) {
     processChild.stdout.on('data', (x) => (output += x));
     processChild.stderr.on('data', (x) => (error += x));
     processChild.on('error', reject);
-    processChild.on('exit', (code) =>
+    processChild.on('close', (code) =>
       code === 0 ? resolve(output) : reject(new Error(`Isolated child exited ${code}: ${error}`)),
     );
   });
