@@ -3,7 +3,7 @@
 FROM mcr.microsoft.com/playwright:v1.66.1-noble@sha256:741f0fb6d90c109928b4b38fa577acc2e2205993c6c4ed2a297ce0d14b2d1fc7
 
 RUN apt-get update \
-  && apt-get install -y --no-install-recommends iptables jq make xz-utils \
+  && apt-get install -y --no-install-recommends iptables jq make python3 xz-utils \
   && rm -rf /var/lib/apt/lists/*
 
 SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
