@@ -177,6 +177,9 @@ jobs:
           node-version: ${{ matrix.node }}
       - name: Pack and install only public compatibility packages
         run: npm run verify:packed:strict
+      # The Playwright image has no Python, which the landing tests use to open a terminal.
+      - name: Install Python for the landing tests
+        run: apt-get update && apt-get install -y --no-install-recommends python3
       - name: Verify landing owner-terminal custody on supported runtimes
         run: >-
           node --test --test-concurrency=1
