@@ -162,7 +162,8 @@ The required checks cover every test job and every Browser lane. Every pull
 request job finishes within 12 minutes. `nightly.yml` runs the CLI integration suites and
 coverage, the Node 22 contributor toolchain, packed proofs on Node 22, 24 and 26, the canvas
 timing traces, artifact Chromium, Firefox and WebKit, the published-package first runs and
-the dependency audit. It runs on the version pull request too. To run it on another branch,
+the dependency audit. While it is enabled, it runs on the version pull request too; otherwise see
+[Nightly suites](docs/RELEASING.md#nightly-suites). To run it on another branch,
 use `gh workflow run nightly.yml --ref <branch>`.
 
 Record failed or unavailable checks honestly. Do not update fixtures simply to

@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { readdirSync, readFileSync } from 'node:fs';
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
-import { test } from 'node:test';
+import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { load } from 'js-yaml';
+import { createTempDir, removeTempDirs } from '../../../../tests/support/temp-dir.mjs';
+
+after(removeTempDirs);
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const workspaceRoot = resolve(root, '../..');
@@ -340,7 +343,70 @@ test('the nightly run covers first runs, reports scheduled failures and runs on 
   const dispatch = version.steps.at(-1);
   assert.equal(dispatch.if, "steps.changesets.outputs.pr-number != ''");
   assert.match(dispatch.run, /gh workflow run nightly\.yml .*--ref changeset-release\/main/u);
+  assert.equal(dispatch['continue-on-error'], undefined);
   assert.equal(version.permissions.actions, 'write');
+});
+
+/** Runs the last version-pr.yml step as the runner does, with a `gh` that reports `state`. */
+function runNightlyStep({ state = '', lookup = 0, dispatch = 0 }) {
+  const directory = createTempDir('nightly-step-');
+  const [calls, summary] = ['calls', 'summary'].map((name) => join(directory, name));
+  for (const file of [calls, summary]) writeFileSync(file, '');
+  const gh = `#!/bin/sh
+echo "$*" >> "$CALLS"
+if [ "$1" = api ]; then echo "$STATE"; exit ${lookup}; fi
+exit ${dispatch}
+`;
+  writeFileSync(join(directory, 'gh'), gh, { mode: 0o755 });
+  const step = loadWorkflow('version-pr.yml').jobs.version.steps.at(-1);
+  const { status, stdout } = spawnSync('bash', ['-e', '-c', step.run], {
+    encoding: 'utf8',
+    env: {
+      PATH: `${directory}:${process.env.PATH}`,
+      CALLS: calls,
+      STATE: state,
+      GITHUB_REPOSITORY: 'openplanr/OpenPlanr',
+      GITHUB_STEP_SUMMARY: summary,
+    },
+  });
+  const [lookedUp, ...dispatched] = readFileSync(calls, 'utf8').trim().split('\n');
+  assert.equal(lookedUp, 'api repos/openplanr/OpenPlanr/actions/workflows/nightly.yml --jq .state');
+  return { status, stdout, dispatched, summary: readFileSync(summary, 'utf8') };
+}
+
+const NIGHTLY_DISPATCH =
+  'workflow run nightly.yml --repo openplanr/OpenPlanr --ref changeset-release/main';
+
+test('the version PR job dispatches an active Nightly and fails when that fails', () => {
+  assert.deepEqual(runNightlyStep({ state: 'active' }), {
+    status: 0,
+    stdout: '',
+    dispatched: [NIGHTLY_DISPATCH],
+    summary: '',
+  });
+  const failed = runNightlyStep({ state: 'active', dispatch: 1 });
+  assert.notEqual(failed.status, 0);
+  assert.deepEqual(failed.dispatched, [NIGHTLY_DISPATCH]);
+});
+
+test('the version PR job reports a Nightly that a maintainer switched off and stays green', () => {
+  const { status, stdout, dispatched, summary } = runNightlyStep({ state: 'disabled_manually' });
+  assert.equal(status, 0);
+  assert.deepEqual(dispatched, []);
+  assert.match(stdout, /^::warning title=Nightly suites did not run::/u);
+  assert.match(summary, /^The Nightly suites did not run .*docs\/RELEASING\.md/u);
+});
+
+test('the version PR job fails on any other Nightly state and on a failed lookup', () => {
+  for (const state of ['disabled_inactivity', 'disabled_fork', 'deleted', '']) {
+    const { status, stdout, dispatched } = runNightlyStep({ state });
+    assert.equal(status, 1, state);
+    assert.deepEqual(dispatched, []);
+    assert.match(stdout, new RegExp(`^::error .*unexpected state '${state}'`, 'u'));
+  }
+  const { status, dispatched } = runNightlyStep({ state: 'active', lookup: 1 });
+  assert.notEqual(status, 0);
+  assert.deepEqual(dispatched, []);
 });
 
 test('release stack metadata remains valid in spec-driven conformance', () => {
