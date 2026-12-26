@@ -18,6 +18,7 @@
     "export": "deterministic-preserved",
     "feature": "deterministic-preserved",
     "github": "deterministic-preserved",
+    "goal": "deterministic-preserved",
     "graph": "deterministic-preserved",
     "init": "deterministic-preserved",
     "land": "deterministic-preserved",
