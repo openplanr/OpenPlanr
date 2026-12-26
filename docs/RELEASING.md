@@ -53,12 +53,14 @@ Anything else is refused with the reason in the job summary. A refused commit is
 prevented: a verified pull request merged later contains its content and can publish it. Review the
 refused commit before merging on top of it. If the pull request was merged moments before, GitHub may not
 have linked it to the commit yet; rerun the failed job. The job also fails, with the reason in the
-summary, when GitHub does not answer a call within 60 seconds or its answer cannot be read.
+summary, when GitHub does not answer a call for these checks of the release commit within 60 seconds
+or its answer cannot be read.
 
 An accepted commit's job summary lists the text of its statuses and of every commit since the last
 `openplanr` tag, with notes such as "Windows not checked", "fewer tests" and "CI files changed". A
-listed commit whose own content does not pass the rule is marked "not verified" with the reason;
-that does not refuse the release. Read the list before approving. The statuses rest on the maintainer's account: a token
+listed commit whose own content does not pass the rule is marked "not verified" with the reason. When
+a call for the list fails, the entry, or the whole list, reads "could not be read" with the reason.
+Neither refuses the release. Read the list before approving. The statuses rest on the maintainer's account: a token
 with the `repo` scope of that account can post them, merge and approve the release.
 
 You can check any commit without publishing. The command only reads and needs a signed-in `gh`:
@@ -80,14 +82,15 @@ required reviewer, npm trusted publishers for organization `openplanr`, reposito
 variable `NPM_PUBLISH_ENABLED=true`; and the release GitHub App (variable
 `RELEASE_APP_ID`, secret `RELEASE_APP_PRIVATE_KEY`) installed on `openplanr/OpenPlanr`
 and `openplanr/marketplace` with Contents and Pull requests write access, together with
-"Allow auto-merge". Without the App variable the version PR
-and the provenance and marketplace jobs skip themselves; publish and tag steps still run.
+"Allow auto-merge". Without the App variable the `version` job of `version-pr.yml` and the
+`marketplace` job of `publish-packages.yml` skip themselves; publish and tag steps still run.
 
 ## Release train
 
 Publication is automated from `main`. By hand, a maintainer verifies and merges the version
-PR and approves the `npm-release` environment once per release. While Nightly is disabled, the
-maintainer also runs the suites listed under [Nightly suites](#nightly-suites).
+PR and approves the `npm-release` environment once per release. The maintainer also merges the
+marketplace PR that a CLI release opens, unless `MARKETPLACE_DIRECT_PUSH` is `true`. While Nightly is
+disabled, the maintainer also runs the suites listed under [Nightly suites](#nightly-suites).
 
 1. **Version PR.** `version-pr.yml` runs on every push to `main`. When changesets are
    pending it opens or refreshes `chore(release): version packages` (branch
