@@ -228,7 +228,11 @@ test(`mobile shell fields, touch controls and welcome remain usable without chan
       ['portable', pathToFileURL(rendered.views.prototype).href],
       ['local', review.url],
     ]) {
-      const browserContext = await browser.newContext({ ...playwright.devices['iPhone 13'] });
+      const browserContext = await browser.newContext({
+        ...playwright.devices['iPhone 13'],
+        // Chromium 161 mis-sizes this page's out-of-process frame under emulated density.
+        ...(engine === 'chromium' && host === 'portable' ? { deviceScaleFactor: 1 } : {}),
+      });
       const page = await browserContext.newPage();
       page.setDefaultTimeout(10000);
       const errors = [];
@@ -245,6 +249,11 @@ test(`mobile shell fields, touch controls and welcome remain usable without chan
       const frame = await (
         await page.locator('.planr-artifact-panel:not([hidden]) iframe').elementHandle()
       ).contentFrame();
+      assert.equal(
+        await frame.evaluate(() => window.innerWidth),
+        390,
+        `The product keeps its authored frame width on the ${host} page`,
+      );
       const authoredBefore = await frame
         .getByRole('textbox', { name: 'Product field' })
         .evaluate((value) => ({
