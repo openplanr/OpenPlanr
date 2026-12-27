@@ -2,6 +2,7 @@
 // write, and the tests that may skip or pass on a retry.
 import { lstatSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { COMMANDS } from '../run-ci-parity.mjs';
 
 /** The runner and image of the workflows, which verify-pr.Dockerfile stands in for. */
 export const RUNS_ON = 'ubuntu-24.04';
@@ -24,6 +25,89 @@ export const PINNED_STEPS = Object.freeze({
 export const PINNED_JOBS = Object.freeze({
   changes: ['c72f126cfa1285aa4a77d1721d0514bf73f672190ab018cf8618b2464e7e6df8'],
   'ci-passed': ['4025b17a7d0c8b1131a341fe395131049eea27e53132517b072c9bcfa7f67f14'],
+});
+
+const CHECKOUT = { uses: 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1' };
+const SETUP_NODE = 'actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1';
+const UPLOAD = 'actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9';
+const DOWNLOAD = 'actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333';
+const RUNNER_TEMP = `\${{ runner.temp }}`;
+const NODE_24 = { uses: SETUP_NODE, with: { 'node-version': 24, cache: 'npm' } };
+const INSTALL = { run: 'npm ci' };
+
+function testJob(...afterCheckout) {
+  return {
+    needs: ['build', 'changes'],
+    steps: [
+      'Require the Build generated outputs job to have succeeded',
+      CHECKOUT,
+      ...afterCheckout,
+      NODE_24,
+      INSTALL,
+      { uses: DOWNLOAD, with: { name: 'build-outputs', path: RUNNER_TEMP } },
+      'Restore the generated runtime from the build job',
+      COMMANDS,
+    ],
+  };
+}
+
+/**
+ * The setup steps of each replayed ci.yml job, in order. verify:pr does these steps itself, so an edit
+ * to one is refused until it is reviewed here. A string names a command step whose place matters, and
+ * `COMMANDS` stands for any other command steps.
+ * Unlike a digest above, an old value is replaced, never kept beside the new one: only the commit
+ * under test is compared. Change this list and ci.yml in one pull request, then verify it with
+ * `--reviewed-tool <sha> --gate-files-changed`.
+ */
+export const SETUP_STEPS = Object.freeze({
+  build: {
+    needs: [],
+    steps: [
+      CHECKOUT,
+      NODE_24,
+      INSTALL,
+      COMMANDS,
+      'Pack the generated and built outputs for the test jobs',
+      // Last, because the replay takes the archive when the job ends.
+      {
+        uses: UPLOAD,
+        with: {
+          name: 'build-outputs',
+          path: `${RUNNER_TEMP}/build-outputs.tgz`,
+          'if-no-files-found': 'error',
+          'compression-level': 0,
+          'retention-days': 30,
+          overwrite: true,
+        },
+      },
+    ],
+  },
+  static: {
+    needs: [],
+    steps: [
+      CHECKOUT,
+      NODE_24,
+      INSTALL,
+      COMMANDS,
+      'Pack exact public candidates for linked private Studio verification',
+      {
+        uses: UPLOAD,
+        with: {
+          name: 'studio-public-candidate',
+          path: `${RUNNER_TEMP}/studio-public-candidate/`,
+          'if-no-files-found': 'error',
+        },
+      },
+      COMMANDS,
+      { uses: SETUP_NODE, with: { 'node-version': '22.13.0' } },
+      'Verify Protocol imports, schema generation and validation on the minimum',
+    ],
+  },
+  'design-tests': testJob('Trust the workspace for git'),
+  'supporting-package-tests': testJob('Trust the workspace for git'),
+  'skill-runtime-tests': testJob(),
+  'pipeline-tests': testJob(),
+  'cli-tests': testJob(),
 });
 
 /** The digest of the browser workflow that the lanes below replay. Update both together. */

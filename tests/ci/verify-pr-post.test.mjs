@@ -3,6 +3,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
+import { dump, load } from 'js-yaml';
 import { statusText } from '../../scripts/ci/verify-pr-github.mjs';
 import { RUNNERS } from '../../scripts/ci/verify-pr-policy.mjs';
 import { lockfile, withFixture } from './verify-pr/fixture.mjs';
@@ -255,6 +256,43 @@ describe('verify:pr posting', { concurrency: 2 }, () => {
         fixture.github().statuses[0].description,
         `All checks passed; tool version ${commit.slice(0, 12)}; CI files changed; Windows not checked; fewer tests: static`,
       );
+    }));
+
+  it('verifies a setup step change only with a tool that was updated for it', () =>
+    withFixture('setup', async (fixture) => {
+      const policy = 'scripts/ci/verify-pr-policy.mjs';
+      const list = readFileSync(join(fixture.repository, policy), 'utf8');
+      const [pinned] = /actions\/download-artifact@[0-9a-f]{40}/u.exec(list);
+      const updated = `actions/download-artifact@${'a'.repeat(40)}`;
+      const workflow = '.github/workflows/ci.yml';
+      const before = readFileSync(join(fixture.repository, workflow), 'utf8');
+      const changed = before.replaceAll(pinned, updated);
+      assert.notEqual(changed, before);
+      const refusal = new RegExp(`has uses "${updated}", expected "${pinned}"`, 'u');
+      const alone = green(fixture, { [workflow]: changed });
+      const byMain = await fixture.verify(alone, ['--gate-files-changed']);
+      assert.equal(byMain.exit, 1);
+      assert.match(byMain.output, refusal);
+      const files = { [workflow]: changed, [policy]: list.replace(pinned, updated) };
+      const together = green(fixture, files);
+      const byOldList = await fixture.verify(together, ['--gate-files-changed']);
+      assert.equal(byOldList.exit, 1);
+      assert.match(byOldList.output, refusal);
+      const own = async (commit) => {
+        fixture.git('checkout', '--quiet', '--detach', commit);
+        return fixture.verify(commit, [`--reviewed-tool=${commit}`, '--gate-files-changed']);
+      };
+      const { exit, output } = await own(together);
+      assert.equal(exit, 0, output);
+      assert.deepEqual(fixture.posts(), [...FAILURE, ...FAILURE, ...SUCCESS]);
+
+      // main's own workflow, which this list would refuse, still names the gates that must stay.
+      fixture.git('checkout', '--quiet', '--detach', fixture.base);
+      const without = load(changed);
+      without.jobs.static.steps = without.jobs.static.steps.filter(({ name }) => name !== 'Lint');
+      const lost = await own(green(fixture, { ...files, [workflow]: dump(without) }));
+      assert.equal(lost.exit, 1);
+      assert.match(lost.output, /origin\/main has a gate this commit lacks: static: Lint/u);
     }));
 
   it('verifies a browser workflow change only with a tool that was updated for it', () =>
