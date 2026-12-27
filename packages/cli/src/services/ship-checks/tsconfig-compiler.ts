@@ -218,12 +218,7 @@ function isMissingReference({ file, line, column }: Location): boolean {
   return text.split(LINE_BREAK)[line - 1]?.[column - 1] === '{';
 }
 
-async function readConfig(
-  run: Run,
-  root: string,
-  config: string,
-  followReferences: boolean,
-): Promise<ConfigResult> {
+async function readConfig(run: Run, root: string, config: string): Promise<ConfigResult> {
   const { files, errors, unreadable } = await listRootFiles(run, config, root);
   const path = toPosix(relative(root, config));
   const own = realPath(config);
@@ -261,7 +256,7 @@ async function readConfig(
   return {
     // A lost config makes the compiler fall back to its default include, which would hide files.
     files: lost === undefined ? [...files, ...shown.files] : [],
-    references: followReferences ? shown.references : [],
+    references: shown.references,
     diagnostic:
       first === undefined
         ? null
@@ -296,21 +291,21 @@ export async function compilerRootFiles(
   const cwd = realPath(root);
   const stop = new AbortController();
   const run = compilerRunner(compiler, cwd, limits, stop.signal);
-  const read = (configs: readonly string[], followReferences: boolean) =>
-    mapInParallel(configs, (config) => readConfig(run, cwd, config, followReferences));
+  const read = (configs: readonly string[]) =>
+    mapInParallel(configs, (config) => readConfig(run, cwd, config));
   try {
     // Git lists a path in a merge conflict once per side.
     const listed = [...new Set(tsconfigs)]
       .map((path) => join(cwd, path))
       .filter((path) => existsSync(path));
-    const direct = await read(listed, true);
+    const direct = await read(listed);
     const known = new Set(listed);
     const referenced = new Set(
       direct
         .flatMap(({ references }) => references.map(referencedConfig))
         .filter((path) => existsSync(path) && !known.has(path)),
     );
-    const results = [...direct, ...(await read([...referenced], false))];
+    const results = [...direct, ...(await read([...referenced]))];
     for (const result of results)
       if (result.diagnostic !== null) diagnostics.push(result.diagnostic);
     return new Set(results.flatMap(({ files }) => files.map(realPath)));
