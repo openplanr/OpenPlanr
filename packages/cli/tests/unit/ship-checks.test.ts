@@ -874,6 +874,29 @@ describe('openplanr ship checks coverage without a compiler API', () => {
     ]);
   });
 
+  it('reads a tsconfig in a merge conflict once', async () => {
+    const root = fixture(TS_BASE);
+    git(root, 'switch', '-q', '-c', 'side');
+    write(root, { 'tsconfig.json': '{ "include": ["side"] }\n' });
+    git(root, 'commit', '-q', '-a', '-m', 'side');
+    git(root, 'switch', '-q', 'main');
+    write(root, { 'tsconfig.json': '{ "include": ["main"] }\n' });
+    git(root, 'commit', '-q', '-a', '-m', 'main');
+    expect(() => git(root, 'merge', 'side')).toThrow();
+    write(root, { 'tests/a.test.ts': 'export {};\n' });
+    withCompiler(root, {
+      'tsconfig.json': {
+        listing: 'tsconfig.json(1,1): error TS1185: Merge conflict marker encountered.\n',
+      },
+    });
+    const result = await coverage(root);
+    expect(compilerCalls(root)).toEqual(['tsconfig.json --listFilesOnly']);
+    expect(tsconfigDiagnostics(result).map(({ code }) => code)).toEqual([
+      'TSCONFIG_UNREADABLE',
+      'TS_NOT_COVERED',
+    ]);
+  });
+
   it('reports a tsconfig that matches no file', async () => {
     const root = withCompiler(fixture(TS_BASE, { 'tests/a.test.ts': 'export {};\n' }), {
       'tsconfig.json': {

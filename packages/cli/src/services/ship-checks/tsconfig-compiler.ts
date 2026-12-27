@@ -299,7 +299,10 @@ export async function compilerRootFiles(
   const read = (configs: readonly string[], followReferences: boolean) =>
     mapInParallel(configs, (config) => readConfig(run, cwd, config, followReferences));
   try {
-    const listed = tsconfigs.map((path) => join(cwd, path)).filter((path) => existsSync(path));
+    // Git lists a path in a merge conflict once per side.
+    const listed = [...new Set(tsconfigs)]
+      .map((path) => join(cwd, path))
+      .filter((path) => existsSync(path));
     const direct = await read(listed, true);
     const known = new Set(listed);
     const referenced = new Set(
