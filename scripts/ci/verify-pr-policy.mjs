@@ -15,6 +15,7 @@ export const PLAYWRIGHT_IMAGE = 'mcr.microsoft.com/playwright:v1.66.1-noble';
  */
 export const PINNED_STEPS = Object.freeze({
   '55d2800df180d2e353cb9aecaaf74fb4c5c62947b1a1416e9f6a280d236ec0fb': 'dependency-review',
+  bd6272eb8ba9901cc0aaabfef47fce06d3ae877e7ef1fed9f2c10019eec5c596: 'dependency-review',
   a22c157baf50632ccbfcf18149cbfaebfc4c6ec4da00e2e1fc9700ec38ff88da: 'changeset-bumps',
 });
 
@@ -28,7 +29,7 @@ export const PINNED_JOBS = Object.freeze({
 });
 
 const CHECKOUT = { uses: 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1' };
-const SETUP_NODE = 'actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1';
+const SETUP_NODE = 'actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce';
 const UPLOAD = 'actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9';
 const DOWNLOAD = 'actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333';
 const RUNNER_TEMP = `\${{ runner.temp }}`;
@@ -112,7 +113,7 @@ export const SETUP_STEPS = Object.freeze({
 
 /** The digest of the browser workflow that the lanes below replay. Update both together. */
 export const BROWSER_WORKFLOW_SHA256 =
-  'a20f1c87a3b66bb1b3b831d9ef9b45b92ae333f34d40f865b1e7583b46790fd0';
+  '20129d42534126787332df69f9554b36cea98c4e20c0efe42ed32422f940d43a';
 
 const step = (name, script, env = {}, timeoutMinutes = undefined) => ({
   name,

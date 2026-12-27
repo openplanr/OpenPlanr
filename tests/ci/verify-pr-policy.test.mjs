@@ -99,10 +99,13 @@ test('the plan covers every workflow job, and only the two pinned steps are repl
     [...new Set(plan.filter(({ context }) => context === 'ci').map(({ id }) => id))],
     Object.keys(ci.jobs).filter((id) => id !== 'changes' && id !== 'ci-passed'),
   );
+  const replaced = ['dependency-review', 'changeset-bumps'];
   assert.deepEqual(
     plan.flatMap(({ steps }) => steps.flatMap(({ pinned }) => pinned ?? [])),
-    Object.values(PINNED_STEPS),
+    replaced,
   );
+  // An edited step keeps its old digest until main has the edit, so a value may repeat.
+  assert.deepEqual(new Set(Object.values(PINNED_STEPS)), new Set(replaced));
   const floor = plan
     .find(({ id }) => id === 'static')
     .steps.find(({ script }) => script?.includes('Node floor') || script?.includes('node --test'));

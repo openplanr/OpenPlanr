@@ -469,7 +469,9 @@ async function replay(options, containers, interrupted) {
   const checks = pull
     ? pullRequestGates({ root: ROOT, commit, evidence, directory, data: pull.data })
     : {};
-  const notCovered = Object.values(PINNED_STEPS).filter((name) => !Object.hasOwn(checks, name));
+  const notCovered = [...new Set(Object.values(PINNED_STEPS))].filter(
+    (name) => !Object.hasOwn(checks, name),
+  );
   const reasons = [];
   let lost = [];
   try {
