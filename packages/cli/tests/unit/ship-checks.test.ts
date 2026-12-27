@@ -820,6 +820,28 @@ describe('openplanr ship checks coverage without a compiler API', () => {
     ]);
   });
 
+  it('reports a tsconfig it may not read, and still checks the others', async () => {
+    const root = withCompiler(
+      fixture(
+        { ...TS_BASE, 'tsconfig.locked.json': '{}\n' },
+        { 'src/b.ts': 'export {};\n', 'tests/a.test.ts': 'export {};\n' },
+      ),
+      {
+        'tsconfig.json': { listing: 'ROOT/src/b.ts\nROOT/src/index.ts\n' },
+        'tsconfig.locked.json': {
+          listing: "error TS5083: Cannot read file 'ROOT/tsconfig.locked.json'.\n",
+          status: 2,
+        },
+      },
+    );
+    const result = await coverage(root);
+    expect(result.coverage.typescript?.uncovered).toEqual(['tests/a.test.ts']);
+    expect(tsconfigDiagnostics(result)).toEqual([
+      expect.objectContaining({ code: 'TSCONFIG_UNREADABLE', path: 'tsconfig.locked.json' }),
+      expect.objectContaining({ code: 'TS_NOT_COVERED' }),
+    ]);
+  });
+
   it('reports a tsconfig that matches no file', async () => {
     const root = withCompiler(fixture(TS_BASE, { 'tests/a.test.ts': 'export {};\n' }), {
       'tsconfig.json': {

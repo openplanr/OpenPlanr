@@ -12,11 +12,13 @@ const PARALLEL_RUNS = 4;
 const LOCATED_ERROR =
   /^(?<file>\S.*)\((?<line>\d+),(?<column>\d+)\): error TS(?<code>\d+): (?<message>.*)$/u;
 const GLOBAL_ERROR = /^error TS(?<code>\d+): (?<message>.*)$/u;
+const CANNOT_READ = /^Cannot read file '(?<path>.+)'\.$/u;
 const LINE_BREAK = /\r\n|[\n\r\u2028\u2029]/u;
 /** Codes for a command line the compiler refuses; in a tsconfig they carry a location. */
 const REFUSED_ARGUMENTS: ReadonlySet<number> = new Set([5023, 5025, 6044]);
+const FILE_UNREADABLE = 5083;
 /** Codes for a config whose content is lost: unreadable `extends`, a non-object root, a cycle. */
-const LOST_CONFIG: ReadonlySet<number> = new Set([5083, 5092, 18000]);
+const LOST_CONFIG: ReadonlySet<number> = new Set([FILE_UNREADABLE, 5092, 18000]);
 const FILE_NOT_FOUND = 6053;
 /** Codes the compiler API reports while it parses a config, besides syntax errors. */
 const PARSE_ERRORS: ReadonlySet<number> = new Set([
@@ -38,6 +40,8 @@ type Location = { file: string; line: number; column: number };
 type CompilerError = { at: Location | null; code: number; message: string };
 
 type Listing = { files: string[]; errors: CompilerError[] };
+
+type ConfigListing = Listing & { unreadable: boolean };
 
 type ConfigResult = { files: string[]; references: string[]; diagnostic: ShipDiagnostic | null };
 
@@ -134,7 +138,15 @@ function parseListing(stdout: string, cwd: string): Listing {
   return { files, errors };
 }
 
-async function listRootFiles(run: Run, config: string, cwd: string): Promise<Listing> {
+/** Whether the compiler could not read this very file, as opposed to one it extends. */
+function isUnreadable(config: string, { errors }: Listing): boolean {
+  return errors.some(({ code, message }) => {
+    const path = code === FILE_UNREADABLE ? CANNOT_READ.exec(message)?.groups?.path : undefined;
+    return path !== undefined && realPath(resolve(path)) === realPath(config);
+  });
+}
+
+async function listRootFiles(run: Run, config: string, cwd: string): Promise<ConfigListing> {
   const { status, stdout, stderr } = await run([
     '-p',
     config,
@@ -148,9 +160,10 @@ async function listRootFiles(run: Run, config: string, cwd: string): Promise<Lis
   const listing = parseListing(stdout, cwd);
   const refused = listing.errors.find(({ at, code }) => at === null && REFUSED_ARGUMENTS.has(code));
   if (refused !== undefined) throw new CompilerFailure(`tsc said: ${refused.message}`);
-  if (status > 1 || (status === 1 && listing.errors.length === 0))
+  const unreadable = isUnreadable(config, listing);
+  if (!unreadable && (status > 1 || (status === 1 && listing.errors.length === 0)))
     throw exitFailure(status, stderr);
-  return listing;
+  return { ...listing, unreadable };
 }
 
 type ShownConfig = { files: string[]; references: string[] };
@@ -186,7 +199,7 @@ async function readConfig(
   config: string,
   followReferences: boolean,
 ): Promise<ConfigResult> {
-  const { files, errors } = await listRootFiles(run, config, root);
+  const { files, errors, unreadable } = await listRootFiles(run, config, root);
   const path = toPosix(relative(root, config));
   const own = realPath(config);
   const sources = new Set(files.map(realPath));
@@ -196,7 +209,7 @@ async function readConfig(
   );
   const isSyntax = ({ at, code }: CompilerError) => at !== null && code >= 1000 && code < 2000;
 
-  if (configErrors.some((error) => isOwn(error) && isSyntax(error))) {
+  if (unreadable || configErrors.some((error) => isOwn(error) && isSyntax(error))) {
     return {
       files: [],
       references: [],
