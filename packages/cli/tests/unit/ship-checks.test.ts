@@ -497,6 +497,7 @@ type Replay = {
   showConfig?: string;
   stderr?: string;
   status?: number;
+  showStatus?: number;
   /** An output option the tsconfig sets, which acts unless the arguments override it. */
   sets?: string;
   /** Another tsconfig whose `tsc` must be running first. */
@@ -552,7 +553,7 @@ if (replay === 'hang') {
   const text = (showConfig ? replay.showConfig : replay.listing) ?? '';
   process.stdout.write(text.replaceAll('ROOT', root.replaceAll('\\\\', '/')));
   process.stderr.write(replay.stderr ?? '');
-  process.exitCode = showConfig ? 0 : (replay.status ?? (text.includes('error TS') ? 1 : 0));
+  process.exitCode = showConfig ? (replay.showStatus ?? 0) : (replay.status ?? (text.includes('error TS') ? 1 : 0));
 }
 `,
   });
@@ -1111,6 +1112,25 @@ describe('openplanr ship checks coverage without a compiler API', () => {
     expect(result.coverage.typescript?.uncovered).toEqual([]);
   });
 
+  it('reads the tsconfig.json of a referenced directory that Git ignores', async () => {
+    const references = [{ path: './gen' }];
+    const root = withCompiler(
+      fixture(
+        {
+          '.gitignore': 'node_modules\ngen\n',
+          'tsconfig.json': JSON.stringify({ files: [], references }),
+        },
+        { 'gen/tsconfig.json': '{ "include": ["../src"] }\n', 'src/b.ts': 'export {};\n' },
+      ),
+      {
+        'tsconfig.json': { showConfig: JSON.stringify({ references }) },
+        'gen/tsconfig.json': { listing: 'ROOT/src/b.ts\n' },
+      },
+    );
+    const result = await coverage(root);
+    expect(result.coverage.typescript).toEqual({ tsconfigs: ['tsconfig.json'], uncovered: [] });
+  });
+
   it('follows references with a comment before the colon', async () => {
     const root = withCompiler(
       fixture(
@@ -1159,6 +1179,11 @@ describe('openplanr ship checks coverage without a compiler API', () => {
       { listing: 'ROOT/src/index.ts\n', showConfig: 'nope' },
       'printed no readable config',
     ],
+    [
+      'fails to show a config',
+      { listing: 'ROOT/src/index.ts\n', showConfig: '{}', showStatus: 3 },
+      'tsc exited with code 3',
+    ],
   ])('warns once when tsc %s', async (_name, replay, reason) => {
     const config = JSON.stringify({ include: ['src'], references: [] });
     const root = withCompiler(
@@ -1178,6 +1203,41 @@ describe('openplanr ship checks coverage without a compiler API', () => {
       }),
     ]);
     expect(result.diagnostics.at(-1)?.message).toContain('typescript 7.0.2');
+  });
+
+  it('uses the tsc of a typescript package that exports no main entry', async () => {
+    const root = withCompiler(fixture(TS_BASE, { 'src/b.ts': 'export {};\n' }), {
+      'tsconfig.json': { listing: 'ROOT/src/b.ts\n' },
+    });
+    write(root, {
+      'node_modules/typescript/package.json': JSON.stringify({
+        name: 'typescript',
+        version: '8.0.0',
+        type: 'module',
+        exports: { './package.json': './package.json' },
+        bin: { tsc: './bin/tsc' },
+      }),
+    });
+    const result = await coverage(root);
+    expect(result.coverage.typescript?.uncovered).toEqual([]);
+    expect(tsconfigDiagnostics(result)).toEqual([]);
+  });
+
+  it('reports a typescript package that does not export its package.json', async () => {
+    const root = fixture(TS_BASE, {
+      'src/b.ts': 'export {};\n',
+      'node_modules/typescript/package.json':
+        '{ "name": "typescript", "version": "8.0.0", "exports": { ".": "./index.js" } }\n',
+      'node_modules/typescript/index.js': 'module.exports = {};\n',
+    });
+    const result = await coverage(root);
+    expect(result.coverage.typescript).toBeNull();
+    expect(tsconfigDiagnostics(result)).toEqual([
+      expect.objectContaining({
+        code: 'TYPESCRIPT_UNSUPPORTED',
+        message: expect.stringContaining('it does not export package.json'),
+      }),
+    ]);
   });
 
   it('reports a typescript package with neither an API nor a tsc program', async () => {
