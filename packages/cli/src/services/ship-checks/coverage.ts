@@ -1,9 +1,16 @@
-import { existsSync, realpathSync, statSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join, relative, resolve } from 'node:path';
 import type { ChangedFile, ShipCheck, ShipCoverage, ShipDiagnostic } from './contract.js';
 import { diagnostic } from './contract.js';
 import { toPosix } from './packages.js';
+import {
+  CompilerFailure,
+  compilerRootFiles,
+  type ProjectCompiler,
+  realPath,
+  referencedConfig,
+} from './tsconfig-compiler.js';
 
 const TYPESCRIPT_FILE = /\.(?:[cm]?ts|tsx)$/u;
 const TSCONFIG = /(?:^|\/)tsconfig[^/]*\.json$/u;
@@ -49,31 +56,49 @@ function isTypeScriptApi(value: unknown): value is TypeScriptApi {
   );
 }
 
-/** Loads the project's own `typescript`, or null when the project cannot resolve it. */
-function loadProjectTypeScript(root: string): TypeScriptApi | null {
+/** The project's own `typescript`: its compiler API, or its `tsc` when it exports no API. */
+type ProjectTypeScript =
+  | { kind: 'api'; api: TypeScriptApi }
+  | { kind: 'compiler'; compiler: ProjectCompiler }
+  | { kind: 'unsupported'; version: string; reason: string };
+
+function errorCode(error: unknown): unknown {
+  return error instanceof Error && 'code' in error ? error.code : undefined;
+}
+
+/** Finds the project's own `typescript`, or null when the project cannot resolve it. */
+function findProjectTypeScript(root: string): ProjectTypeScript | null {
   const require = createRequire(join(root, 'package.json'));
   let loaded: unknown;
   try {
     loaded = require('typescript');
   } catch (error) {
-    if (error instanceof Error && 'code' in error && error.code === 'MODULE_NOT_FOUND') return null;
-    throw error;
+    const code = errorCode(error);
+    if (code !== 'MODULE_NOT_FOUND' && code !== 'ERR_PACKAGE_PATH_NOT_EXPORTED') throw error;
   }
-  return isTypeScriptApi(loaded) ? loaded : null;
+  if (isTypeScriptApi(loaded)) return { kind: 'api', api: loaded };
+  let manifestPath: string;
+  try {
+    manifestPath = require.resolve('typescript/package.json');
+  } catch (error) {
+    if (errorCode(error) === 'MODULE_NOT_FOUND') return null;
+    if (errorCode(error) !== 'ERR_PACKAGE_PATH_NOT_EXPORTED') throw error;
+    return { kind: 'unsupported', version: 'package', reason: 'it does not export package.json' };
+  }
+  const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as {
+    version?: unknown;
+    bin?: { tsc?: unknown };
+  };
+  const version = String(manifest.version);
+  const tsc = manifest.bin?.tsc;
+  return typeof tsc === 'string'
+    ? { kind: 'compiler', compiler: { version, tsc: join(dirname(manifestPath), tsc) } }
+    : { kind: 'unsupported', version, reason: 'it has no tsc program' };
 }
 
 function listPaths(paths: readonly string[]): string {
   const shown = paths.slice(0, LISTED_PATHS).join(', ');
   return paths.length > LISTED_PATHS ? `${shown} and ${paths.length - LISTED_PATHS} more` : shown;
-}
-
-/** The real path of an existing file, so symlinked directories compare equal. */
-function realPath(path: string): string {
-  return existsSync(path) ? realpathSync(path) : path;
-}
-
-function referencedConfig(path: string): string {
-  return existsSync(path) && statSync(path).isDirectory() ? join(path, 'tsconfig.json') : path;
 }
 
 /** Root files of every tsconfig, plus configs they reference one level deep. */
@@ -151,6 +176,34 @@ export async function readCoverage(
   };
 }
 
+/** Files the tsconfigs cover, or null after reporting that the project's TypeScript cannot say. */
+async function readRootFiles(
+  typescript: ProjectTypeScript,
+  root: string,
+  tsconfigs: readonly string[],
+  diagnostics: ShipDiagnostic[],
+): Promise<Set<string> | null> {
+  if (typescript.kind === 'api')
+    return tsconfigRootFiles(typescript.api, root, tsconfigs, diagnostics);
+  const unsupported = (version: string, reason: string): null => {
+    diagnostics.push(
+      diagnostic(
+        'TYPESCRIPT_UNSUPPORTED',
+        'warning',
+        `The project's typescript ${version} could not list its tsconfig files (${reason}), so tsconfig coverage of new files was not checked.`,
+      ),
+    );
+    return null;
+  };
+  if (typescript.kind === 'unsupported') return unsupported(typescript.version, typescript.reason);
+  try {
+    return await compilerRootFiles(typescript.compiler, root, tsconfigs, diagnostics);
+  } catch (error) {
+    if (!(error instanceof CompilerFailure)) throw error;
+    return unsupported(typescript.compiler.version, error.message);
+  }
+}
+
 async function readTypeScriptCoverage(
   root: string,
   changed: readonly ChangedFile[],
@@ -164,8 +217,8 @@ async function readTypeScriptCoverage(
   if (created.length === 0) return { tsconfigs: [], uncovered: [] };
   const tsconfigs = (await repositoryFiles()).filter((path) => TSCONFIG.test(path));
   if (tsconfigs.length === 0) return { tsconfigs: [], uncovered: [] };
-  const ts = loadProjectTypeScript(root);
-  if (ts === null) {
+  const typescript = findProjectTypeScript(root);
+  if (typescript === null) {
     diagnostics.push(
       diagnostic(
         'TYPESCRIPT_UNAVAILABLE',
@@ -175,7 +228,8 @@ async function readTypeScriptCoverage(
     );
     return null;
   }
-  const covered = tsconfigRootFiles(ts, root, tsconfigs, diagnostics);
+  const covered = await readRootFiles(typescript, root, tsconfigs, diagnostics);
+  if (covered === null) return null;
   const uncovered = created.filter((path) => !covered.has(realPath(resolve(root, path))));
   if (uncovered.length > 0) {
     diagnostics.push(

@@ -997,11 +997,28 @@ name the change exports, a `.command()` name, or a route path.
 A file reached only through an import is still reported, and the command does
 not check which tsconfig CI runs. A tsconfig that TypeScript reports errors for
 raises `TSCONFIG_ERROR` with its first message, and a config whose `extends`
-cannot be read adds no coverage. To read tsconfigs, the command loads the
-`typescript` package that Node resolves from the project root, which can be a
-copy in a parent directory, and that runs the package's code; it never executes
-checks. When Node cannot resolve `typescript` there, `typescript` is `null` with
-the info diagnostic `TYPESCRIPT_UNAVAILABLE`.
+cannot be read adds no coverage. A tsconfig with a syntax error raises
+`TSCONFIG_UNREADABLE` and adds none either.
+
+To read tsconfigs, the command uses the `typescript` package that Node resolves
+from the project root, which can be a copy in a parent directory, and that runs
+the package's code:
+
+- TypeScript 5 and 6: it loads the package and calls its compiler API.
+- TypeScript 7, and any version without that API: it starts the package's `tsc`
+  as a child process, which runs TypeScript's native program. It does so once per
+  tsconfig with `--listFilesOnly --noResolve`, and once more with `--showConfig`
+  for a tsconfig that has `references`, at most four at a time. The compiler parses the
+  source files but does not type-check them or write output.
+
+The command never executes checks. When Node cannot resolve `typescript`,
+`typescript` is `null` with the info diagnostic `TYPESCRIPT_UNAVAILABLE`. When the
+package is there but cannot list the files, for example because its native program
+is missing for the platform, `typescript` is `null` with the warning
+`TYPESCRIPT_UNSUPPORTED`, which gives the reason. One `tsc` start may take 30
+seconds and all of them 120; at the first failure the command stops the others. On
+Windows, and on Node without `process.execve` (before 22.15, and 23 before 23.11),
+a stopped `tsc` can leave its native program running until it finishes.
 
 `complete` is `false` when any diagnostic is an `error`, for example a workflow
 that fails to parse: the listed checks are then not the full CI set. The command

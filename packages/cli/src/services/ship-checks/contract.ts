@@ -52,7 +52,7 @@ export type ChangedFileStatus = 'added' | 'modified' | 'deleted' | 'renamed' | '
 
 export type ChangedFile = { path: string; status: ChangedFileStatus };
 
-/** Changed files that the listed checks may not see. `typescript` is null when the project cannot resolve TypeScript. */
+/** Changed files that the listed checks may not see. `typescript` is null when tsconfig coverage could not be read. */
 export type ShipCoverage = {
   trackedOnly: { checks: string[]; unseen: string[] };
   typescript: { tsconfigs: string[]; uncovered: string[] } | null;
