@@ -9,9 +9,10 @@ import { toPosix } from './packages.js';
 const execFileAsync = promisify(execFile);
 const MAX_BUFFER = 64 * 1024 * 1024;
 const PARALLEL_RUNS = 4;
-const LOCATED_ERROR = /^(?<file>\S.*)\(\d+,\d+\): error TS(?<code>\d+): (?<message>.*)$/u;
+const LOCATED_ERROR =
+  /^(?<file>\S.*)\((?<line>\d+),(?<column>\d+)\): error TS(?<code>\d+): (?<message>.*)$/u;
 const GLOBAL_ERROR = /^error TS(?<code>\d+): (?<message>.*)$/u;
-const NOT_FOUND = /^File '(?<path>.+)' not found\.$/u;
+const LINE_BREAK = /\r\n|[\n\r\u2028\u2029]/u;
 /** Codes for a command line the compiler refuses; in a tsconfig they carry a location. */
 const REFUSED_ARGUMENTS: ReadonlySet<number> = new Set([5023, 5025, 6044]);
 /** Codes for a config whose content is lost: unreadable `extends`, a non-object root, a cycle. */
@@ -31,7 +32,10 @@ const DEFAULT_LIMITS: CompilerLimits = { runMs: 30_000, totalMs: 120_000 };
 /** The compiler itself failed, so its output says nothing about any tsconfig. */
 export class CompilerFailure extends Error {}
 
-type CompilerError = { file: string | null; code: number; message: string };
+/** `line` and `column` count from 1. */
+type Location = { file: string; line: number; column: number };
+
+type CompilerError = { at: Location | null; code: number; message: string };
 
 type Listing = { files: string[]; errors: CompilerError[] };
 
@@ -114,12 +118,16 @@ function parseListing(stdout: string, cwd: string): Listing {
     const global = GLOBAL_ERROR.exec(line)?.groups;
     if (located !== undefined) {
       errors.push({
-        file: resolve(cwd, located.file ?? ''),
+        at: {
+          file: resolve(cwd, located.file ?? ''),
+          line: Number(located.line),
+          column: Number(located.column),
+        },
         code: Number(located.code),
         message: located.message ?? '',
       });
     } else if (global !== undefined) {
-      errors.push({ file: null, code: Number(global.code), message: global.message ?? '' });
+      errors.push({ at: null, code: Number(global.code), message: global.message ?? '' });
     } else if (isAbsolute(line)) files.push(line);
     else throw new CompilerFailure(`tsc printed an unexpected line: ${line.slice(0, 200)}`);
   }
@@ -138,9 +146,7 @@ async function listRootFiles(run: Run, config: string, cwd: string): Promise<Lis
     'false',
   ]);
   const listing = parseListing(stdout, cwd);
-  const refused = listing.errors.find(
-    ({ file, code }) => file === null && REFUSED_ARGUMENTS.has(code),
-  );
+  const refused = listing.errors.find(({ at, code }) => at === null && REFUSED_ARGUMENTS.has(code));
   if (refused !== undefined) throw new CompilerFailure(`tsc said: ${refused.message}`);
   if (status > 1 || (status === 1 && listing.errors.length === 0))
     throw exitFailure(status, stderr);
@@ -165,6 +171,15 @@ async function showConfig(run: Run, config: string): Promise<ShownConfig> {
   }
 }
 
+/**
+ * Whether a file-not-found error is about a reference, of any project the compiler walks, and not
+ * about an `extends`. It points at the reference's object, or at the string `extends` holds.
+ */
+function isMissingReference({ file, line, column }: Location): boolean {
+  const text = readFileSync(file, 'utf8').replace(/^\uFEFF/u, '');
+  return text.split(LINE_BREAK)[line - 1]?.[column - 1] === '{';
+}
+
 async function readConfig(
   run: Run,
   root: string,
@@ -175,12 +190,13 @@ async function readConfig(
   const path = toPosix(relative(root, config));
   const own = realPath(config);
   const sources = new Set(files.map(realPath));
-  const configErrors = errors
-    .map((error) => ({ ...error, file: error.file === null ? null : realPath(error.file) }))
-    .filter(({ file }) => file === null || file === own || !sources.has(file));
-  const isSyntax = ({ file, code }: CompilerError) => file !== null && code >= 1000 && code < 2000;
+  const isOwn = ({ at }: CompilerError) => at !== null && realPath(at.file) === own;
+  const configErrors = errors.filter(
+    (error) => error.at === null || isOwn(error) || !sources.has(realPath(error.at.file)),
+  );
+  const isSyntax = ({ at, code }: CompilerError) => at !== null && code >= 1000 && code < 2000;
 
-  if (configErrors.some((error) => error.file === own && isSyntax(error))) {
+  if (configErrors.some((error) => isOwn(error) && isSyntax(error))) {
     return {
       files: [],
       references: [],
@@ -198,12 +214,8 @@ async function readConfig(
   const shown = /"references"\s*:/u.test(readFileSync(config, 'utf8'))
     ? await showConfig(run, config)
     : { files: [], references: [] };
-  // A missing `extends` and a missing reference share one code; only the reference is listed.
-  const isLostExtends = ({ file, code, message }: CompilerError): boolean => {
-    if (file === null || code !== FILE_NOT_FOUND) return false;
-    const target = NOT_FOUND.exec(message)?.groups?.path;
-    return file !== own || target === undefined || !shown.references.includes(resolve(target));
-  };
+  const isLostExtends = ({ at, code }: CompilerError) =>
+    at !== null && code === FILE_NOT_FOUND && !isMissingReference(at);
   const lost = configErrors.find(
     (error) => LOST_CONFIG.has(error.code) || isSyntax(error) || isLostExtends(error),
   );

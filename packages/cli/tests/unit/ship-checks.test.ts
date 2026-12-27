@@ -4,6 +4,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -536,6 +537,10 @@ else {
   return root;
 }
 
+/** A missing-file error as the compiler places it: where `at` starts in the one-line `config`. */
+const notFound = (path: string, config: string, at: string, target: string): string =>
+  `${path}(1,${config.indexOf(at) + 1}): error TS6053: File '${target}' not found.\n`;
+
 const compilerCalls = (root: string): string[] =>
   readFileSync(join(root, 'node_modules/typescript/calls.log'), 'utf8').trim().split('\n').sort();
 
@@ -799,7 +804,8 @@ describe('openplanr ship checks coverage without a compiler API', () => {
     ['broken JSON in the base', "tsconfig.base.json(3,1): error TS1005: ']' expected."],
     ['a cycle', 'error TS18000: Circularity detected while resolving configuration: {0}'],
   ])('drops the fallback files of an extends that fails: %s', async (_name, error) => {
-    const root = withCompiler(fixture(TS_BASE, { 'tests/a.test.ts': 'export {};\n' }), {
+    const base = { ...TS_BASE, 'tsconfig.json': '{"extends":"@tsconfig/nope"}' };
+    const root = withCompiler(fixture(base, { 'tests/a.test.ts': 'export {};\n' }), {
       'tsconfig.json': { listing: `${error}\nROOT/src/index.ts\nROOT/tests/a.test.ts\n` },
     });
     const result = await coverage(root);
@@ -852,11 +858,12 @@ describe('openplanr ship checks coverage without a compiler API', () => {
       'config/deeper.json': '{}\n',
     };
     const references = [{ path: './config/lib.json' }, { path: './gone.json' }];
-    const missingReference =
-      "tsconfig.json(1,60): error TS6053: File 'ROOT/gone.json' not found.\n";
+    const missingReference = (config: string): string =>
+      notFound('tsconfig.json', config, '{"path":"./gone.json"}', 'ROOT/gone.json');
+    const solution = JSON.stringify({ references });
     const replays = {
       'tsconfig.json': {
-        listing: `${missingReference}ROOT/src/b.ts\n`,
+        listing: `${missingReference(solution)}ROOT/src/b.ts\n`,
         showConfig: JSON.stringify({ compilerOptions: {}, references }),
       },
       'config/lib.json': {
@@ -865,10 +872,7 @@ describe('openplanr ship checks coverage without a compiler API', () => {
       },
     };
     const change = { 'src/b.ts': 'export {};\n', 'tests/a.test.ts': 'export {};\n' };
-    const root = withCompiler(
-      fixture({ ...files, 'tsconfig.json': JSON.stringify({ references }) }, change),
-      replays,
-    );
+    const root = withCompiler(fixture({ ...files, 'tsconfig.json': solution }, change), replays);
     const result = await coverage(root);
     expect(result.coverage.typescript?.uncovered).toEqual([]);
     expect(tsconfigDiagnostics(result)).toEqual([]);
@@ -879,19 +883,14 @@ describe('openplanr ship checks coverage without a compiler API', () => {
       'tsconfig.json --showConfig',
     ]);
 
-    const broken = withCompiler(
-      fixture(
-        { ...files, 'tsconfig.json': JSON.stringify({ extends: './nope', references }) },
-        change,
-      ),
-      {
-        ...replays,
-        'tsconfig.json': {
-          ...replays['tsconfig.json'],
-          listing: `tsconfig.json(1,12): error TS6053: File './nope' not found.\n${missingReference}ROOT/src/b.ts\n`,
-        },
+    const extended = JSON.stringify({ extends: './nope', references });
+    const broken = withCompiler(fixture({ ...files, 'tsconfig.json': extended }, change), {
+      ...replays,
+      'tsconfig.json': {
+        ...replays['tsconfig.json'],
+        listing: `${notFound('tsconfig.json', extended, '"./nope"', './nope')}${missingReference(extended)}ROOT/src/b.ts\n`,
       },
-    );
+    });
     const failed = await coverage(broken);
     expect(failed.coverage.typescript?.uncovered).toEqual(['src/b.ts']);
     expect(failed.diagnostics).toContainEqual(
@@ -901,6 +900,94 @@ describe('openplanr ship checks coverage without a compiler API', () => {
       }),
     );
   });
+
+  it('keeps the coverage of every project above one with a missing reference', async () => {
+    const project = (reference: string): string =>
+      JSON.stringify({
+        compilerOptions: { composite: true },
+        include: ['src'],
+        references: [{ path: reference }],
+      });
+    const core = project('../gone');
+    const missing = notFound('core/tsconfig.json', core, '{"path"', 'ROOT/gone');
+    const replay = (name: string, reference: string): Replay => ({
+      listing: `${missing}ROOT/${name}/src/new.ts\n`,
+      showConfig: JSON.stringify({ files: ['./src/new.ts'], references: [{ path: reference }] }),
+    });
+    const root = withCompiler(
+      fixture(
+        {
+          '.gitignore': 'node_modules\n',
+          'app/tsconfig.json': project('../lib'),
+          'lib/tsconfig.json': project('../core'),
+          'core/tsconfig.json': core,
+        },
+        {
+          'app/src/new.ts': 'export {};\n',
+          'lib/src/new.ts': 'export {};\n',
+          'core/src/new.ts': 'export {};\n',
+        },
+      ),
+      {
+        'app/tsconfig.json': replay('app', '../lib'),
+        'lib/tsconfig.json': replay('lib', '../core'),
+        'core/tsconfig.json': replay('core', '../gone'),
+      },
+    );
+    const result = await coverage(root);
+    expect(result.coverage.typescript?.uncovered).toEqual([]);
+    expect(tsconfigDiagnostics(result)).toEqual([]);
+  });
+
+  it.each([
+    ['a package, in the base', '{"extends":"@x/none"}', '@x/none'],
+    ['an absolute path, in the base', '{"extends":"/x/none"}', '/x/none'],
+  ])('drops the coverage when an extends names a missing file: %s', async (_name, base, target) => {
+    const root = withCompiler(
+      fixture(
+        {
+          ...TS_BASE,
+          'tsconfig.json': '{"extends":"./config/base.json"}',
+          'config/base.json': base,
+        },
+        { 'src/b.ts': 'export {};\n' },
+      ),
+      {
+        'tsconfig.json': {
+          listing: `${notFound('config/base.json', base, `"${target}"`, target)}ROOT/src/b.ts\n`,
+        },
+      },
+    );
+    const result = await coverage(root);
+    expect(result.coverage.typescript?.uncovered).toEqual(['src/b.ts']);
+    expect(tsconfigDiagnostics(result)).toEqual([
+      expect.objectContaining({ code: 'TSCONFIG_ERROR', path: 'tsconfig.json' }),
+      expect.objectContaining({ code: 'TS_NOT_COVERED' }),
+    ]);
+  });
+
+  it.each([['relative'], ['absolute']])(
+    'drops the coverage when a missing %s extends is also a missing reference',
+    async (kind) => {
+      const root = fixture(TS_BASE, { 'src/b.ts': 'export {};\n' });
+      const target = kind === 'absolute' ? join(realpathSync(root), 'nope') : './nope';
+      const references = [{ path: './nope' }];
+      const config = JSON.stringify({ extends: target, references });
+      write(root, { 'tsconfig.json': config });
+      withCompiler(root, {
+        'tsconfig.json': {
+          listing: `${notFound('tsconfig.json', config, JSON.stringify(target), target)}${notFound('tsconfig.json', config, '{"path"', 'ROOT/nope')}ROOT/src/b.ts\n`,
+          showConfig: JSON.stringify({ references, files: ['./src/b.ts'] }),
+        },
+      });
+      const result = await coverage(root);
+      expect(result.coverage.typescript?.uncovered).toEqual(['src/b.ts']);
+      expect(tsconfigDiagnostics(result).map(({ code }) => code)).toEqual([
+        'TSCONFIG_ERROR',
+        'TS_NOT_COVERED',
+      ]);
+    },
+  );
 
   it('counts files that the listing leaves to a referenced project', async () => {
     const config = { include: ['src'], references: [{ path: './config/lib.json' }] };
