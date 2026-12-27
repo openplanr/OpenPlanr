@@ -4,6 +4,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -18,6 +19,7 @@ import { parseDocument } from 'yaml';
 import { registerShipCommand } from '../../src/cli/commands/ship.js';
 import type { ShipCheck, ShipChecksResult } from '../../src/services/ship-checks/contract.js';
 import { discoverShipChecks } from '../../src/services/ship-checks/discover.js';
+import { compilerRootFiles } from '../../src/services/ship-checks/tsconfig-compiler.js';
 
 const roots: string[] = [];
 
@@ -489,6 +491,92 @@ function withTypeScript(root: string): string {
   return root;
 }
 
+/** What the stand-in compiler prints for one tsconfig; `ROOT` becomes the project path. */
+type Replay = {
+  listing?: string;
+  showConfig?: string;
+  stderr?: string;
+  status?: number;
+  showStatus?: number;
+  /** An output option the tsconfig sets, which acts unless the arguments override it. */
+  sets?: string;
+  /** Another tsconfig whose `tsc` must be running first. */
+  after?: string;
+};
+
+/**
+ * Installs a `typescript` with the exports of 7.0.2: no compiler API, only a `tsc` program. It
+ * replays recorded output and, like the real one, refuses arguments it does not know.
+ */
+function withCompiler(root: string, replays: Record<string, Replay | 'hang'>): string {
+  write(root, {
+    'node_modules/typescript/package.json': JSON.stringify({
+      name: 'typescript',
+      version: '7.0.2',
+      type: 'module',
+      exports: { './package.json': './package.json', '.': './lib/version.cjs' },
+      bin: { tsc: './bin/tsc' },
+    }),
+    'node_modules/typescript/lib/version.cjs':
+      "module.exports = { version: '7.0.2', versionMajorMinor: '7.0' };\n",
+    'node_modules/typescript/replays.json': JSON.stringify(replays),
+    'node_modules/typescript/bin/tsc': `#!/usr/bin/env node
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { isAbsolute, relative } from 'node:path';
+const [project, config, ...flags] = process.argv.slice(2);
+const listed = ['--listFilesOnly', '--noResolve', '--types', '', '--pretty', 'false'];
+const known = { '--explainFiles': 'false', '--diagnostics': 'false', '--extendedDiagnostics': 'false', '--traceResolution': 'false', '--generateTrace': 'null' };
+const overrides = flags.slice(listed.length);
+const listing = JSON.stringify(flags.slice(0, listed.length)) === JSON.stringify(listed) &&
+  overrides.every((value, index) => index % 2 === 0 ? value in known : value === known[overrides[index - 1]]);
+const showConfig = JSON.stringify(flags) === JSON.stringify(['--showConfig']);
+if (project !== '-p' || !isAbsolute(config ?? '') || (!listing && !showConfig)) {
+  console.log("error TS5023: Unknown compiler option '" + flags.join(' ') + "'.");
+  process.exit(1);
+}
+const root = process.cwd();
+const name = relative(root, config).replaceAll('\\\\', '/');
+appendFileSync(new URL('../calls.log', import.meta.url), name + ' ' + flags[0] + '\\n');
+const replay = JSON.parse(readFileSync(new URL('../replays.json', import.meta.url), 'utf8'))[name];
+if (replay === undefined) throw new Error('No recorded output for ' + name);
+if (replay === 'hang') {
+  process.on('SIGTERM', () => {});
+  writeFileSync(new URL('../' + name + '.pid', import.meta.url), String(process.pid));
+  setTimeout(() => {}, 4000);
+} else {
+  while (replay.after !== undefined && !existsSync(new URL('../' + replay.after + '.pid', import.meta.url)))
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  if (listing && replay.sets !== undefined && !overrides.includes('--' + replay.sets)) {
+    if (replay.sets === 'generateTrace') writeFileSync('trace.json', '[]');
+    else console.log('Files:              83');
+  }
+  const text = (showConfig ? replay.showConfig : replay.listing) ?? '';
+  process.stdout.write(text.replaceAll('ROOT', root.replaceAll('\\\\', '/')));
+  process.stderr.write(replay.stderr ?? '');
+  process.exitCode = showConfig ? (replay.showStatus ?? 0) : (replay.status ?? (text.includes('error TS') ? 1 : 0));
+}
+`,
+  });
+  return root;
+}
+
+/** A missing-file error as the compiler places it: where `at` starts in the one-line `config`. */
+const notFound = (path: string, config: string, at: string, target: string): string =>
+  `${path}(1,${config.indexOf(at) + 1}): error TS6053: File '${target}' not found.\n`;
+
+/** Whether the hanging `tsc` of this tsconfig still runs. */
+function isRunning(root: string, config: string): boolean {
+  const pid = readFileSync(join(root, `node_modules/typescript/${config}.pid`), 'utf8');
+  try {
+    return process.kill(Number(pid), 0);
+  } catch {
+    return false;
+  }
+}
+
+const compilerCalls = (root: string): string[] =>
+  readFileSync(join(root, 'node_modules/typescript/calls.log'), 'utf8').trim().split('\n').sort();
+
 const TS_BASE: Files = {
   '.gitignore': 'node_modules\n',
   'tsconfig.json': JSON.stringify({ include: ['src'] }),
@@ -673,6 +761,525 @@ const LIBRARY: Files = {
 
 const packChecks = (result: ShipChecksResult): ShipCheck[] =>
   result.checks.filter((check) => check.tags.includes('package-contents'));
+
+describe('openplanr ship checks coverage without a compiler API', () => {
+  const LIB = '/opt/typescript/lib/lib.d.ts\n';
+  const coverage = (root: string) => discoverShipChecks({ projectDir: root });
+  const tsconfigDiagnostics = (result: ShipChecksResult) =>
+    result.diagnostics.filter(({ code }) => /^(?:TS|TYPESCRIPT)/u.test(code));
+
+  it('lists new TypeScript files that no tsconfig includes, and only those', async () => {
+    const root = withCompiler(
+      fixture(TS_BASE, {
+        'src/b.ts': 'export {};\n',
+        'src/c.mts': 'export {};\n',
+        'tests/a.test.ts': 'export {};\n',
+      }),
+      { 'tsconfig.json': { listing: `${LIB}ROOT/src/b.ts\nROOT/src/c.mts\nROOT/src/index.ts\n` } },
+    );
+    const result = await coverage(root);
+    expect(result.coverage.typescript).toEqual({
+      tsconfigs: ['tsconfig.json'],
+      uncovered: ['tests/a.test.ts'],
+    });
+    expect(tsconfigDiagnostics(result)).toEqual([
+      expect.objectContaining({ code: 'TS_NOT_COVERED', severity: 'warning' }),
+    ]);
+    expect(compilerCalls(root)).toEqual(['tsconfig.json --listFilesOnly']);
+  });
+
+  it.each([
+    ['src/bad.ts', 'error TS1134: Variable declaration expected.'],
+    ['src/fixtures/tsconfig.json', "error TS1005: ']' expected."],
+  ])('ignores a syntax error in the source file %s', async (path, error) => {
+    const include = ['src', 'src/fixtures/*.json'];
+    const base = { ...TS_BASE, 'tsconfig.json': JSON.stringify({ include }) };
+    const root = withCompiler(fixture(base, { [path]: '{ [', 'src/b.ts': 'export {};\n' }), {
+      'tsconfig.json': {
+        listing: `${path}(1,14): ${error}\n${LIB}ROOT/${path}\nROOT/src/b.ts\nROOT/src/index.ts\n`,
+      },
+      'src/fixtures/tsconfig.json': { listing: `${path}(1,14): ${error}\n` },
+    });
+    const result = await coverage(root);
+    expect(result.coverage.typescript?.uncovered).toEqual([]);
+    expect(tsconfigDiagnostics(result).map((entry) => entry.path)).not.toContain('tsconfig.json');
+  });
+
+  it.each([
+    ["tsconfig.test.json(3,1): error TS1005: ']' expected."],
+    ['tsconfig.test.json(2,14): error TS1136: Property assignment expected.'],
+  ])('drops the files of a tsconfig with a syntax error: %s', async (error) => {
+    const root = withCompiler(
+      fixture(
+        { ...TS_BASE, 'tsconfig.test.json': '{\n  "include": ["tests"\n' },
+        { 'tests/a.test.ts': 'export {};\n' },
+      ),
+      {
+        'tsconfig.json': { listing: 'ROOT/src/index.ts\n' },
+        'tsconfig.test.json': { listing: `${error}\nROOT/tests/a.test.ts\n` },
+      },
+    );
+    const result = await coverage(root);
+    expect(result.coverage.typescript?.uncovered).toEqual(['tests/a.test.ts']);
+    expect(tsconfigDiagnostics(result)).toEqual([
+      expect.objectContaining({
+        code: 'TSCONFIG_UNREADABLE',
+        severity: 'warning',
+        path: 'tsconfig.test.json',
+      }),
+      expect.objectContaining({ code: 'TS_NOT_COVERED' }),
+    ]);
+  });
+
+  it.each([
+    ['a missing file', "error TS5083: Cannot read file 'ROOT/tsconfig.bse.json'."],
+    ['a missing package', "tsconfig.json(1,12): error TS6053: File '@tsconfig/nope' not found."],
+    ['broken JSON in the base', "tsconfig.base.json(3,1): error TS1005: ']' expected."],
+    ['a cycle', 'error TS18000: Circularity detected while resolving configuration: {0}'],
+  ])('drops the fallback files of an extends that fails: %s', async (_name, error) => {
+    const base = { ...TS_BASE, 'tsconfig.json': '{"extends":"@tsconfig/nope"}' };
+    const root = withCompiler(fixture(base, { 'tests/a.test.ts': 'export {};\n' }), {
+      'tsconfig.json': { listing: `${error}\nROOT/src/index.ts\nROOT/tests/a.test.ts\n` },
+    });
+    const result = await coverage(root);
+    expect(result.coverage.typescript?.uncovered).toEqual(['tests/a.test.ts']);
+    expect(tsconfigDiagnostics(result)).toEqual([
+      expect.objectContaining({
+        code: 'TSCONFIG_ERROR',
+        severity: 'warning',
+        path: 'tsconfig.json',
+      }),
+      expect.objectContaining({ code: 'TS_NOT_COVERED' }),
+    ]);
+  });
+
+  it('reports a tsconfig it may not read, and still checks the others', async () => {
+    const root = withCompiler(
+      fixture(
+        { ...TS_BASE, 'tsconfig.locked.json': '{}\n' },
+        { 'src/b.ts': 'export {};\n', 'tests/a.test.ts': 'export {};\n' },
+      ),
+      {
+        'tsconfig.json': { listing: 'ROOT/src/b.ts\nROOT/src/index.ts\n' },
+        'tsconfig.locked.json': {
+          listing: "error TS5083: Cannot read file 'ROOT/tsconfig.locked.json'.\n",
+          status: 2,
+        },
+      },
+    );
+    const result = await coverage(root);
+    expect(result.coverage.typescript?.uncovered).toEqual(['tests/a.test.ts']);
+    expect(tsconfigDiagnostics(result)).toEqual([
+      expect.objectContaining({ code: 'TSCONFIG_UNREADABLE', path: 'tsconfig.locked.json' }),
+      expect.objectContaining({ code: 'TS_NOT_COVERED' }),
+    ]);
+  });
+
+  it('reads a tsconfig in a merge conflict once', async () => {
+    const root = fixture(TS_BASE);
+    git(root, 'switch', '-q', '-c', 'side');
+    write(root, { 'tsconfig.json': '{ "include": ["side"] }\n' });
+    git(root, 'commit', '-q', '-a', '-m', 'side');
+    git(root, 'switch', '-q', 'main');
+    write(root, { 'tsconfig.json': '{ "include": ["main"] }\n' });
+    git(root, 'commit', '-q', '-a', '-m', 'main');
+    expect(() => git(root, 'merge', 'side')).toThrow();
+    write(root, { 'tests/a.test.ts': 'export {};\n' });
+    withCompiler(root, {
+      'tsconfig.json': {
+        listing: 'tsconfig.json(1,1): error TS1185: Merge conflict marker encountered.\n',
+      },
+    });
+    const result = await coverage(root);
+    expect(compilerCalls(root)).toEqual(['tsconfig.json --listFilesOnly']);
+    expect(tsconfigDiagnostics(result).map(({ code }) => code)).toEqual([
+      'TSCONFIG_UNREADABLE',
+      'TS_NOT_COVERED',
+    ]);
+  });
+
+  it('reports a tsconfig that matches no file', async () => {
+    const root = withCompiler(fixture(TS_BASE, { 'tests/a.test.ts': 'export {};\n' }), {
+      'tsconfig.json': {
+        listing:
+          "error TS18003: No inputs were found in config file 'ROOT/tsconfig.json'. Specified 'include' paths were '[\"src\"]' and 'exclude' paths were '[]'.\n",
+      },
+    });
+    const result = await coverage(root);
+    expect(codes(result)).toContain('TSCONFIG_ERROR');
+    expect(result.coverage.typescript?.uncovered).toEqual(['tests/a.test.ts']);
+  });
+
+  it('stays silent about option errors and missing files, and keeps the coverage', async () => {
+    const root = withCompiler(fixture(TS_BASE, { 'src/b.ts': 'export {};\n' }), {
+      'tsconfig.json': {
+        listing: [
+          "error TS6053: File 'ROOT/src/gone.ts' not found.",
+          '  The file is in the program because:',
+          "    Part of 'files' list in tsconfig.json",
+          "tsconfig.json(1,21): error TS5102: Option 'baseUrl' has been removed. Please remove it from your configuration.",
+          "tsconfig.json(1,40): error TS5096: Option 'allowImportingTsExtensions' can only be used when one of 'noEmit', 'emitDeclarationOnly', or 'rewriteRelativeImportExtensions' is set.",
+          'ROOT/src/b.ts',
+          '',
+        ].join('\n'),
+      },
+    });
+    const result = await coverage(root);
+    expect(result.coverage.typescript?.uncovered).toEqual([]);
+    expect(tsconfigDiagnostics(result)).toEqual([]);
+  });
+
+  it.each([
+    ['explainFiles'],
+    ['diagnostics'],
+    ['extendedDiagnostics'],
+    ['traceResolution'],
+    ['generateTrace'],
+  ])('reads a tsconfig that sets %s, and writes no file', async (option) => {
+    const config = JSON.stringify({ compilerOptions: { [option]: true }, include: ['src'] });
+    const root = withCompiler(
+      fixture({ ...TS_BASE, 'tsconfig.json': config }, { 'tests/a.test.ts': 'export {};\n' }),
+      { 'tsconfig.json': { listing: 'ROOT/src/index.ts\n', sets: option } },
+    );
+    const result = await coverage(root);
+    expect(result.coverage.typescript?.uncovered).toEqual(['tests/a.test.ts']);
+    expect(existsSync(join(root, 'trace.json'))).toBe(false);
+  });
+
+  it('follows references one level deep and tells a missing one from a missing extends', async () => {
+    const files = {
+      '.gitignore': 'node_modules\n',
+      'config/lib.json': JSON.stringify({ references: [{ path: './deeper.json' }] }),
+      'config/deeper.json': '{}\n',
+    };
+    const references = [{ path: './config/lib.json' }, { path: './gone.json' }];
+    const missingReference = (config: string): string =>
+      notFound('tsconfig.json', config, '{"path":"./gone.json"}', 'ROOT/gone.json');
+    const solution = JSON.stringify({ references });
+    const replays = {
+      'tsconfig.json': {
+        listing: `${missingReference(solution)}ROOT/src/b.ts\n`,
+        showConfig: JSON.stringify({ compilerOptions: {}, references }),
+      },
+      'config/lib.json': {
+        listing: 'ROOT/tests/a.test.ts\n',
+        showConfig: JSON.stringify({ references: [{ path: './deeper.json' }] }),
+      },
+    };
+    const change = { 'src/b.ts': 'export {};\n', 'tests/a.test.ts': 'export {};\n' };
+    const root = withCompiler(fixture({ ...files, 'tsconfig.json': solution }, change), replays);
+    const result = await coverage(root);
+    expect(result.coverage.typescript?.uncovered).toEqual([]);
+    expect(tsconfigDiagnostics(result)).toEqual([]);
+    expect(compilerCalls(root)).toEqual([
+      'config/lib.json --listFilesOnly',
+      'config/lib.json --showConfig',
+      'tsconfig.json --listFilesOnly',
+      'tsconfig.json --showConfig',
+    ]);
+
+    const extended = JSON.stringify({ extends: './nope', references });
+    const broken = withCompiler(fixture({ ...files, 'tsconfig.json': extended }, change), {
+      ...replays,
+      'tsconfig.json': {
+        ...replays['tsconfig.json'],
+        listing: `${notFound('tsconfig.json', extended, '"./nope"', './nope')}${missingReference(extended)}ROOT/src/b.ts\n`,
+      },
+    });
+    const failed = await coverage(broken);
+    expect(failed.coverage.typescript?.uncovered).toEqual(['src/b.ts']);
+    expect(failed.diagnostics).toContainEqual(
+      expect.objectContaining({
+        code: 'TSCONFIG_ERROR',
+        message: expect.stringContaining('./nope'),
+      }),
+    );
+  });
+
+  it('keeps the coverage of every project above one with a missing reference', async () => {
+    const project = (reference: string): string =>
+      JSON.stringify({
+        compilerOptions: { composite: true },
+        include: ['src'],
+        references: [{ path: reference }],
+      });
+    const core = project('../gone');
+    const missing = notFound('core/tsconfig.json', core, '{"path"', 'ROOT/gone');
+    const replay = (name: string, reference: string): Replay => ({
+      listing: `${missing}ROOT/${name}/src/new.ts\n`,
+      showConfig: JSON.stringify({ files: ['./src/new.ts'], references: [{ path: reference }] }),
+    });
+    const root = withCompiler(
+      fixture(
+        {
+          '.gitignore': 'node_modules\n',
+          'app/tsconfig.json': project('../lib'),
+          'lib/tsconfig.json': project('../core'),
+          'core/tsconfig.json': core,
+        },
+        {
+          'app/src/new.ts': 'export {};\n',
+          'lib/src/new.ts': 'export {};\n',
+          'core/src/new.ts': 'export {};\n',
+        },
+      ),
+      {
+        'app/tsconfig.json': replay('app', '../lib'),
+        'lib/tsconfig.json': replay('lib', '../core'),
+        'core/tsconfig.json': replay('core', '../gone'),
+      },
+    );
+    const result = await coverage(root);
+    expect(result.coverage.typescript?.uncovered).toEqual([]);
+    expect(tsconfigDiagnostics(result)).toEqual([]);
+  });
+
+  it.each([
+    ['a package, in the base', '{"extends":"@x/none"}', '@x/none'],
+    ['an absolute path, in the base', '{"extends":"/x/none"}', '/x/none'],
+  ])('drops the coverage when an extends names a missing file: %s', async (_name, base, target) => {
+    const root = withCompiler(
+      fixture(
+        {
+          ...TS_BASE,
+          'tsconfig.json': '{"extends":"./config/base.json"}',
+          'config/base.json': base,
+        },
+        { 'src/b.ts': 'export {};\n' },
+      ),
+      {
+        'tsconfig.json': {
+          listing: `${notFound('config/base.json', base, `"${target}"`, target)}ROOT/src/b.ts\n`,
+        },
+      },
+    );
+    const result = await coverage(root);
+    expect(result.coverage.typescript?.uncovered).toEqual(['src/b.ts']);
+    expect(tsconfigDiagnostics(result)).toEqual([
+      expect.objectContaining({ code: 'TSCONFIG_ERROR', path: 'tsconfig.json' }),
+      expect.objectContaining({ code: 'TS_NOT_COVERED' }),
+    ]);
+  });
+
+  it.each([['relative'], ['absolute']])(
+    'drops the coverage when a missing %s extends is also a missing reference',
+    async (kind) => {
+      const root = fixture(TS_BASE, { 'src/b.ts': 'export {};\n' });
+      const target = kind === 'absolute' ? join(realpathSync(root), 'nope') : './nope';
+      const references = [{ path: './nope' }];
+      const config = JSON.stringify({ extends: target, references });
+      write(root, { 'tsconfig.json': config });
+      withCompiler(root, {
+        'tsconfig.json': {
+          listing: `${notFound('tsconfig.json', config, JSON.stringify(target), target)}${notFound('tsconfig.json', config, '{"path"', 'ROOT/nope')}ROOT/src/b.ts\n`,
+          showConfig: JSON.stringify({ references, files: ['./src/b.ts'] }),
+        },
+      });
+      const result = await coverage(root);
+      expect(result.coverage.typescript?.uncovered).toEqual(['src/b.ts']);
+      expect(tsconfigDiagnostics(result).map(({ code }) => code)).toEqual([
+        'TSCONFIG_ERROR',
+        'TS_NOT_COVERED',
+      ]);
+    },
+  );
+
+  it('counts files that the listing leaves to a referenced project', async () => {
+    const config = { include: ['src'], references: [{ path: './config/lib.json' }] };
+    const library = { include: ['../lib'], references: [{ path: './deeper.json' }] };
+    const root = withCompiler(
+      fixture(
+        {
+          '.gitignore': 'node_modules\n',
+          'tsconfig.json': JSON.stringify(config),
+          'config/lib.json': JSON.stringify(library),
+          'config/deeper.json': JSON.stringify({ include: ['../src', '../lib'] }),
+        },
+        { 'src/b.ts': 'export {};\n', 'lib/c.ts': 'export {};\n' },
+      ),
+      {
+        'tsconfig.json': {
+          listing: LIB,
+          showConfig: JSON.stringify({ ...config, files: ['./src/b.ts'] }),
+        },
+        'config/lib.json': {
+          listing: LIB,
+          showConfig: JSON.stringify({ ...library, files: ['../lib/c.ts'] }),
+        },
+      },
+    );
+    const result = await coverage(root);
+    expect(result.coverage.typescript?.uncovered).toEqual([]);
+  });
+
+  it('reads the tsconfig.json of a referenced directory that Git ignores', async () => {
+    const references = [{ path: './gen' }];
+    const root = withCompiler(
+      fixture(
+        {
+          '.gitignore': 'node_modules\ngen\n',
+          'tsconfig.json': JSON.stringify({ files: [], references }),
+        },
+        { 'gen/tsconfig.json': '{ "include": ["../src"] }\n', 'src/b.ts': 'export {};\n' },
+      ),
+      {
+        'tsconfig.json': { showConfig: JSON.stringify({ references }) },
+        'gen/tsconfig.json': { listing: 'ROOT/src/b.ts\n' },
+      },
+    );
+    const result = await coverage(root);
+    expect(result.coverage.typescript).toEqual({ tsconfigs: ['tsconfig.json'], uncovered: [] });
+  });
+
+  it('follows references with a comment before the colon', async () => {
+    const root = withCompiler(
+      fixture(
+        {
+          '.gitignore': 'node_modules\n',
+          'tsconfig.json':
+            '{ "files": [], "references" /* all */ : [{ "path": "./config/lib.json" }] }',
+          'config/lib.json': '{ "include": ["../src"] }\n',
+        },
+        { 'src/b.ts': 'export {};\n' },
+      ),
+      {
+        'tsconfig.json': {
+          showConfig: JSON.stringify({ references: [{ path: './config/lib.json' }] }),
+        },
+        'config/lib.json': { listing: 'ROOT/src/b.ts\n' },
+      },
+    );
+    const result = await coverage(root);
+    expect(result.coverage.typescript?.uncovered).toEqual([]);
+  });
+
+  it.each<[string, Replay, string]>([
+    [
+      'has no program for the platform',
+      {
+        status: 1,
+        stderr:
+          'file:///x/getExePath.js:52\n            throw new Error("x");\nError: Unable to resolve @typescript/typescript-aix-x64.\n',
+      },
+      'Unable to resolve @typescript/typescript-aix-x64',
+    ],
+    [
+      'crashes',
+      { status: 2, listing: 'ROOT/tests/a.test.ts\n', stderr: 'panic: oops\n' },
+      'panic: oops',
+    ],
+    ['prints something else', { listing: 'Hello\n' }, 'unexpected line: Hello'],
+    [
+      'refuses the arguments',
+      { listing: "error TS5023: Unknown compiler option '--listFilesOnly'.\n" },
+      'Unknown compiler option',
+    ],
+    [
+      'prints no JSON',
+      { listing: 'ROOT/src/index.ts\n', showConfig: 'nope' },
+      'printed no readable config',
+    ],
+    [
+      'fails to show a config',
+      { listing: 'ROOT/src/index.ts\n', showConfig: '{}', showStatus: 3 },
+      'tsc exited with code 3',
+    ],
+  ])('warns once when tsc %s', async (_name, replay, reason) => {
+    const config = JSON.stringify({ include: ['src'], references: [] });
+    const root = withCompiler(
+      fixture(
+        { ...TS_BASE, 'tsconfig.json': config, 'tsconfig.b.json': config },
+        { 'tests/a.test.ts': 'export {};\n' },
+      ),
+      { 'tsconfig.json': replay, 'tsconfig.b.json': replay },
+    );
+    const result = await coverage(root);
+    expect(result.coverage.typescript).toBeNull();
+    expect(tsconfigDiagnostics(result)).toEqual([
+      expect.objectContaining({
+        code: 'TYPESCRIPT_UNSUPPORTED',
+        severity: 'warning',
+        message: expect.stringContaining(reason),
+      }),
+    ]);
+    expect(result.diagnostics.at(-1)?.message).toContain('typescript 7.0.2');
+  });
+
+  it('uses the tsc of a typescript package that exports no main entry', async () => {
+    const root = withCompiler(fixture(TS_BASE, { 'src/b.ts': 'export {};\n' }), {
+      'tsconfig.json': { listing: 'ROOT/src/b.ts\n' },
+    });
+    write(root, {
+      'node_modules/typescript/package.json': JSON.stringify({
+        name: 'typescript',
+        version: '8.0.0',
+        type: 'module',
+        exports: { './package.json': './package.json' },
+        bin: { tsc: './bin/tsc' },
+      }),
+    });
+    const result = await coverage(root);
+    expect(result.coverage.typescript?.uncovered).toEqual([]);
+    expect(tsconfigDiagnostics(result)).toEqual([]);
+  });
+
+  it('reports a typescript package that does not export its package.json', async () => {
+    const root = fixture(TS_BASE, {
+      'src/b.ts': 'export {};\n',
+      'node_modules/typescript/package.json':
+        '{ "name": "typescript", "version": "8.0.0", "exports": { ".": "./index.js" } }\n',
+      'node_modules/typescript/index.js': 'module.exports = {};\n',
+    });
+    const result = await coverage(root);
+    expect(result.coverage.typescript).toBeNull();
+    expect(tsconfigDiagnostics(result)).toEqual([
+      expect.objectContaining({
+        code: 'TYPESCRIPT_UNSUPPORTED',
+        message: expect.stringContaining('it does not export package.json'),
+      }),
+    ]);
+  });
+
+  it('reports a typescript package with neither an API nor a tsc program', async () => {
+    const root = fixture(TS_BASE, {
+      'src/b.ts': 'export {};\n',
+      'node_modules/typescript/package.json': '{ "name": "typescript", "version": "9.0.0" }\n',
+      'node_modules/typescript/index.js': 'module.exports = {};\n',
+    });
+    const result = await coverage(root);
+    expect(result.coverage.typescript).toBeNull();
+    expect(tsconfigDiagnostics(result)).toEqual([
+      expect.objectContaining({
+        code: 'TYPESCRIPT_UNSUPPORTED',
+        message: expect.stringContaining('typescript 9.0.0'),
+      }),
+    ]);
+  });
+
+  it.each([
+    [{ runMs: 1500, totalMs: 60_000 }, 'within 1.5 s'],
+    [{ runMs: 60_000, totalMs: 1500 }, 'within 1.5 s in total'],
+  ])('ends a tsc that hangs and ignores SIGTERM at the limit %o', async (limits, reason) => {
+    const root = withCompiler(fixture(TS_BASE), { 'tsconfig.json': 'hang' });
+    const compiler = { version: '7.0.2', tsc: join(root, 'node_modules/typescript/bin/tsc') };
+    await expect(compilerRootFiles(compiler, root, ['tsconfig.json'], [], limits)).rejects.toThrow(
+      reason,
+    );
+    await expect.poll(() => isRunning(root, 'tsconfig.json')).toBe(false);
+  });
+
+  it('ends the other runs at the first failure', async () => {
+    const root = withCompiler(fixture({ ...TS_BASE, 'tsconfig.b.json': '{}\n' }), {
+      'tsconfig.json': { listing: 'Hello\n', after: 'tsconfig.b.json' },
+      'tsconfig.b.json': 'hang',
+    });
+    const compiler = { version: '7.0.2', tsc: join(root, 'node_modules/typescript/bin/tsc') };
+    await expect(
+      compilerRootFiles(compiler, root, ['tsconfig.json', 'tsconfig.b.json'], []),
+    ).rejects.toThrow('unexpected line: Hello');
+    await expect.poll(() => isRunning(root, 'tsconfig.b.json')).toBe(false);
+  });
+});
 
 describe('openplanr ship checks package contents', () => {
   it('adds a dry-run pack per published package that gains non-code files at the push tier', async () => {
