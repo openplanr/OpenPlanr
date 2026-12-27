@@ -499,6 +499,8 @@ type Replay = {
   status?: number;
   /** An output option the tsconfig sets, which acts unless the arguments override it. */
   sets?: string;
+  /** Another tsconfig whose `tsc` must be running first. */
+  after?: string;
 };
 
 /**
@@ -518,7 +520,7 @@ function withCompiler(root: string, replays: Record<string, Replay | 'hang'>): s
       "module.exports = { version: '7.0.2', versionMajorMinor: '7.0' };\n",
     'node_modules/typescript/replays.json': JSON.stringify(replays),
     'node_modules/typescript/bin/tsc': `#!/usr/bin/env node
-import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { isAbsolute, relative } from 'node:path';
 const [project, config, ...flags] = process.argv.slice(2);
 const listed = ['--listFilesOnly', '--noResolve', '--types', '', '--pretty', 'false'];
@@ -536,8 +538,13 @@ const name = relative(root, config).replaceAll('\\\\', '/');
 appendFileSync(new URL('../calls.log', import.meta.url), name + ' ' + flags[0] + '\\n');
 const replay = JSON.parse(readFileSync(new URL('../replays.json', import.meta.url), 'utf8'))[name];
 if (replay === undefined) throw new Error('No recorded output for ' + name);
-if (replay === 'hang') setInterval(() => {}, 1000);
-else {
+if (replay === 'hang') {
+  process.on('SIGTERM', () => {});
+  writeFileSync(new URL('../' + name + '.pid', import.meta.url), String(process.pid));
+  setTimeout(() => {}, 4000);
+} else {
+  while (replay.after !== undefined && !existsSync(new URL('../' + replay.after + '.pid', import.meta.url)))
+    await new Promise((resolve) => setTimeout(resolve, 20));
   if (listing && replay.sets !== undefined && !overrides.includes('--' + replay.sets)) {
     if (replay.sets === 'generateTrace') writeFileSync('trace.json', '[]');
     else console.log('Files:              83');
@@ -555,6 +562,16 @@ else {
 /** A missing-file error as the compiler places it: where `at` starts in the one-line `config`. */
 const notFound = (path: string, config: string, at: string, target: string): string =>
   `${path}(1,${config.indexOf(at) + 1}): error TS6053: File '${target}' not found.\n`;
+
+/** Whether the hanging `tsc` of this tsconfig still runs. */
+function isRunning(root: string, config: string): boolean {
+  const pid = readFileSync(join(root, `node_modules/typescript/${config}.pid`), 'utf8');
+  try {
+    return process.kill(Number(pid), 0);
+  } catch {
+    return false;
+  }
+}
 
 const compilerCalls = (root: string): string[] =>
   readFileSync(join(root, 'node_modules/typescript/calls.log'), 'utf8').trim().split('\n').sort();
@@ -1135,14 +1152,27 @@ describe('openplanr ship checks coverage without a compiler API', () => {
   });
 
   it.each([
-    [{ runMs: 300, totalMs: 60_000 }, 'within 0.3 s'],
-    [{ runMs: 60_000, totalMs: 300 }, 'within 0.3 s in total'],
-  ])('stops a tsc that hangs at the limit %o', async (limits, reason) => {
+    [{ runMs: 1500, totalMs: 60_000 }, 'within 1.5 s'],
+    [{ runMs: 60_000, totalMs: 1500 }, 'within 1.5 s in total'],
+  ])('ends a tsc that hangs and ignores SIGTERM at the limit %o', async (limits, reason) => {
     const root = withCompiler(fixture(TS_BASE), { 'tsconfig.json': 'hang' });
     const compiler = { version: '7.0.2', tsc: join(root, 'node_modules/typescript/bin/tsc') };
     await expect(compilerRootFiles(compiler, root, ['tsconfig.json'], [], limits)).rejects.toThrow(
       reason,
     );
+    await expect.poll(() => isRunning(root, 'tsconfig.json')).toBe(false);
+  });
+
+  it('ends the other runs at the first failure', async () => {
+    const root = withCompiler(fixture({ ...TS_BASE, 'tsconfig.b.json': '{}\n' }), {
+      'tsconfig.json': { listing: 'Hello\n', after: 'tsconfig.b.json' },
+      'tsconfig.b.json': 'hang',
+    });
+    const compiler = { version: '7.0.2', tsc: join(root, 'node_modules/typescript/bin/tsc') };
+    await expect(
+      compilerRootFiles(compiler, root, ['tsconfig.json', 'tsconfig.b.json'], []),
+    ).rejects.toThrow('unexpected line: Hello');
+    await expect.poll(() => isRunning(root, 'tsconfig.b.json')).toBe(false);
   });
 });
 

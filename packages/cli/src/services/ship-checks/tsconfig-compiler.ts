@@ -95,16 +95,25 @@ function compilerRunner(
   stop: AbortSignal,
 ): Run {
   const total = AbortSignal.timeout(limits.totalMs);
+  const signal = AbortSignal.any([stop, total]);
   const options = {
     cwd,
+    killSignal: 'SIGKILL' as const,
     maxBuffer: MAX_BUFFER,
-    signal: AbortSignal.any([stop, total]),
+    signal,
     timeout: limits.runMs,
     windowsHide: true,
   };
   return async (args) => {
+    const started = execFileAsync(process.execPath, [compiler.tsc, ...args], options);
+    // `killSignal` holds for the timeout only: an abort sends SIGTERM, which a program can ignore.
+    const kill = (): void => {
+      started.child.kill('SIGKILL');
+    };
+    if (signal.aborted) kill();
+    signal.addEventListener('abort', kill);
     try {
-      const output = await execFileAsync(process.execPath, [compiler.tsc, ...args], options);
+      const output = await started;
       return { status: 0, ...output };
     } catch (cause) {
       if (!(cause instanceof Error)) throw cause;
@@ -112,6 +121,8 @@ function compilerRunner(
       const { code, stdout = '', stderr = '' } = failure;
       if (typeof code === 'number') return { status: code, stdout, stderr };
       throw new CompilerFailure(failureReason(failure, limits, total.aborted), { cause });
+    } finally {
+      signal.removeEventListener('abort', kill);
     }
   };
 }
