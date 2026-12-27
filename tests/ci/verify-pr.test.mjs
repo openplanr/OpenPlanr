@@ -190,6 +190,22 @@ const REFUSED_PLANS = [
     reason: /Review dependency changes\) sets if, which the local run ignores/u,
   },
   {
+    name: 'a download to another folder',
+    commit: editStep('pipeline-tests', 'actions/download-artifact@', (step) => {
+      step.with.path = '/tmp';
+    }),
+    reason:
+      /pipeline-tests step 5 \(actions\/download-artifact@\S+\) has with\.path "\/tmp", expected "\$\{\{ runner\.temp \}\}"; review it and update SETUP_STEPS/u,
+  },
+  {
+    name: 'a test job that no longer needs the build',
+    commit: (fixture) =>
+      fixture.commitWorkflow(({ jobs }) => {
+        jobs['pipeline-tests'].needs = ['changes'];
+      }),
+    reason: /pipeline-tests needs \["changes"\], expected \["build","changes"\]/u,
+  },
+  {
     name: 'a browser workflow the lanes were not reviewed against',
     commit: (fixture) =>
       fixture.commit({
@@ -212,8 +228,13 @@ describe('verify:pr replay', { concurrency: 2 }, () => {
       assert.deepEqual(pipeline.runners, { node: { reports: 1, ran: 2 } });
       assert.equal(pipeline.network, 'none');
       assert.equal(pipeline.timeoutMinutes, 5);
+      const [guard, ...commands] = pipeline.steps;
       assert.deepEqual(
-        pipeline.steps.map(({ command, exit }) => [command, exit]),
+        [guard.name, guard.exit],
+        ['Require the Build generated outputs job to have succeeded', 0],
+      );
+      assert.deepEqual(
+        commands.map(({ command, exit }) => [command, exit]),
         [
           ['tar -xzmf "$RUNNER_TEMP/build-outputs.tgz"', 0],
           ['npm test --workspace=example', 0],
@@ -259,6 +280,7 @@ describe('verify:pr replay', { concurrency: 2 }, () => {
         assert.equal(exit, 1, output);
         assert.equal(summary.verdict, 'failed');
         assert.match(output, reason);
+        assert.ok(!fixture.dockerCalls().some(([command]) => command === 'run'));
       }));
 
   for (const leak of ['home', 'network'])

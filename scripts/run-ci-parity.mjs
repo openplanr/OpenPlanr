@@ -6,6 +6,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync, realpathSync } from 'node:fs';
 import { delimiter, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isDeepStrictEqual } from 'node:util';
 import { load } from 'js-yaml';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -71,6 +72,8 @@ export const CONTAINER_RUNNER_TEMP = '/runner-temp';
 const NODE_TEST = /^node --test(?:\s+[\w./=-]+)*$/u;
 const CONTRIBUTOR_NODE_RANGE = JSON.parse(readFileSync(resolve(root, 'package.json'), 'utf8'))
   .engines.node;
+/** In a list of setup steps: any number of steps that set nothing up. */
+export const COMMANDS = Symbol('commands');
 /** The required status job: it only reads the other jobs' results, so it is not replayed. */
 export const AGGREGATE_JOB = 'ci-passed';
 /** Reads the pull request's changed files on GitHub; the local run replays every job instead. */
@@ -220,6 +223,64 @@ export function planVerifyPrCi(workflow, pinned, pinnedJobs) {
         };
       });
     });
+}
+
+/**
+ * Throws unless each job in `ids` has the `needs` and the setup steps that `setup` lists for it, in the
+ * same order. Expects a workflow that planVerifyPrCi accepts.
+ */
+export function requireSetupSteps(workflow, ids, setup) {
+  for (const id of ids) {
+    const difference = Object.hasOwn(setup, id)
+      ? setupDifference(workflow.jobs[id], setup[id])
+      : 'has no entry in SETUP_STEPS';
+    if (difference)
+      throw new Error(
+        `${id} ${difference}; review it and update SETUP_STEPS in scripts/ci/verify-pr-policy.mjs`,
+      );
+  }
+}
+
+function setupDifference(job, { needs, steps: expected }) {
+  const actual = [job.needs ?? []].flat();
+  if (!isDeepStrictEqual(actual, needs))
+    return `needs ${JSON.stringify(actual)}, expected ${JSON.stringify(needs)}`;
+  let index = 0;
+  for (const [position, wanted] of expected.entries()) {
+    if (wanted === COMMANDS) {
+      const next = expected[position + 1];
+      const isNext = ({ name }) => typeof next === 'string' && name === next;
+      while (isCommand(job.steps[index]) && !isNext(job.steps[index])) index += 1;
+      continue;
+    }
+    const difference = stepDifference(job.steps[index], wanted);
+    if (difference) return `step ${index + 1} ${difference}`;
+    index += 1;
+  }
+  if (index === job.steps.length) return null;
+  return `step ${index + 1} (${stepName(job.steps[index])}) comes after the last expected step`;
+}
+
+const isCommand = (step) =>
+  step !== undefined && !RUNNER_ACTIONS.test(step.uses ?? '') && step.run?.trim() !== 'npm ci';
+
+function stepDifference(step, wanted) {
+  const name = typeof wanted === 'string' ? wanted : (wanted.uses ?? wanted.run);
+  if (step === undefined) return `is missing, expected ${name}`;
+  const found = isCommand(step) ? stepName(step) : (step.uses ?? step.run.trim());
+  const other = `is "${found}", expected ${name}`;
+  if (typeof wanted === 'string') return isCommand(step) && step.name === wanted ? null : other;
+  if (wanted.run !== undefined) return step.run?.trim() === wanted.run ? null : other;
+  if (step.uses?.split('@')[0] !== wanted.uses.split('@')[0]) return other;
+  const inputs = new Set([...Object.keys(wanted.with ?? {}), ...Object.keys(step.with ?? {})]);
+  const values = [
+    ['uses', step.uses, wanted.uses],
+    ...[...inputs].map((key) => [`with.${key}`, step.with?.[key], wanted.with?.[key]]),
+  ];
+  const changed = values.find(([, actual, value]) => !isDeepStrictEqual(actual, value));
+  if (!changed) return null;
+  const [key, actual, value] = changed;
+  return `(${stepName(step)}) has ${key} ${JSON.stringify(actual)}, expected ${JSON.stringify(value)}`;
 }
 
 function planVerifyPrSteps(id, job, matrix, { producer, pinned }) {

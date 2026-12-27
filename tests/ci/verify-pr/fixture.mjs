@@ -43,11 +43,15 @@ export function fixtureWorkflow() {
     uses('static', 'actions/setup-node'),
     { name: 'Install the root lockfile', run: 'npm ci' },
   ];
-  const job = (steps) => ({
+  const job = (steps, before = []) => ({
     'runs-on': 'ubuntu-24.04',
     'timeout-minutes': 5,
-    steps: [...setup, ...steps],
+    steps: [...before, ...setup, ...steps],
   });
+  const guard = named(
+    'pipeline-tests',
+    'Require the Build generated outputs job to have succeeded',
+  );
   return {
     name: 'CI',
     jobs: {
@@ -56,22 +60,38 @@ export function fixtureWorkflow() {
         { name: 'Generate', run: 'npm run generate' },
         { name: 'Verify no drift', run: 'git diff --exit-code HEAD --' },
         { name: 'Build', run: 'npm run build' },
-        { name: 'Pack', run: 'tar -czf "$RUNNER_TEMP/build-outputs.tgz" dist' },
+        {
+          name: 'Pack the generated and built outputs for the test jobs',
+          run: 'tar -czf "$RUNNER_TEMP/build-outputs.tgz" dist',
+        },
         uses('build', 'actions/upload-artifact'),
       ]),
       static: job([
+        {
+          name: 'Pack exact public candidates for linked private Studio verification',
+          run: 'true',
+        },
+        uses('static', 'actions/upload-artifact'),
         { name: 'Lint', run: 'npm run lint' },
         { name: 'Focused tests', run: 'npm run test:focused' },
         named('static', 'Review dependency changes'),
         named('static', 'Check changeset bumps against the title type'),
+        named('static', 'Select the advertised Protocol minimum runtime'),
+        {
+          name: 'Verify Protocol imports, schema generation and validation on the minimum',
+          run: 'true',
+        },
       ]),
       'pipeline-tests': {
-        ...job([
-          uses('pipeline-tests', 'actions/download-artifact'),
-          { name: 'Restore', run: 'tar -xzmf "$RUNNER_TEMP/build-outputs.tgz"' },
-          { name: 'Test', run: 'npm test --workspace=example' },
-        ]),
-        needs: 'build',
+        ...job(
+          [
+            uses('pipeline-tests', 'actions/download-artifact'),
+            named('pipeline-tests', 'Restore the generated runtime from the build job'),
+            { name: 'Test', run: 'npm test --workspace=example' },
+          ],
+          [guard],
+        ),
+        needs: jobs['pipeline-tests'].needs,
       },
       'ci-passed': jobs['ci-passed'],
     },

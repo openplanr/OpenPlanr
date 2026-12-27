@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { load } from 'js-yaml';
+import { dump, load } from 'js-yaml';
 import { missingGates, planGates } from '../../scripts/ci/verify-pr.mjs';
 import {
   ALLOWED_FLAKES,
@@ -27,6 +27,9 @@ const ci = load(read('.github/workflows/ci.yml'));
 const browser = load(read('.github/workflows/browser.yml'));
 const PARENT = join(realpathSync(tmpdir()), 'openplanr-verify-tests.noindex');
 const dockerfile = read('scripts/ci/verify-pr.Dockerfile');
+
+const planEdited = (workflow) =>
+  planGates((path) => (path.endsWith('/ci.yml') ? dump(workflow) : read(path)));
 
 // Resolves the few expressions the browser lanes use.
 function evaluate(value, matrix, env = {}) {
@@ -106,6 +109,220 @@ test('the plan covers every workflow job, and only the two pinned steps are repl
   assert.equal(floor.node, '22.13.0');
   assert.deepEqual(missingGates(plan, plan), []);
   assert.equal(missingGates(plan, plan.slice(1)).length, plan[0].steps.length);
+});
+
+const uses = (action) => (step) => step.uses?.startsWith(`actions/${action}@`);
+const named = (name) => (step) => step.name === name;
+const install = ({ run }) => run === 'npm ci';
+const change = (match, edit) => (job) => edit(job.steps.find(match));
+const remove = (match) => (job) => job.steps.splice(job.steps.findIndex(match), 1);
+/** Moves the step that `match` finds to just before the one that `target` finds. */
+const move = (match, target) => (job) => {
+  const [step] = job.steps.splice(job.steps.findIndex(match), 1);
+  job.steps.splice(job.steps.findIndex(target), 0, step);
+};
+const append = (step) => (job) => job.steps.push(step);
+const prepend = (step) => (job) => job.steps.unshift(step);
+const COMMAND = { name: 'Extra', run: 'true' };
+const RESTORE = 'Restore the generated runtime from the build job';
+const PACK = 'Pack the generated and built outputs for the test jobs';
+const STUDIO = 'Pack exact public candidates for linked private Studio verification';
+const FLOOR = 'Verify Protocol imports, schema generation and validation on the minimum';
+const minimum = ({ with: inputs }) => inputs?.['node-version'] === '22.13.0';
+
+for (const [name, id, edit, reason] of [
+  [
+    'another download folder',
+    'design-tests',
+    change(uses('download-artifact'), (step) => {
+      step.with.path = '/tmp';
+    }),
+    /^design-tests step 6 \(actions\/download-artifact@\w+\) has with\.path "\/tmp", expected "\$\{\{ runner\.temp \}\}"; review it and update SETUP_STEPS in scripts\/ci\/verify-pr-policy\.mjs$/u,
+  ],
+  [
+    'a removed input',
+    'build',
+    change(uses('upload-artifact'), (step) => {
+      delete step.with.overwrite;
+    }),
+    /^build step 8 \(.*\) has with\.overwrite undefined, expected true/u,
+  ],
+  [
+    'an added input',
+    'static',
+    change(uses('upload-artifact'), (step) => {
+      step.with['retention-days'] = 1;
+    }),
+    /^static step 9 \(.*\) has with\.retention-days 1, expected undefined/u,
+  ],
+  [
+    'another Node version',
+    'cli-tests',
+    change(uses('setup-node'), (step) => {
+      step.with['node-version'] = '22.13.0';
+    }),
+    /^cli-tests step 3 \(.*\) has with\.node-version "22\.13\.0", expected 24/u,
+  ],
+  [
+    'another commit of an action',
+    'build',
+    change(uses('checkout'), (step) => {
+      step.uses = `actions/checkout@${'a'.repeat(40)}`;
+    }),
+    /^build step 1 \(.*\) has uses "actions\/checkout@a{40}", expected "actions\/checkout@[0-9a-f]{40}"/u,
+  ],
+  [
+    'no checkout',
+    'build',
+    remove(uses('checkout')),
+    /^build step 1 is "actions\/setup-node@\w+", expected actions\/checkout@/u,
+  ],
+  [
+    'no download',
+    'pipeline-tests',
+    remove(uses('download-artifact')),
+    /^pipeline-tests step 5 is "Restore .*", expected actions\/download-artifact@/u,
+  ],
+  [
+    'no install',
+    'static',
+    remove(install),
+    /^static step 3 is "Keep private .*", expected npm ci;/u,
+  ],
+  [
+    'no upload',
+    'static',
+    remove(uses('upload-artifact')),
+    /^static step 9 is "Verify generated custody", expected actions\/upload-artifact@/u,
+  ],
+  [
+    'a download after the restore',
+    'skill-runtime-tests',
+    move(named(RESTORE), uses('download-artifact')),
+    /^skill-runtime-tests step 5 is "Restore .*", expected actions\/download-artifact@/u,
+  ],
+  [
+    'an install before setup-node',
+    'supporting-package-tests',
+    move(install, uses('setup-node')),
+    /^supporting-package-tests step 4 is "npm ci", expected actions\/setup-node@/u,
+  ],
+  [
+    'an upload before the step that writes its files',
+    'static',
+    move(uses('upload-artifact'), named(STUDIO)),
+    /^static step 8 is "actions\/upload-artifact@\w+", expected Pack exact public candidates/u,
+  ],
+  [
+    'an earlier switch to the minimum runtime',
+    'static',
+    move(minimum, named('Verify generated custody')),
+    /^static step 11 is "Verify generated custody", expected Verify Protocol imports/u,
+  ],
+  [
+    'a runtime switch after the check that needs it',
+    'static',
+    move(named(FLOOR), minimum),
+    /^static step 22 is missing, expected Verify Protocol imports/u,
+  ],
+  [
+    'a command before the setup',
+    'cli-tests',
+    prepend(COMMAND),
+    /^cli-tests step 1 is "Extra", expected Require the Build generated outputs job/u,
+  ],
+  [
+    'a command between the archive and its upload',
+    'build',
+    move(named(PACK), named('Build in dependency order without tracked drift')),
+    /^build step 6 is "Build in dependency order .*", expected actions\/upload-artifact@/u,
+  ],
+  [
+    'a command after the build upload',
+    'build',
+    append(COMMAND),
+    /^build step 9 \(Extra\) comes after the last expected step/u,
+  ],
+  [
+    'a command on the minimum runtime',
+    'static',
+    append({ name: 'Extra', run: 'node --test tests/protocol' }),
+    /^static step 22 \(Extra\) comes after the last expected step/u,
+  ],
+  ...['checkout', 'setup-node', 'upload-artifact'].map((action) => [
+    `an added ${action}`,
+    'design-tests',
+    append(ci.jobs.static.steps.find(uses(action))),
+    new RegExp(
+      `^design-tests step 9 \\(actions/${action}@\\w+\\) comes after the last expected step`,
+      'u',
+    ),
+  ]),
+  [
+    'an added download',
+    'static',
+    (job) => job.steps.splice(4, 0, ci.jobs['cli-tests'].steps.find(uses('download-artifact'))),
+    /^static step 5 is "actions\/download-artifact@\w+", expected Pack exact public candidates/u,
+  ],
+  ...[
+    ['an upload', { ...ci.jobs.static.steps.find(uses('upload-artifact')), name: RESTORE }],
+    ['an install', { name: RESTORE, run: 'npm ci' }],
+  ].map(([what, step]) => [
+    `${what} under the name of an expected command`,
+    'cli-tests',
+    (job) => job.steps.splice(job.steps.findIndex(named(RESTORE)), 0, step),
+    /^cli-tests step 6 is "(?:actions\/upload-artifact@\w+|npm ci)", expected Restore the generated runtime/u,
+  ]),
+  [
+    'an added install',
+    'cli-tests',
+    append({ name: 'Again', run: 'npm ci' }),
+    /^cli-tests step 8 \(Again\) comes after the last expected step/u,
+  ],
+  [
+    'a job that no longer needs the build',
+    'cli-tests',
+    (job) => {
+      job.needs = ['changes'];
+    },
+    /^cli-tests needs \["changes"\], expected \["build","changes"\];/u,
+  ],
+  [
+    'a job that needs another one',
+    'static',
+    (job) => {
+      job.needs = 'build';
+    },
+    /^static needs \["build"\], expected \[\];/u,
+  ],
+])
+  test(`the plan refuses ${name}`, () => {
+    const changed = structuredClone(ci);
+    edit(changed.jobs[id]);
+    assert.throws(() => planEdited(changed), { message: reason });
+  });
+
+test('the plan refuses a job whose setup steps are not listed', () => {
+  const changed = structuredClone(ci);
+  changed.jobs['new-job'] = structuredClone(ci.jobs['cli-tests']);
+  changed.jobs['new-job'].if = `\${{ !cancelled() }}`;
+  assert.throws(() => planEdited(changed), {
+    message: /^new-job has no entry in SETUP_STEPS; review it/u,
+  });
+});
+
+test('the plan accepts new and reordered commands between the setup steps', () => {
+  const changed = structuredClone(ci);
+  const { steps } = changed.jobs.static;
+  steps.splice(4, 0, COMMAND);
+  move(
+    named('Lint the source comments'),
+    named('Lint the public documentation'),
+  )(changed.jobs.static);
+  append({ run: 'true' })(changed.jobs['cli-tests']);
+  const count = (plan) => plan.flatMap(({ steps }) => steps).length;
+  // One in static, and one in each of the three CLI shards.
+  assert.equal(count(planEdited(changed)), count(planGates(read)) + 4);
 });
 
 test('the verify:pr image matches the workflow image and Node versions', () => {

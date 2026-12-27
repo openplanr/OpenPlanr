@@ -22,7 +22,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { load } from 'js-yaml';
-import { planVerifyPrCi } from '../run-ci-parity.mjs';
+import { planVerifyPrCi, requireSetupSteps } from '../run-ci-parity.mjs';
 import { Containers } from './verify-pr-containers.mjs';
 import {
   githubMain,
@@ -44,6 +44,7 @@ import {
   RUNNERS,
   RUNS_ON,
   readReports,
+  SETUP_STEPS,
   unprovenResults,
 } from './verify-pr-policy.mjs';
 import {
@@ -102,6 +103,7 @@ export function planGates(read) {
     );
   const jobs = planCi(read);
   jobs.forEach(requireReplayed);
+  requireSetupSteps(load(read(CI_WORKFLOW)), new Set(jobs.map(({ id }) => id)), SETUP_STEPS);
   return [
     ...jobs.map((job) => ({ ...job, context: 'ci' })),
     ...BROWSER_LANES.map((job) => ({ ...job, context: 'browser' })),
