@@ -14,6 +14,19 @@ const LOCATED_ERROR =
 const GLOBAL_ERROR = /^error TS(?<code>\d+): (?<message>.*)$/u;
 const CANNOT_READ = /^Cannot read file '(?<path>.+)'\.$/u;
 const LINE_BREAK = /\r\n|[\n\r\u2028\u2029]/u;
+/** Overrides of tsconfig options that print more than the files, or that write a trace to disk. */
+const OUTPUT_OPTIONS_OFF = [
+  '--explainFiles',
+  'false',
+  '--diagnostics',
+  'false',
+  '--extendedDiagnostics',
+  'false',
+  '--traceResolution',
+  'false',
+  '--generateTrace',
+  'null',
+];
 /** Codes for a command line the compiler refuses; in a tsconfig they carry a location. */
 const REFUSED_ARGUMENTS: ReadonlySet<number> = new Set([5023, 5025, 6044]);
 const FILE_UNREADABLE = 5083;
@@ -156,6 +169,7 @@ async function listRootFiles(run: Run, config: string, cwd: string): Promise<Con
     '',
     '--pretty',
     'false',
+    ...OUTPUT_OPTIONS_OFF,
   ]);
   const listing = parseListing(stdout, cwd);
   const refused = listing.errors.find(({ at, code }) => at === null && REFUSED_ARGUMENTS.has(code));

@@ -492,7 +492,14 @@ function withTypeScript(root: string): string {
 }
 
 /** What the stand-in compiler prints for one tsconfig; `ROOT` becomes the project path. */
-type Replay = { listing?: string; showConfig?: string; stderr?: string; status?: number };
+type Replay = {
+  listing?: string;
+  showConfig?: string;
+  stderr?: string;
+  status?: number;
+  /** An output option the tsconfig sets, which acts unless the arguments override it. */
+  sets?: string;
+};
 
 /**
  * Installs a `typescript` with the exports of 7.0.2: no compiler API, only a `tsc` program. It
@@ -511,10 +518,14 @@ function withCompiler(root: string, replays: Record<string, Replay | 'hang'>): s
       "module.exports = { version: '7.0.2', versionMajorMinor: '7.0' };\n",
     'node_modules/typescript/replays.json': JSON.stringify(replays),
     'node_modules/typescript/bin/tsc': `#!/usr/bin/env node
-import { appendFileSync, readFileSync } from 'node:fs';
+import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 import { isAbsolute, relative } from 'node:path';
 const [project, config, ...flags] = process.argv.slice(2);
-const listing = JSON.stringify(flags) === JSON.stringify(['--listFilesOnly', '--noResolve', '--types', '', '--pretty', 'false']);
+const listed = ['--listFilesOnly', '--noResolve', '--types', '', '--pretty', 'false'];
+const known = { '--explainFiles': 'false', '--diagnostics': 'false', '--extendedDiagnostics': 'false', '--traceResolution': 'false', '--generateTrace': 'null' };
+const overrides = flags.slice(listed.length);
+const listing = JSON.stringify(flags.slice(0, listed.length)) === JSON.stringify(listed) &&
+  overrides.every((value, index) => index % 2 === 0 ? value in known : value === known[overrides[index - 1]]);
 const showConfig = JSON.stringify(flags) === JSON.stringify(['--showConfig']);
 if (project !== '-p' || !isAbsolute(config ?? '') || (!listing && !showConfig)) {
   console.log("error TS5023: Unknown compiler option '" + flags.join(' ') + "'.");
@@ -527,6 +538,10 @@ const replay = JSON.parse(readFileSync(new URL('../replays.json', import.meta.ur
 if (replay === undefined) throw new Error('No recorded output for ' + name);
 if (replay === 'hang') setInterval(() => {}, 1000);
 else {
+  if (listing && replay.sets !== undefined && !overrides.includes('--' + replay.sets)) {
+    if (replay.sets === 'generateTrace') writeFileSync('trace.json', '[]');
+    else console.log('Files:              83');
+  }
   const text = (showConfig ? replay.showConfig : replay.listing) ?? '';
   process.stdout.write(text.replaceAll('ROOT', root.replaceAll('\\\\', '/')));
   process.stderr.write(replay.stderr ?? '');
@@ -871,6 +886,23 @@ describe('openplanr ship checks coverage without a compiler API', () => {
     const result = await coverage(root);
     expect(result.coverage.typescript?.uncovered).toEqual([]);
     expect(tsconfigDiagnostics(result)).toEqual([]);
+  });
+
+  it.each([
+    ['explainFiles'],
+    ['diagnostics'],
+    ['extendedDiagnostics'],
+    ['traceResolution'],
+    ['generateTrace'],
+  ])('reads a tsconfig that sets %s, and writes no file', async (option) => {
+    const config = JSON.stringify({ compilerOptions: { [option]: true }, include: ['src'] });
+    const root = withCompiler(
+      fixture({ ...TS_BASE, 'tsconfig.json': config }, { 'tests/a.test.ts': 'export {};\n' }),
+      { 'tsconfig.json': { listing: 'ROOT/src/index.ts\n', sets: option } },
+    );
+    const result = await coverage(root);
+    expect(result.coverage.typescript?.uncovered).toEqual(['tests/a.test.ts']);
+    expect(existsSync(join(root, 'trace.json'))).toBe(false);
   });
 
   it('follows references one level deep and tells a missing one from a missing extends', async () => {
