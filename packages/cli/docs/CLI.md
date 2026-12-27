@@ -995,10 +995,15 @@ name the change exports, a `.command()` name, or a route path.
 `.planr/` that no `tsconfig*.json` root file set includes (`files`, `include`,
 `exclude`, `extends`, and `references` one level deep; warning `TS_NOT_COVERED`).
 A file reached only through an import is still reported, and the command does
-not check which tsconfig CI runs. A tsconfig that TypeScript reports errors for
-raises `TSCONFIG_ERROR` with its first message, and a config whose `extends`
-cannot be read adds no coverage. A tsconfig with a syntax error raises
-`TSCONFIG_UNREADABLE` and adds none either.
+not check which tsconfig CI runs. An error that TypeScript reports while it parses
+a tsconfig raises `TSCONFIG_ERROR` with its message: the first one on TypeScript 5
+and 6, one of those that `tsc` prints on 7. A missing reference raises nothing, nor
+does an error in the options that TypeScript finds later, such as the removed
+`baseUrl` on 7. A config whose `extends` cannot be read adds no coverage; on 7,
+neither does one whose `extends` leads to a syntax error or a cycle. A tsconfig with
+a syntax error raises `TSCONFIG_UNREADABLE` and adds none either, and so does an
+untracked one without read permission; for a tracked one, `git diff` fails and the
+command exits 1.
 
 To read tsconfigs, the command uses the `typescript` package that Node resolves
 from the project root, which can be a copy in a parent directory, and that runs
@@ -1007,9 +1012,11 @@ the package's code:
 - TypeScript 5 and 6: it loads the package and calls its compiler API.
 - TypeScript 7, and any version without that API: it starts the package's `tsc`
   as a child process, which runs TypeScript's native program. It does so once per
-  tsconfig with `--listFilesOnly --noResolve`, and once more with `--showConfig`
-  for a tsconfig that has `references`, at most four at a time. The compiler parses the
-  source files but does not type-check them or write output.
+  tsconfig with `--listFilesOnly --noResolve --types '' --pretty false`, and once
+  more with `--showConfig` for a tsconfig that contains `"references"`, at most four
+  at a time. The first run also overrides `explainFiles`, `diagnostics`,
+  `extendedDiagnostics`, `traceResolution` and `generateTrace`. The compiler parses
+  the source files but does not type-check them or write output.
 
 The command never executes checks. When Node cannot resolve `typescript`,
 `typescript` is `null` with the info diagnostic `TYPESCRIPT_UNAVAILABLE`. When the
