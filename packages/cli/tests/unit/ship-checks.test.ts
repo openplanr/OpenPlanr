@@ -1111,6 +1111,28 @@ describe('openplanr ship checks coverage without a compiler API', () => {
     expect(result.coverage.typescript?.uncovered).toEqual([]);
   });
 
+  it('follows references with a comment before the colon', async () => {
+    const root = withCompiler(
+      fixture(
+        {
+          '.gitignore': 'node_modules\n',
+          'tsconfig.json':
+            '{ "files": [], "references" /* all */ : [{ "path": "./config/lib.json" }] }',
+          'config/lib.json': '{ "include": ["../src"] }\n',
+        },
+        { 'src/b.ts': 'export {};\n' },
+      ),
+      {
+        'tsconfig.json': {
+          showConfig: JSON.stringify({ references: [{ path: './config/lib.json' }] }),
+        },
+        'config/lib.json': { listing: 'ROOT/src/b.ts\n' },
+      },
+    );
+    const result = await coverage(root);
+    expect(result.coverage.typescript?.uncovered).toEqual([]);
+  });
+
   it.each<[string, Replay, string]>([
     [
       'has no program for the platform',

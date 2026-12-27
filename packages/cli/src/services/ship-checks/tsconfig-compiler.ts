@@ -249,7 +249,7 @@ async function readConfig(
 
   // The listing leaves out files that a referenced project owns, so a config with references is
   // also shown.
-  const shown = /"references"\s*:/u.test(readFileSync(config, 'utf8'))
+  const shown = readFileSync(config, 'utf8').includes('"references"')
     ? await showConfig(run, config)
     : { files: [], references: [] };
   const isLostExtends = ({ at, code }: CompilerError) =>
