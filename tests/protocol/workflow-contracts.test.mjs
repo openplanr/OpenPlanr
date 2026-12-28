@@ -110,6 +110,7 @@ test('workflow frontmatter is closed and requires every field', () => {
     ['id', 'SPEC-1', '$.id pattern'],
     ['id', 'FEAT-001', '$.id pattern'],
     ['title', ' ', '$.title pattern'],
+    ['title', 'Water\u001b[2K the plants', '$.title pattern'],
     ['slug', 'Water', '$.slug pattern'],
     ['schemaVersion', '1.7.0', '$.schemaVersion const'],
     ['profile', 'software', '$.profile const'],
@@ -225,6 +226,8 @@ test('a step refuses the fields of another kind', () => {
   for (const [step, field, text] of [
     ['write-list', 'alreadyDone', 'text'],
     ['write-list', 'phrase', 'text'],
+    ['approve-list', 'leaves', ['verdict']],
+    ['approve-list', 'uses', ['shop']],
     ['approve-list', 'rehearsal', 'text'],
     ['order', 'changes', 'write-list'],
     ['order', 'silence', 'text'],
@@ -236,6 +239,33 @@ test('a step refuses the fields of another kind', () => {
       [`$.steps.${step}.${field} schema:false`],
     );
   }
+});
+
+test('text refuses characters that can hide or reorder what a person reads', () => {
+  const problemsOf = (character) =>
+    edited((value) => {
+      value.steps.order.does = `Order${character} the list.`;
+    });
+  const refused = [
+    ...['\u0000', '\u0008', '\u000b', '\r', '\u001b', '\u001f', '\u007f', '\u0080', '\u009f'],
+    ...['\u202a', '\u202e', '\u2066', '\u2069'],
+  ];
+  const allowed = ['\t', '\n', ' ', '\u00a0', '\u200e', '\u200f', '\u061c', '\u2029', '\u{1f33f}'];
+  for (const character of refused)
+    assert.deepEqual(
+      problemsOf(character),
+      ['$.steps.order.does pattern'],
+      JSON.stringify(character),
+    );
+  for (const character of allowed)
+    assert.deepEqual(problemsOf(character), [], JSON.stringify(character));
+});
+
+test('the run key says which keys and which expressions are allowed', () => {
+  const { runKey } = resolveProtocolSchema('workflow-definition', options).schema.properties.trigger
+    .properties;
+  assert.match(runKey.description, /lowercase letters, digits and hyphens, up to 64 characters/u);
+  assert.match(runKey.properties.pattern.description, /JavaScript regular expression.*\^ and \$/u);
 });
 
 const BLOCK = ['```yaml', '# A comment line, not a heading.', 'steps:', '  one: 1', '```'];

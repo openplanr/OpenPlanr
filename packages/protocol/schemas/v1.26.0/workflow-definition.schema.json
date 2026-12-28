@@ -42,7 +42,7 @@
           "$ref": "#/$defs/id"
         },
         "runKey": {
-          "description": "Tells two runs apart.",
+          "description": "Tells two runs apart. A run key has only lowercase letters, digits and hyphens, up to 64 characters.",
           "type": "object",
           "additionalProperties": false,
           "required": [
@@ -53,7 +53,7 @@
               "$ref": "#/$defs/text"
             },
             "pattern": {
-              "description": "Regular expression that a run key has to match.",
+              "description": "JavaScript regular expression that a run key has to match. Add ^ and $ to match the whole key.",
               "$ref": "#/$defs/text"
             }
           }
@@ -127,7 +127,7 @@
     },
     "text": {
       "type": "string",
-      "pattern": "\\S"
+      "pattern": "^(?=[\\s\\S]*\\S)[^\\u0000-\\u0008\\u000b-\\u001f\\u007f-\\u009f\\u202a-\\u202e\\u2066-\\u2069]*$"
     },
     "answer": {
       "oneOf": [
@@ -357,7 +357,7 @@
           "$ref": "#/$defs/id"
         },
         "uses": {
-          "description": "Systems.",
+          "description": "Systems. Not on an approval stop.",
           "type": "array",
           "items": {
             "$ref": "#/$defs/id"
@@ -406,7 +406,7 @@
           "uniqueItems": true
         },
         "leaves": {
-          "description": "Names of the results.",
+          "description": "Names of the results. An approval stop leaves none.",
           "type": "array",
           "items": {
             "$ref": "#/$defs/id"
@@ -499,6 +499,26 @@
               "refused": false,
               "silence": false,
               "changes": false
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "enum": [
+                  "approval"
+                ]
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "uses": false,
+              "leaves": false
             }
           }
         }

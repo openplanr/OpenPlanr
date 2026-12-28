@@ -22,6 +22,13 @@ const mapOf = (entry) => ({
 });
 const listOf = (items, extra = {}) => ({ type: 'array', items, uniqueItems: true, ...extra });
 
+/** Text that is printed where a person approves: no blank text, control character or reordering. */
+const PRINTABLE_TEXT = {
+  type: 'string',
+  pattern:
+    '^(?=[\\s\\S]*\\S)[^\\u0000-\\u0008\\u000b-\\u001f\\u007f-\\u009f\\u202a-\\u202e\\u2066-\\u2069]*$',
+};
+
 const ACTIONS = ['read', 'prepare', 'act'];
 const STEP_KINDS = [...ACTIONS, 'approval'];
 const KIND_FIELDS = {
@@ -29,11 +36,16 @@ const KIND_FIELDS = {
   approval: ['shown', 'phrase', 'refused', 'silence', 'changes'],
 };
 
-/** Refuses the fields of one step kind on every other kind. */
-const onlyOnKind = ([kind, fields]) => ({
-  if: { required: ['kind'], properties: { kind: { enum: STEP_KINDS.filter((k) => k !== kind) } } },
+const refuseOn = (kinds, fields) => ({
+  if: { required: ['kind'], properties: { kind: { enum: kinds } } },
   then: { properties: Object.fromEntries(fields.map((field) => [field, false])) },
 });
+/** Refuses the fields of one step kind on every other kind. */
+const onlyOnKind = ([kind, fields]) =>
+  refuseOn(
+    STEP_KINDS.filter((other) => other !== kind),
+    fields,
+  );
 
 function buildWorkflowSpecSchema() {
   const date = { type: 'string', format: 'date', pattern: '^\\d{4}-\\d{2}-\\d{2}$' };
@@ -44,7 +56,7 @@ function buildWorkflowSpecSchema() {
       'Frontmatter of a spec that describes recurring work. It holds no status: approvals and runs say it, and a changed field would change the digest of an approved version.',
     ...closed(['id', 'title', 'slug', 'schemaVersion', 'profile', 'created', 'updated'], {
       id: { type: 'string', pattern: '^SPEC-\\d{3,}$' },
-      title: { type: 'string', pattern: '\\S' },
+      title: PRINTABLE_TEXT,
       slug: { type: 'string', pattern: '^[a-z0-9]+(?:-[a-z0-9]+)*$' },
       schemaVersion: { const: VERSION },
       profile: { const: 'workflow' },
@@ -60,10 +72,13 @@ function buildWorkflowDefinitionSchema() {
     when: ref('text'),
     startedBy: described('The person who starts a run.', ref('id')),
     runKey: described(
-      'Tells two runs apart.',
+      'Tells two runs apart. A run key has only lowercase letters, digits and hyphens, up to 64 characters.',
       closed(['describe'], {
         describe: ref('text'),
-        pattern: described('Regular expression that a run key has to match.', ref('text')),
+        pattern: described(
+          'JavaScript regular expression that a run key has to match. Add ^ and $ to match the whole key.',
+          ref('text'),
+        ),
       }),
     ),
   });
@@ -121,7 +136,7 @@ function buildWorkflowDefinitionSchema() {
       ),
       does: ref('text'),
       owner: described('Who does the step, or who decides at an approval stop.', ref('id')),
-      uses: described('Systems.', listOf(ref('id'))),
+      uses: described('Systems. Not on an approval stop.', listOf(ref('id'))),
       needs: described(
         'Inputs and results of earlier steps. On an approval stop: the step results that a yes covers. It holds every step result that the act step behind it needs.',
         listOf(ref('id')),
@@ -139,7 +154,7 @@ function buildWorkflowDefinitionSchema() {
           ],
         }),
       ),
-      leaves: described('Names of the results.', listOf(ref('id'))),
+      leaves: described('Names of the results. An approval stop leaves none.', listOf(ref('id'))),
       optional: described('A run can close while the step is open.', { type: 'boolean' }),
       alreadyDone: described('How to see whether the action already happened.', ref('text')),
       rehearsal: described('What a rehearsal does instead.', ref('text')),
@@ -154,7 +169,12 @@ function buildWorkflowDefinitionSchema() {
         ref('id'),
       ),
     },
-    { allOf: Object.entries(KIND_FIELDS).map(onlyOnKind) },
+    {
+      allOf: [
+        ...Object.entries(KIND_FIELDS).map(onlyOnKind),
+        refuseOn(['approval'], ['uses', 'leaves']),
+      ],
+    },
   );
 
   const doAnswer = closed(['do'], { do: ref('text') }, { title: '{ do: text }' });
@@ -178,7 +198,7 @@ function buildWorkflowDefinitionSchema() {
     }),
     $defs: {
       id: { type: 'string', pattern: '^[a-z][a-z0-9-]*$' },
-      text: { type: 'string', pattern: '\\S' },
+      text: PRINTABLE_TEXT,
       answer: { oneOf: [doAnswer, askAnswer] },
       inputAnswer: {
         oneOf: [doAnswer, askAnswer, { title: 'cannot-happen', const: 'cannot-happen' }],
