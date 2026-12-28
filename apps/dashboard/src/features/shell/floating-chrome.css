@@ -21,8 +21,13 @@
 .pc-shell[data-shell-layout="floating"] .pc-shell__scroll {
   --pc-gutter: 24px;
   --pc-chrome-inset: 64px;
-  padding-block: var(--pc-chrome-inset);
-  scroll-padding-block: var(--pc-chrome-inset);
+  padding: var(--pc-chrome-inset) calc(var(--pc-pinned-right, 0px) + var(--pc-gutter))
+    var(--pc-chrome-end, var(--pc-chrome-inset)) calc(var(--pc-pinned-left, 0px) + var(--pc-gutter));
+  scroll-padding-block: var(--pc-chrome-inset) var(--pc-chrome-end, var(--pc-chrome-inset));
+}
+/* The end of the page scrolls clear of the notice. */
+.pc-plane-banner + .pc-shell__scroll {
+  --pc-chrome-end: 312px;
 }
 @media (max-width: 899px) {
   .pc-shell[data-shell-layout="floating"] .pc-shell__scroll {
@@ -30,22 +35,23 @@
   }
 }
 /* Every page scroller, including the local Operate and boot planes, clears a pinned panel. */
-.pc-shell[data-navigation-inset] .pc-shell__scroll {
-  padding-left: calc(
-    var(--canvas-chrome-inset) +
-    var(--canvas-chrome-navigation-width) +
-    var(--pc-gutter)
-  );
+.pc-shell[data-navigation-inset] {
+  --pc-pinned-left: calc(var(--canvas-chrome-inset) + var(--canvas-chrome-navigation-width));
 }
-.pc-shell[data-sidebar-inset] .pc-shell__scroll {
-  padding-right: calc(
-    var(--canvas-chrome-inset) +
-    var(--canvas-chrome-sidebar-width) +
-    var(--pc-gutter)
-  );
+.pc-shell[data-sidebar-inset] {
+  --pc-pinned-right: calc(var(--canvas-chrome-inset) + var(--canvas-chrome-sidebar-width));
 }
+/* Bottom left: pinned headers hold the top edge, help and the minimap the bottom right. */
 .pc-shell[data-shell-layout="floating"] .pc-plane-banner {
-  top: 64px;
+  inset: auto auto 64px calc(var(--pc-pinned-left, 0px) + var(--pc-gutter));
+  max-width: calc(
+    100% -
+    var(--pc-pinned-left, 0px) -
+    var(--pc-pinned-right, 0px) -
+    2 *
+    var(--pc-gutter)
+  );
+  max-height: 240px;
 }
 
 .pc-shell__scrollbar-probe {

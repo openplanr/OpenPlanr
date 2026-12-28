@@ -109,7 +109,8 @@ export function registerListHeaderBrowserTests(openFixture: OpenFixture): void {
       await page.setViewportSize(view);
       for (const theme of ['light', 'dark'] as const) {
         await page.emulateMedia({ colorScheme: theme });
-        await openFixture(page, '#/list', { planningScenario: 'long-list' });
+        await openFixture(page, '#/list', { planningScenario: 'long-list', theme });
+        await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
         for (const pinned of PINNED) {
           for (const panel of ['navigation', 'sidebar'] as const)
             await setPinned(page, panel, pinned.includes(panel));
@@ -199,4 +200,44 @@ export function registerListHeaderBrowserTests(openFixture: OpenFixture): void {
       ),
     ).toEqual([]);
   });
+
+  for (const view of VIEWS)
+    test(`keeps the paused-updates notice clear of the List header and the controls at ${view.width}`, async ({
+      page,
+    }) => {
+      test.setTimeout(120_000);
+      await page.setViewportSize(view);
+      // A stream that ends at once is a lost connection to the file watcher.
+      await page.route('**/api/planning/events*', (route) =>
+        route.fulfill({ status: 200, contentType: 'text/event-stream', body: '' }),
+      );
+      const theme = view.width === 1440 ? 'light' : 'dark';
+      const notice = page.locator('.pc-plane-banner');
+      const retry = notice.getByRole('button', { name: 'Retry read' });
+      await openFixture(page, '#/list', { planningScenario: 'long-list', theme });
+      await expect(notice).toBeVisible();
+      for (const pinned of PINNED)
+        await test.step(`List, pinned: ${pinned.join() || 'none'}`, async () => {
+          for (const panel of ['navigation', 'sidebar'] as const)
+            await setPinned(page, panel, pinned.includes(panel));
+          expect(await overlappingChrome(notice)).toEqual([]);
+          expect(await coveredPoints(retry)).toEqual([]);
+          if ((await page.locator('.pc-list').getAttribute('data-list-layout')) !== 'desktop')
+            return;
+          for (const share of [0, 0.5, 1]) {
+            await scrollTo(page, share);
+            await expectHeaderClear(page);
+          }
+          // The end of the page scrolls clear of the notice.
+          const last = page.locator('.pc-list tbody [data-keyboard-item]').last();
+          expect(await coveredPoints(last.locator('.pc-list__check'))).toEqual([]);
+        });
+      for (const route of ['#/overview', '#/board', '#/graph', '#/operate/today'])
+        await test.step(route, async () => {
+          await openFixture(page, route, { planningScenario: 'long-list', theme });
+          await expect(notice).toBeVisible();
+          expect(await overlappingChrome(notice)).toEqual([]);
+          expect(await coveredPoints(retry)).toEqual([]);
+        });
+    });
 }
