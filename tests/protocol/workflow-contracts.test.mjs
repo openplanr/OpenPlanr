@@ -371,7 +371,6 @@ test('the reader skips an HTML comment and raw HTML', () => {
     ['<pre>', ...OLD, '</pre>'],
     ['<PRE class="a">', '', ...OLD, '</PRE>'],
     ['<script>', ...OLD, '</script>'],
-    ['<?note', ...OLD, '?>'],
   ]) {
     assert.deepEqual(readWorkflowBlock(body(...hidden)), {
       problem: 'The "## Workflow" section has no yaml code block; expected one.',
@@ -391,6 +390,9 @@ test('the reader refuses HTML whose end it cannot be sure of', () => {
     ['  <!-- old', 'The line "  <!-- old" leaves HTML open.'],
     ['<!-- a --> <!-- b', 'The line "<!-- a --> <!-- b" leaves HTML open.'],
     ['- <pre>', 'The line "- <pre>" leaves HTML open.'],
+    ['<?note', 'The line "<?note" leaves HTML open.'],
+    ['<![CDATA[', 'The line "<![CDATA[" leaves HTML open.'],
+    ['<!DOCTYPE x', 'The line "<!DOCTYPE x" leaves HTML open.'],
     ['<div>', 'The line "```yaml" follows HTML without a blank line.'],
   ]) {
     assert.deepEqual(readWorkflowBlock(body(line, ...LIVE)), { problem }, line);
@@ -417,11 +419,13 @@ test('the reader names anything that looks like a second yaml block', () => {
   }
 });
 
-test('the reader refuses an underlined or indented heading that could change the section', () => {
+test('the reader refuses a heading in another form that could change the section', () => {
   for (const [heading, plain] of [
     [['Example', '-------'], '## Example'],
     [['Example', '='], '# Example'],
     [['  ## Example'], '## Example'],
+    [['- ## Example'], '## Example'],
+    [['> 1. # Example'], '# Example'],
   ]) {
     const text = body(...heading, '', ...LIVE);
     const problem = `Write the heading "${plain}" in this form, at the start of its line.`;

@@ -7,20 +7,25 @@
  * rendering depends on more, so it never returns text that the rendered page shows differently.
  */
 
-const HEADING = /^( {0,3})(#{1,6})(?:[ \t]+(.*))?$/su;
+/** The marker of a quote or a list item. */
+const MARKER = String.raw`(?:>|(?:[-*+]|\d{1,9}[.)])(?=[ \t]))[ \t]*`;
+const HEADING = new RegExp(`^( {0,3}|[ \\t]*(?:${MARKER})+)(#{1,6})(?:[ \\t]+(.*))?$`, 'su');
 const UNDERLINE = /^ {0,3}(=+|-+)[ \t]*$/u;
-const FENCE = /^([ \t]*)((?:(?:>|(?:[-*+]|\d{1,9}[.)])(?=[ \t]))[ \t]*)*)(`{3,}|~{3,})(.*)$/su;
-const HTML_LINE = /^[ \t]*(?:(?:>|[-*+]|\d{1,9}[.)])[ \t]*)*<[/!?]?[a-z][a-z0-9-]*(?:[\s/>]|$)/iu;
+const FENCE = new RegExp(`^([ \\t]*)((?:${MARKER})*)(\`{3,}|~{3,})(.*)$`, 'su');
 const CLOSING_FENCE = /^([ \t]*)(`{3,}|~{3,})[ \t]*$/u;
+const HTML_LINE = new RegExp(`^[ \\t]*(?:${MARKER})*</?[a-z][a-z0-9-]*(?:[\\s/>]|$)`, 'iu');
 const BLANK = /^[ \t]*$/u;
-/** HTML whose content is hidden or shown as raw text up to its closing text. */
+/** HTML that hides its content or shows it as raw text, also across blank lines. */
 const RAW_HTML = [
-  { opens: /<!--/u, closes: '-->' },
-  { opens: /<\?/u, closes: '?>' },
+  { opens: /<!--/u, closes: '-->', skipped: true },
   ...['pre', 'script', 'style', 'textarea'].map((tag) => ({
     opens: new RegExp(`<${tag}(?=[\\s/>]|$)`, 'u'),
     closes: `</${tag}>`,
+    skipped: true,
   })),
+  { opens: /<\?/u, closes: '?>' },
+  { opens: /<!\[cdata\[/u, closes: ']]>' },
+  { opens: /<![a-z]/u, closes: '>' },
 ];
 
 /** A code block that opens on this line, or null. */
@@ -54,11 +59,12 @@ function openFence(line) {
 /** Raw HTML that is still open at the end of this line, or null. */
 function openRawHtml(line) {
   const text = line.toLowerCase();
-  for (const { opens, closes } of RAW_HTML) {
+  for (const { opens, closes, skipped } of RAW_HTML) {
     const close = text.lastIndexOf(closes);
     const start = text.slice(close + 1).search(opens);
     if (start < 0) continue;
-    if (close >= 0 || start > 0) return { problem: `The line "${line}" leaves HTML open.` };
+    if (!skipped || close >= 0 || start > 0)
+      return { problem: `The line "${line}" leaves HTML open.` };
     return {
       unclosed: `The HTML that starts at "${line}" is never closed.`,
       closesAt(last) {
@@ -72,10 +78,10 @@ function openRawHtml(line) {
 
 /** The heading on this line, or null. `plain` is false for a form that a list or quote can change. */
 function headingAt(line, above) {
-  const [, indent, hashes, text = ''] = HEADING.exec(line) ?? [];
+  const [, prefix, hashes, text = ''] = HEADING.exec(line) ?? [];
   if (hashes) {
     const title = text.replace(/(?:^|[ \t]+)#+[ \t]*$/u, '').trim();
-    return { level: hashes.length, title, plain: !indent };
+    return { level: hashes.length, title, plain: !prefix };
   }
   if (!above || !UNDERLINE.test(line)) return null;
   return { level: line.includes('=') ? 1 : 2, title: above.trim(), plain: false };
