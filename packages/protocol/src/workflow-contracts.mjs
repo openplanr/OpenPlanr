@@ -109,9 +109,9 @@ function scanLines(body) {
   let inHtml = false;
   let above = '';
   for (const [index, line] of lines.entries()) {
-    if (open) {
+    if (open?.closesAt) {
       const closed = open.closesAt(line);
-      if (closed.problem) return stop(closed.problem);
+      if (typeof closed === 'object') return stop(closed.problem);
       if (closed) {
         open.end = index;
         open = null;
