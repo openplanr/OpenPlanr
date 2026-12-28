@@ -37,6 +37,28 @@ async function setPinned(page: Page, panel: Panel, pinned: boolean): Promise<voi
   await expect(slot).not.toHaveAttribute('data-open', 'true');
 }
 
+/** Pins exactly these panels; false when they leave no room for the table, which then has no header. */
+async function pinWithTable(page: Page, pinned: readonly Panel[]): Promise<boolean> {
+  for (const panel of ['navigation', 'sidebar'] as const)
+    await setPinned(page, panel, pinned.includes(panel));
+  const list = page.locator('.pc-list');
+  if (pinned.length === 0) {
+    await expect(list).toHaveAttribute('data-list-layout', 'desktop');
+    return true;
+  }
+  // The List picks its layout from its own width, a few frames after a panel moves.
+  return list.evaluate(async (element) => {
+    let layout = element.getAttribute('data-list-layout');
+    for (let steady = 0; steady < 10; steady += 1) {
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      const next = element.getAttribute('data-list-layout');
+      if (next !== layout) steady = 0;
+      layout = next;
+    }
+    return layout === 'desktop';
+  });
+}
+
 function scrollTo(page: Page, share: number): Promise<void> {
   return page.locator('.pc-shell__scroll').evaluate(async (scroller, position) => {
     scroller.scrollTop = (scroller.scrollHeight - scroller.clientHeight) * position;
@@ -112,13 +134,7 @@ export function registerListHeaderBrowserTests(openFixture: OpenFixture): void {
         await openFixture(page, '#/list', { planningScenario: 'long-list', theme });
         await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
         for (const pinned of PINNED) {
-          for (const panel of ['navigation', 'sidebar'] as const)
-            await setPinned(page, panel, pinned.includes(panel));
-          // Pinned panels may leave too little room for the table, which then has no header.
-          if ((await page.locator('.pc-list').getAttribute('data-list-layout')) !== 'desktop') {
-            expect(pinned.length).toBeGreaterThan(0);
-            continue;
-          }
+          if (!(await pinWithTable(page, pinned))) continue;
           for (const share of [0.5, 1])
             await test.step(`${theme}, pinned: ${pinned.join() || 'none'}, at ${share}`, async () => {
               await scrollTo(page, share);
@@ -218,12 +234,10 @@ export function registerListHeaderBrowserTests(openFixture: OpenFixture): void {
       await expect(notice).toBeVisible();
       for (const pinned of PINNED)
         await test.step(`List, pinned: ${pinned.join() || 'none'}`, async () => {
-          for (const panel of ['navigation', 'sidebar'] as const)
-            await setPinned(page, panel, pinned.includes(panel));
+          const table = await pinWithTable(page, pinned);
           expect(await overlappingChrome(notice)).toEqual([]);
           expect(await coveredPoints(retry)).toEqual([]);
-          if ((await page.locator('.pc-list').getAttribute('data-list-layout')) !== 'desktop')
-            return;
+          if (!table) return;
           for (const share of [0, 0.5, 1]) {
             await scrollTo(page, share);
             await expectHeaderClear(page);
