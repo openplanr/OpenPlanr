@@ -136,7 +136,10 @@ export function registerDecisionStatusBrowserTests(): void {
           const list = await row.locator('.pc-artifact__label').innerText();
           const clipped = await row
             .locator('[data-column="status"]')
-            .evaluate((cell) => cell.scrollWidth > cell.clientWidth);
+            .evaluate(
+              (cell) =>
+                cell.scrollWidth > cell.clientWidth || cell.scrollHeight > cell.clientHeight,
+            );
           await row.click();
           const inspector = await headerStatus(page);
           await page.goto(`${origin}/#/detail/${id}`);

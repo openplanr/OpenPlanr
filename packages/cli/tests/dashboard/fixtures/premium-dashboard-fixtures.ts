@@ -43,6 +43,7 @@ const STATUSES: readonly PlanningArtifactStatus[] = [
   'done',
   'addressed',
 ];
+const DECISIONS = ['proposed', 'accepted', 'superseded'];
 const ARTBOARDS = [
   'Main',
   'Tokens',
@@ -93,6 +94,8 @@ function generatedNodes(count: number, seed: string): PlanningModelNode[] {
         state: ['available', 'missing', 'inaccessible', 'partial', 'unavailable'][index % 5],
       },
     };
+    if (TYPES[typeIndex] === 'adr')
+      frontmatter.status = DECISIONS[Math.floor(index / TYPES.length) % DECISIONS.length];
     if (dateCase !== 0) frontmatter.created = '2026-10-01';
     if (dateCase === 1) frontmatter.updated = 'invalid-date';
     else if (dateCase === 2) frontmatter.updated = '2026-09-01';

@@ -282,7 +282,7 @@
 
 .pc-list .pc-table tr:not(.pc-table__spacer, .pc-table__group-header) {
   display: grid;
-  grid-template-columns: 40px 112px minmax(0, 1fr) 148px 96px 200px 88px;
+  grid-template-columns: 40px 112px minmax(0, 1fr) 132px 96px 200px 88px;
   align-items: center;
   box-sizing: border-box;
   height: 44px;
@@ -295,7 +295,7 @@
 }
 
 .pc-list[data-list-labels="hidden"] .pc-table tr:not(.pc-table__spacer, .pc-table__group-header) {
-  grid-template-columns: 40px 112px minmax(0, 1fr) 148px 96px 88px;
+  grid-template-columns: 40px 112px minmax(0, 1fr) 132px 96px 88px;
 }
 
 .pc-list .pc-table thead > tr:first-child {
@@ -408,6 +408,7 @@
 .pc-list .pc-table td[data-column="status"] .pc-artifact__label {
   font: 400 13px / 17px var(--op-font-ui);
   color: var(--op-muted);
+  white-space: normal;
 }
 
 .pc-list .pc-table td[data-column="priority"] .pc-priority {
@@ -489,6 +490,11 @@
 .op-planning.pc-list .pc-table[data-compact] .pc-artifact-tag {
   padding-inline: 0;
   background: transparent !important;
+}
+
+/* Two lines of a long decision fit the 32px row. */
+.pc-list .pc-table[data-compact] td[data-column="status"] .pc-artifact__label {
+  line-height: 14px;
 }
 
 .pc-list .pc-table[data-compact] .pc-list__title {
@@ -896,7 +902,7 @@ a.pc-list__group-id:hover {
   .pc-table
   tbody
   tr:not(.pc-table__spacer, .pc-table__group-header) {
-  grid-template-columns: 80px minmax(0, 1fr) 148px 64px;
+  grid-template-columns: 80px minmax(0, 1fr) 120px 64px;
 }
 
 /* The tag tint is set inline; narrow rows draw the ID as plain coloured text. */
@@ -937,6 +943,7 @@ a.pc-list__group-id:hover {
 
 .pc-list[data-list-layout="phone"] .pc-table td[data-column="status"] {
   grid-area: status;
+  max-width: none !important;
 }
 
 .pc-list[data-list-layout="phone"] .pc-table td[data-column="updated"] {
@@ -969,6 +976,7 @@ a.pc-list__group-id:hover {
 .pc-list[data-list-layout="phone"] .pc-table td[data-column="status"] .pc-artifact__label {
   font-size: 12px;
   line-height: 16px;
+  white-space: nowrap;
 }
 
 .pc-list__group-header[data-narrow]:not([hidden]) {

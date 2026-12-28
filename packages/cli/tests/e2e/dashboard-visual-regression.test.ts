@@ -1821,7 +1821,10 @@ test.describe('dashboard real-browser quality', () => {
       for (const banned of ['Unknown', 'Not recorded', 'None declared', 'Phase 2'])
         expect(text, `S-21 ${banned}`).not.toContain(banned);
       expect(text, 'S-21 none').not.toMatch(/\bnone\b/u);
-      const first = list.locator('tbody tr[data-keyboard-item]').first();
+      // An ADR has no command, so selecting one opens no bar.
+      const first = list
+        .locator('tbody tr[data-keyboard-item]:not([data-keyboard-item^="ADR-"])')
+        .first();
       await first.locator('.pc-list__check').click();
       const bar = page.locator('.pc-selection-bar');
       await expect(bar).toBeVisible();
