@@ -173,10 +173,12 @@ export function MobileNavigation({
   product,
   route,
   operateAvailable,
+  onMoreOpenChange,
 }: Readonly<{
   product: DashboardProduct;
   route: ParsedDashboardRoute;
   operateAvailable: boolean;
+  onMoreOpenChange?: (open: boolean) => void;
 }>) {
   const primary: readonly RailItem[] = [
     { kind: 'planning.overview', icon: 'house' },
@@ -222,6 +224,7 @@ export function MobileNavigation({
         route={route}
         sections={secondary}
         summaryClassName="pc-mobile-nav__item"
+        onOpenChange={onMoreOpenChange}
       />
     </nav>
   );
@@ -233,16 +236,23 @@ function MoreMenu({
   route,
   sections,
   summaryClassName,
+  onOpenChange,
 }: Readonly<{
   productLabel: string;
   route: ParsedDashboardRoute;
   sections: readonly RailSection[];
   summaryClassName: string;
+  onOpenChange?: (open: boolean) => void;
 }>) {
   const [moreOpen, setMoreOpen] = useState(false);
   const moreId = useId();
   // biome-ignore lint/correctness/useExhaustiveDependencies: every route change closes the secondary sheet.
   useEffect(() => setMoreOpen(false), [route.kind]);
+  useEffect(() => {
+    onOpenChange?.(moreOpen);
+    // An unmounted sheet is closed too, so a resize to a wider layout releases the page.
+    return () => onOpenChange?.(false);
+  }, [moreOpen, onOpenChange]);
   return (
     <details
       className="pc-mobile-more"

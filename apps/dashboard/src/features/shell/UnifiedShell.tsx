@@ -116,6 +116,7 @@ function ShellFrame({
   const phone = width <= PHONE_MAX_WIDTH;
   const chrome = useChrome();
   const [phoneInspectorOpen, setPhoneInspectorOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
   const sidebar = chrome.panels[SIDEBAR_PANEL];
   const inspectorOpen = phone ? phoneInspectorOpen : Boolean(sidebar?.open);
   const setInspectorOpen = (open: boolean) =>
@@ -354,7 +355,8 @@ function ShellFrame({
             onOpenHelp={interactions.openHelp}
           />
         )}
-        <div className="pc-shell__column">
+        {/* The open More sheet owns the phone screen: nothing in the page behind it takes input. */}
+        <div className="pc-shell__column" inert={phone && moreOpen}>
           {phone ? (
             <TopBar
               route={route}
@@ -482,7 +484,7 @@ function ShellFrame({
                 selection={inspectorStore.selection}
                 modal
                 onClose={() => setPhoneInspectorOpen(false)}
-                onRestoreFocus={interactions.restoreInspectorFocus}
+                onRestoreFocus={moreOpen ? undefined : interactions.restoreInspectorFocus}
                 onPromote={interactions.navigate}
                 planningContent={planningInspector}
               />
@@ -490,7 +492,12 @@ function ShellFrame({
           </div>
         </div>
         {phone ? (
-          <MobileNavigation product={product} route={route} operateAvailable={!operateOffline} />
+          <MobileNavigation
+            product={product}
+            route={route}
+            operateAvailable={!operateOffline}
+            onMoreOpenChange={setMoreOpen}
+          />
         ) : null}
         <PlanningLiveFeedback
           feedback={live.feedback}
