@@ -12,6 +12,8 @@ export type InspectorNodeSnapshot = Readonly<{
   type: string;
   title: string;
   status: string;
+  /** Names a status that is not one of the artifact statuses. */
+  statusLabel?: string;
   sprintId: string | null;
   updated: string | null;
   dependsOn: readonly string[];

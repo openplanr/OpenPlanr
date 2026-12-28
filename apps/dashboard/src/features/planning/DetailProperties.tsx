@@ -5,6 +5,7 @@ import { useDetailSelectable } from './DetailSelection.js';
 import { authoredDay } from './DetailSummary.js';
 import { DeclaredFile } from './PlanningDetailActions.js';
 import { DetailDisclosure } from './PlanningMarkdown.js';
+import { planningStatus } from './planning-decision.js';
 import {
   type PlanningModelNode,
   planningDetailHref,
@@ -49,7 +50,7 @@ export function ReferenceChip({ reference }: { reference: StructuralReference })
   const tag = artifactTagType(node.type);
   const content = (
     <>
-      <ArtifactStatus status={node.status} variant="glyph" />
+      <ArtifactStatus {...planningStatus(node)} variant="glyph" />
       {planningDisplayId(node)}
     </>
   );

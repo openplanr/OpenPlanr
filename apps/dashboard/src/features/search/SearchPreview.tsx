@@ -4,6 +4,7 @@ import {
   ArtifactTag,
   type ArtifactType,
 } from '../../design-system/components/index.js';
+import { planningStatus } from '../planning/planning-decision.js';
 import { homeDate } from '../planning/planning-home-view.js';
 import {
   type PlanningModelNode,
@@ -112,7 +113,7 @@ function PlanningPreview({
     <>
       <div className="pc-palette__identity">
         <ArtifactTag type={PREVIEW_TAG[node.type] ?? 'qt'}>{planningDisplayId(node)}</ArtifactTag>
-        <ArtifactStatus status={blocked ? 'blocked' : node.status} size="sm" variant="legend" />
+        <ArtifactStatus {...planningStatus(node, blocked)} size="sm" variant="legend" />
       </div>
       <h3>{node.title}</h3>
       <PlanningFacts node={node} detail={detail} onPreview={onPreview} />

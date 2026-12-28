@@ -803,7 +803,7 @@ export function InspectorContent({
         <div className="pc-shell-inspector__content" aria-live="polite">
           <div className="pc-shell-inspector__head">
             <WorkItemChip type={selection.type} id={selection.id} />
-            <ArtifactStatus status={selection.status} size="sm" />
+            <ArtifactStatus status={selection.status} label={selection.statusLabel} size="sm" />
           </div>
           <h2 className="pc-shell-inspector__title">{selection.title}</h2>
           <div className="pc-shell-inspector__metadata">

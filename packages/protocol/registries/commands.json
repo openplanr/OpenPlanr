@@ -755,7 +755,7 @@
       "ownerPackage": "openplanr",
       "source": {
         "path": "packages/cli/src/cli/commands/search.ts",
-        "digest": "sha256:46cc736a97d7c103ed92d98025fbf4e1a1fe726eeafdd5f682e2364221ca0f93"
+        "digest": "sha256:73ecbff9f2d464320cf25750e4c9bd30b63cc51a1d82533dac75da0f29adeee9"
       },
       "authorityClass": "workflow",
       "machineJson": false,

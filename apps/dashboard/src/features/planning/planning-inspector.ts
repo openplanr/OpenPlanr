@@ -6,6 +6,7 @@ import {
   type InspectorNodeSnapshot,
   selectInspector,
 } from '../shell/inspector-selection.js';
+import { planningStatus } from './planning-decision.js';
 import { type PlanningModelNode, planningDetailHref } from './planning-model.js';
 
 export { useInspectorStore } from '../shell/inspector-selection.js';
@@ -21,12 +22,14 @@ function frontmatterString(
 /** Snapshot the real node fields the inspector shows. Absent fields stay absent. */
 export function planningInspectorSnapshot(node: PlanningModelNode): InspectorNodeSnapshot {
   const dependsOn = node.frontmatter.dependsOn;
+  const { status, label } = planningStatus(node);
   return Object.freeze({
     kind: 'node',
     id: node.id,
     type: node.type,
     title: node.title,
-    status: node.status,
+    status,
+    ...(label ? { statusLabel: label } : {}),
     sprintId:
       frontmatterString(node.frontmatter, 'sprintId') ??
       frontmatterString(node.frontmatter, 'sprint'),

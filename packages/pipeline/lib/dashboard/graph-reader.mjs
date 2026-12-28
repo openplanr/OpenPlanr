@@ -471,6 +471,17 @@ const PARENT_FIELDS = ['epicId', 'featureId', 'storyId', 'specId'];
 
 // ── Public API ──────────────────────────────────────────────────────────────
 
+/** First paragraph under "## Status", the third place an ADR may record its decision. */
+function adrStatusSection(body) {
+  const lines = body.split(/\r?\n/u).map((line) => line.trim());
+  const heading = lines.findIndex((line) => /^##[ \t]+Status$/iu.test(line));
+  if (heading < 0) return '';
+  const start = lines.findIndex((line, index) => index > heading && line !== '');
+  if (start < 0) return '';
+  const length = lines.slice(start).findIndex((line) => line === '' || /^#{1,6}[ \t]/u.test(line));
+  return lines.slice(start, length < 0 ? undefined : start + length).join(' ');
+}
+
 function legacyAdrMetadata(filename, body) {
   const id = /^(ADR-\d+)(?:-|\.md$)/u.exec(filename)?.[1];
   if (!id) return {};
@@ -484,6 +495,8 @@ function legacyAdrMetadata(filename, body) {
     const value = new RegExp(`^-[ \\t]+${label}:[ \\t]*(.*)$`, 'mu').exec(body)?.[1].trim();
     if (value) metadata[field] = value;
   }
+  const section = metadata.status ? '' : adrStatusSection(body);
+  if (section) metadata.status = section;
   return metadata;
 }
 

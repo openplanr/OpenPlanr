@@ -2,6 +2,7 @@ import { ArtifactTag, artifactTagType } from '../../design-system/components/art
 import { ArtifactStatus, PriorityChip } from '../../design-system/components/index.js';
 import { useDetailNarrow } from './DetailSelection.js';
 import { CopyDetailValue } from './PlanningDetailActions.js';
+import { planningDecision } from './planning-decision.js';
 import { type PlanningModelNode, planningDisplayId } from './planning-model.js';
 import { authoredTimestamp } from './presentation-view.js';
 
@@ -44,6 +45,7 @@ export function DetailSummary({
       ? node.frontmatter.priority
       : null;
   const updated = authoredDay(node.frontmatter.updated);
+  const decision = planningDecision(node);
   const tag = artifactTagType(node.type);
   const inTopBar = useDetailNarrow() && !panel;
   return (
@@ -56,23 +58,31 @@ export function DetailSummary({
         ) : (
           <code className="pc-detail__plain-id">{planningDisplayId(node)}</code>
         )}
-        <span className="pc-detail__status" data-status={status}>
-          <ArtifactStatus
-            status={status}
-            variant="legend"
-            label={
-              blockers.length
-                ? `Blocked by ${idPhrase(blockers.map(planningDisplayId))}`
-                : undefined
-            }
-          />
-        </span>
+        {decision ? (
+          <span className="pc-detail__status" data-status={decision.tone}>
+            <ArtifactStatus status={decision.tone} variant="legend" label={decision.label} />
+          </span>
+        ) : null}
+        {decision && !blockers.length ? null : (
+          <span className="pc-detail__status" data-status={status}>
+            <ArtifactStatus
+              status={status}
+              variant="legend"
+              label={
+                blockers.length
+                  ? `Blocked by ${idPhrase(blockers.map(planningDisplayId))}`
+                  : undefined
+              }
+            />
+          </span>
+        )}
         {priority ? (
           <span className="pc-detail__priority">
             <PriorityChip priority={priority} variant="text" />
           </span>
         ) : null}
         {updated ? <span className="pc-detail__updated">Updated {updated}</span> : null}
+        {decision?.note ? <span className="pc-detail__decision-note">{decision.note}</span> : null}
       </div>
       <div className="pc-detail__title-row">
         {panel ? <h2>{node.title}</h2> : <h1>{node.title}</h1>}

@@ -45,7 +45,8 @@ export function nextStep(
   node: PlanningModelNode,
   dependencies: readonly StructuralReference[],
 ): { sentence: ReactNode; command: string | null } {
-  const type = node.type === 'spec' ? 'spec' : node.type === 'story' ? 'story' : 'task';
+  const adr = node.type === 'adr';
+  const type = adr ? 'ADR' : ['spec', 'story'].includes(node.type) ? node.type : 'task';
   const missing = dependencies.find((ref) => !ref.node);
   if (missing)
     return {
@@ -59,8 +60,10 @@ export function nextStep(
     return {
       sentence: (
         <>
-          Finish {joined(open)} first; this {type} starts when{' '}
-          {open.length === 1 ? 'it is' : 'they are'} done.
+          Finish {joined(open)} first;{' '}
+          {adr
+            ? `this ADR depends on ${open.length === 1 ? 'it' : 'them'}.`
+            : `this ${type} starts when ${open.length === 1 ? 'it is' : 'they are'} done.`}
         </>
       ),
       command: planningContinuation(open[0]),
