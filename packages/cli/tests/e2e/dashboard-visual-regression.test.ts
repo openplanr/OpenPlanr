@@ -57,6 +57,7 @@ import { installDashboardLayoutShifts } from '../dashboard/fixtures/dashboard-la
 import { ARTBOARD_FIXTURE_CLOCK } from '../dashboard/fixtures/premium-artboard-fixture.js';
 import { registerFocusClearanceBrowserTests } from './fixtures/dashboard-focus-clearance.js';
 import { registerGraphCanvasBrowserTests } from './fixtures/dashboard-graph-canvas.js';
+import { registerListHeaderBrowserTests } from './fixtures/dashboard-list-header.js';
 import { registerDashboardPerformanceTraceTests } from './fixtures/dashboard-performance-trace.js';
 import { registerPhoneMoreBrowserTests } from './fixtures/dashboard-phone-more.js';
 import {
@@ -73,6 +74,7 @@ registerVerifiedDetailTest();
 registerDashboardPerformanceTraceTests();
 registerGraphCanvasBrowserTests((page, route, options) => openFixture(page, route, options));
 registerFocusClearanceBrowserTests((page, route, options) => openFixture(page, route, options));
+registerListHeaderBrowserTests((page, route, options) => openFixture(page, route, options));
 registerPhoneMoreBrowserTests((page, route, options) => openFixture(page, route, options));
 
 // The desktop parity canvases predate the floating chrome and drew a 64 px rail beside the

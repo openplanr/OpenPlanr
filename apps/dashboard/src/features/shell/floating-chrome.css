@@ -20,8 +20,9 @@
 }
 .pc-shell[data-shell-layout="floating"] .pc-shell__scroll {
   --pc-gutter: 24px;
-  padding-block: 64px;
-  scroll-padding-block: 64px;
+  --pc-chrome-inset: 64px;
+  padding-block: var(--pc-chrome-inset);
+  scroll-padding-block: var(--pc-chrome-inset);
 }
 @media (max-width: 899px) {
   .pc-shell[data-shell-layout="floating"] .pc-shell__scroll {

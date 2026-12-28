@@ -265,6 +265,12 @@
   display: block;
 }
 
+/* Above the rows' own positioned checkboxes and group headers, which come later in the page. */
+.pc-list .pc-table thead {
+  position: relative;
+  z-index: 2;
+}
+
 .pc-list .pc-table :is(th, td) {
   min-width: 0;
   max-width: none;
@@ -294,9 +300,22 @@
 
 .pc-list .pc-table thead > tr:first-child {
   position: relative;
-  z-index: 1;
   height: 40px;
   background: var(--op-bg);
+}
+
+/* Hides the rows that pass between the floating controls and the pinned header. */
+.pc-list .pc-table thead > tr:first-child::before {
+  content: "";
+  position: absolute;
+  inset: auto 0 100%;
+  height: var(--pc-chrome-inset, 0);
+  background: var(--op-bg);
+}
+
+/* The browser reveals a focused row below the pinned header, not under it. */
+.pc-list[data-list-layout="desktop"] tbody :is([data-keyboard-item], button, input, a) {
+  scroll-margin-block-start: 40px;
 }
 
 .pc-list .pc-table th,

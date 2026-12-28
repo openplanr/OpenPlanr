@@ -1,4 +1,5 @@
 import { expect, type Locator, type Page, test } from '@playwright/test';
+import { coveredPoints } from './dashboard-hit-test.js';
 
 type OpenFixture = (
   page: Page,
@@ -32,29 +33,6 @@ async function selectItem(page: Page, item: Locator): Promise<void> {
   await page.evaluate((text) => navigator.clipboard.writeText(text), UNTOUCHED);
 }
 
-/** Points of the element, near each corner and in its centre, that another element would receive. */
-function coveredPoints(target: Locator): Promise<string[]> {
-  return target.evaluate((element) => {
-    element.scrollIntoView({ block: 'nearest', behavior: 'instant' });
-    const box = element.getBoundingClientRect();
-    const points = [
-      [box.left + box.width / 2, box.top + box.height / 2],
-      [box.left + 4, box.top + 4],
-      [box.right - 4, box.top + 4],
-      [box.left + 4, box.bottom - 4],
-      [box.right - 4, box.bottom - 4],
-    ];
-    return points.flatMap(([x, y]) => {
-      const hit = document.elementFromPoint(x, y);
-      return hit && element.contains(hit)
-        ? []
-        : [
-            `${element.textContent?.trim()} at ${Math.round(x)},${Math.round(y)}: ${hit?.className}`,
-          ];
-    });
-  });
-}
-
 async function expectReleased(page: Page): Promise<void> {
   await expect(more(page)).not.toHaveAttribute('open');
   await expect(column(page)).not.toHaveAttribute('inert');
@@ -83,8 +61,10 @@ export function registerPhoneMoreBrowserTests(openFixture: OpenFixture): void {
               const count = await links.count();
               expect(count).toBeGreaterThan(10);
               const covered: string[] = [];
-              for (let index = 0; index < count; index += 1)
+              for (let index = 0; index < count; index += 1) {
+                await links.nth(index).scrollIntoViewIfNeeded();
                 covered.push(...(await coveredPoints(links.nth(index))));
+              }
               expect(covered).toEqual([]);
 
               await page.keyboard.press('c');
