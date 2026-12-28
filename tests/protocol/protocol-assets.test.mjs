@@ -172,7 +172,6 @@ test('generation check is deterministic and package exports are explicit', () =>
     './planning-contracts',
     './registries',
     './task-contracts',
-    './workflow-contracts',
     './schemas/*',
     './registry/*',
     './registries/*',
@@ -185,7 +184,6 @@ test('generation check is deterministic and package exports are explicit', () =>
     'src/json-schema.mjs',
     'src/registries.mjs',
     'src/browser-contracts.mjs',
-    'src/workflow-contracts.mjs',
   ]) {
     assert.doesNotMatch(
       readFileSync(join(protocol, path), 'utf8'),

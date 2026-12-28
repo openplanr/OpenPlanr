@@ -4,7 +4,6 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
 import { validateJson } from '../../lib/json-schema.mjs';
-import { readSection, readWorkflowBlock } from '../../lib/workflow-contracts.mjs';
 import { parseMarkdown } from '../../src/utils/markdown.js';
 
 const FIXTURES = path.resolve('tests/fixtures/workflow');
@@ -24,9 +23,9 @@ function readFixture(name: string): { data: Record<string, unknown>; content: st
 }
 
 function blockOf(name: string): string {
-  const block = readWorkflowBlock(readFixture(name).content);
-  if (block.yaml === undefined) throw new Error(`${name}: ${block.problem}`);
-  return block.yaml;
+  const blocks = [...readFixture(name).content.matchAll(/^```yaml\n(.*?)^```$/gmsu)];
+  if (blocks.length !== 1) throw new Error(`${name} has ${blocks.length} yaml blocks, not one.`);
+  return blocks[0][1];
 }
 
 describe('workflow fixtures', () => {
@@ -36,9 +35,8 @@ describe('workflow fixtures', () => {
       const { data, content } = readFixture(name);
       expect(validateJson(data, schema('workflow-spec'))).toEqual([]);
       expect(`${data.id}-${data.slug}.md`).toBe(name);
-      for (const heading of HEADINGS) {
-        expect(readSection(content, heading), heading).toMatch(/\S/u);
-      }
+      const headings = [...content.matchAll(/^## (.+)$/gmu)].map(([, heading]) => heading);
+      expect(headings.filter((heading) => HEADINGS.includes(heading))).toEqual(HEADINGS);
       expect(validateJson(parse(blockOf(name)), schema('workflow-definition'))).toEqual([]);
     },
   );

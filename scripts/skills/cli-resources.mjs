@@ -17,11 +17,6 @@ export const CLI_GENERATED_RESOURCES = Object.freeze([
       executable: false,
     },
     {
-      source: `packages/protocol/src/workflow-contracts.${extension}`,
-      destination: `packages/cli/lib/workflow-contracts.${extension}`,
-      executable: false,
-    },
-    {
       source: `packages/artifact/lib/artifact/internal/credential-writer.${extension}`,
       destination: `packages/cli/lib/credential-writer.${extension}`,
       executable: false,
