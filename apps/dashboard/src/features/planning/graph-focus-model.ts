@@ -1,6 +1,6 @@
 import type { GraphEdge, GraphNode } from '../../design-system/components/index.js';
 import type { PlanningView } from '../../lib/routing/planning-view-codec.js';
-import { planningStatus } from './planning-decision.js';
+import { planningShownStatus } from './planning-decision.js';
 import {
   type PlanningArtifactType,
   type PlanningModelGraph,
@@ -153,18 +153,15 @@ export function selectFocusedGraph(
     (node) => scope.has(node.id) && options.types.includes(node.type),
   );
   const ids = new Set(source.map((node) => node.id));
-  const nodes: GraphNode[] = source.map((node) => {
-    const { status, label } = planningStatus(node);
-    return {
-      id: node.id,
-      canonicalId: node.id,
-      type: node.type,
-      label: node.title,
-      status,
-      ...(label ? { statusLabel: label } : {}),
-      blocked: node.status === 'blocked',
-    };
-  });
+  const nodes: GraphNode[] = source.map((node) => ({
+    id: node.id,
+    canonicalId: node.id,
+    type: node.type,
+    label: node.title,
+    status: node.status,
+    ...planningShownStatus(node),
+    blocked: node.status === 'blocked',
+  }));
   const edges = graph.edges.filter(
     (edge) =>
       ids.has(edge.from) &&

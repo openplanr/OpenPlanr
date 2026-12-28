@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { graphNodeDescription } from '../../../../apps/dashboard/src/design-system/components/console-planr.js';
 import { nextStep } from '../../../../apps/dashboard/src/features/planning/DetailNextStep.js';
+import { selectFocusedGraph } from '../../../../apps/dashboard/src/features/planning/graph-focus-model.js';
 import {
   planningDecision,
   planningStatus,
@@ -79,17 +80,40 @@ describe('ADR status in item surfaces', () => {
   });
 
   it('carries the decision to the inspector, search and graph', () => {
-    const shown = { status: 'done', statusLabel: 'Accepted' };
+    // The graph dims done items by `status`, so the decision may not replace it there.
+    const shown = {
+      status: 'outstanding',
+      shownStatus: { status: 'done', label: 'Accepted' },
+    };
     expect(planningInspectorSnapshot(adr)).toMatchObject(shown);
     const index = buildDashboardSearchIndex({ planningNodes: [adr, task] });
     expect(queryDashboardSearchIndex(index, 'ADR-001')[0]).toMatchObject(shown);
-    expect(graphNodeDescription({ ...adr, label: adr.title, ...shown })).toBe('Accepted');
+    const graph = { nodes: [adr, task], edges: [] };
+    const [drawn] = selectFocusedGraph(graph, {
+      lens: 'project',
+      focusId: null,
+      types: ['adr', 'task'],
+      contains: true,
+      dependencies: true,
+      presentation: null,
+    }).nodes;
+    expect(drawn).toMatchObject(shown);
+    expect(graphNodeDescription(drawn)).toBe('Accepted');
   });
 
   it('names an ADR as such when it waits on another item', () => {
     const { sentence } = nextStep(adr, [{ reference: 'T-001', node: task, reason: '' }]);
     const text = renderToStaticMarkup(createElement(Fragment, null, sentence));
     expect(text.replace(/<[^>]+>/gu, '')).toBe('Finish T-001 first; this ADR depends on it.');
+  });
+
+  it('offers to read a quick task, and to ship only a task', () => {
+    const quick: PlanningModelNode = { ...task, id: 'QT-001', type: 'quick' };
+    expect(nextStep(quick, [])).toEqual({
+      sentence: 'Read where QT-001 stands.',
+      command: 'openplanr quick show QT-001',
+    });
+    expect(nextStep(task, []).sentence).toBe('Nothing blocks T-001. Ship it next.');
   });
 
   it('says that an item without a command has none', () => {

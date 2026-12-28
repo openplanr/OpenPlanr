@@ -13,6 +13,7 @@ const RECORDS: Readonly<Record<string, string>> = {
   'ADR-002-bullet.md': '# ADR-002: Bullet\n\n- Status: Accepted; superseded in part by ADR-003\n',
   'ADR-003-frontmatter.md':
     '---\nid: "ADR-003"\ntitle: "Frontmatter"\nstatus: "proposed"\n---\n\n- Status: Accepted\n',
+  'ADR-005-emphasis.md': '# ADR-005: Emphasis\n\n## Status\n\n**Accepted** by the owner\n',
   'ADR-004-missing.md': '# ADR-004: Missing\n\nAccepted by nobody.\n',
 };
 
@@ -39,8 +40,8 @@ describe('search --status over ADRs', () => {
   afterAll(() => project?.cleanup());
 
   it('matches the decision wherever the record keeps it', () => {
-    expect(found()).toEqual(['ADR-001', 'ADR-002', 'ADR-003', 'ADR-004']);
-    expect(found('--status', 'accepted')).toEqual(['ADR-001', 'ADR-002']);
+    expect(found()).toEqual(['ADR-001', 'ADR-002', 'ADR-003', 'ADR-004', 'ADR-005']);
+    expect(found('--status', 'accepted')).toEqual(['ADR-001', 'ADR-002', 'ADR-005']);
     expect(found('--status', 'Proposed')).toEqual(['ADR-003']);
     expect(found('--status', 'done')).toEqual([]);
   });

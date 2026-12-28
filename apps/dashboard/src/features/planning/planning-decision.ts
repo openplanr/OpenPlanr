@@ -39,12 +39,18 @@ export function planningDecision(
   };
 }
 
+/** Status to show in place of an item's own one: the decision of an ADR. */
+export function planningShownStatus(
+  node: Pick<PlanningModelNode, 'type' | 'frontmatter'>,
+): Readonly<{ shownStatus?: Readonly<{ status: string; label: string }> }> {
+  const decision = planningDecision(node);
+  return decision ? { shownStatus: { status: decision.tone, label: decision.label } } : {};
+}
+
 /** Status and label to show for an item: an ADR's decision, else its blocked or own status. */
 export function planningStatus(
   node: Pick<PlanningModelNode, 'type' | 'frontmatter' | 'status'>,
   blocked = false,
 ): Readonly<{ status: string; label?: string }> {
-  const decision = planningDecision(node);
-  if (decision) return { status: decision.tone, label: decision.label };
-  return { status: blocked ? 'blocked' : node.status };
+  return planningShownStatus(node).shownStatus ?? { status: blocked ? 'blocked' : node.status };
 }

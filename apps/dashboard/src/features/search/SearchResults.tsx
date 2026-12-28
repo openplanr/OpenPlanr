@@ -105,7 +105,7 @@ function paletteMeta(hit: DashboardSearchHit): string {
   if (hit.source === 'command') return hit.command;
   if (hit.source === 'route') return 'View';
   if (hit.source === 'planning')
-    return hit.statusLabel ?? (hit.status ? planningArtifactStatusLabel(hit.status) : '');
+    return hit.shownStatus?.label ?? (hit.status ? planningArtifactStatusLabel(hit.status) : '');
   return humanLabel(hit.kind);
 }
 
@@ -267,7 +267,7 @@ export function SearchResults({
                                 {hit.status ? (
                                   <ArtifactStatus
                                     status={hit.status}
-                                    label={hit.statusLabel}
+                                    {...hit.shownStatus}
                                     size="sm"
                                     variant="glyph"
                                   />

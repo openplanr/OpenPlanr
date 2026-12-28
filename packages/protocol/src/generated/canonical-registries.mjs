@@ -1816,7 +1816,7 @@ export const CANONICAL_REGISTRIES = deepFreeze({
         "ownerPackage": "openplanr",
         "source": {
           "path": "packages/cli/src/cli/commands/search.ts",
-          "digest": "sha256:73ecbff9f2d464320cf25750e4c9bd30b63cc51a1d82533dac75da0f29adeee9"
+          "digest": "sha256:41cde152356a4aea0903c6d2021e637fa4e92f049357452bb90594868b960e64"
         },
         "authorityClass": "workflow",
         "machineJson": false,

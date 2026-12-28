@@ -9,7 +9,7 @@ import {
   serializePlanningViewHref,
   validatePlanningView,
 } from '../../lib/routing/planning-view-codec.js';
-import { planningStatus } from '../planning/planning-decision.js';
+import { planningShownStatus } from '../planning/planning-decision.js';
 import type {
   PlanningModelGraph,
   PlanningModelNode,
@@ -39,8 +39,8 @@ export type DashboardSearchPlanningHit = Readonly<{
   source: 'planning';
   kind: string;
   status?: string;
-  /** Names a status that is not one of the artifact statuses. */
-  statusLabel?: string;
+  /** Status to show in place of `status`, such as the decision of an ADR. */
+  shownStatus?: Readonly<{ status: string; label: string }>;
 }>;
 
 export type DashboardSearchCommand = Readonly<{
@@ -108,15 +108,14 @@ export function searchHitDisplayId(
 }
 
 function planningHit(node: PlanningModelNode): DashboardSearchPlanningHit {
-  const { status, label } = planningStatus(node);
   return Object.freeze({
     id: `planning:${node.id}`,
     title: node.title,
     href: planningDetailHref(node),
     source: 'planning',
     kind: node.type,
-    status,
-    ...(label ? { statusLabel: label } : {}),
+    status: node.status,
+    ...planningShownStatus(node),
   });
 }
 

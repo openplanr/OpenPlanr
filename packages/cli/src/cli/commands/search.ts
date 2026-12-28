@@ -65,7 +65,10 @@ function extractSnippet(content: string, query: string): string {
 
 /** An ADR status is prose, so the filter matches the decision it starts with. */
 function adrMatchesStatus(filename: string, raw: string, wanted: string): boolean {
-  const status = String(readAdrMetadata(filename, raw).status ?? '').toLowerCase();
+  const status = String(readAdrMetadata(filename, raw).status ?? '')
+    .replace(/[*`]/gu, '')
+    .trim()
+    .toLowerCase();
   return status.startsWith(wanted) && !/^[\w-]/u.test(status.slice(wanted.length));
 }
 

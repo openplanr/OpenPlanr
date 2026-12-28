@@ -69,8 +69,9 @@ export function nextStep(
       command: planningContinuation(open[0]),
     };
   const id = planningDisplayId(node);
-  if (node.type === 'task' || node.type === 'quick') {
-    if (CLOSED.includes(node.status)) return { sentence: `${id} is done.`, command: null };
+  if (['task', 'quick'].includes(node.type) && CLOSED.includes(node.status))
+    return { sentence: `${id} is done.`, command: null };
+  if (node.type === 'task')
     return {
       sentence:
         node.status === 'in-progress'
@@ -78,7 +79,6 @@ export function nextStep(
           : `Nothing blocks ${id}. Ship it next.`,
       command: planningContinuation(node),
     };
-  }
   const command = planningContinuation(node);
   return {
     sentence: command
