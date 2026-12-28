@@ -93,38 +93,6 @@ export async function promptMultiText(message: string, hint?: string): Promise<s
 }
 
 // ---------------------------------------------------------------------------
-// Revise command prompts
-// ---------------------------------------------------------------------------
-
-/** One action the user can take at the diff-preview prompt for a proposed revise. */
-export type ReviseConfirmAction = 'apply' | 'skip' | 'edit-rationale' | 'diff-again' | 'quit';
-
-const REVISE_CONFIRM_CHOICES: Array<{ name: string; value: ReviseConfirmAction }> = [
-  { name: '[a] Apply — write this revision to disk', value: 'apply' },
-  { name: '[s] Skip — do not write; cascade continues', value: 'skip' },
-  { name: '[e] Edit rationale — record a human reason for this decision', value: 'edit-rationale' },
-  { name: '[d] Diff again — re-print the diff', value: 'diff-again' },
-  { name: '[q] Quit — stop cascade; already-applied artifacts remain applied', value: 'quit' },
-];
-
-/**
- * Prompt the user for the per-artifact revise confirmation menu. In
- * non-interactive mode, returns `apply` by default (caller should only
- * enter this path after the typed-YES gate in `confirmBulkRevise`).
- */
-export async function promptReviseConfirm(artifactId: string): Promise<ReviseConfirmAction> {
-  if (isNonInteractive()) {
-    logger.dim(`  [auto] Revise ${artifactId} → apply`);
-    return 'apply';
-  }
-  return select({
-    message: `Revise ${artifactId}:`,
-    choices: REVISE_CONFIRM_CHOICES,
-    default: 'apply',
-  });
-}
-
-// ---------------------------------------------------------------------------
 // Linear integration prompts
 // ---------------------------------------------------------------------------
 

@@ -92,22 +92,6 @@ export interface LinearConfig {
 export type LinearIssueEstimationType =
   'notUsed' | 'fibonacci' | 'linear' | 'exponential' | 'tShirt';
 
-/** Options for `openplanr linear sync` and related flows. */
-export interface LinearSyncOptions {
-  /**
-   * When true, compute and print what would change without writing local files or mutating Linear issue bodies.
-   * Read-only Linear API calls may still run to compare remote state.
-   */
-  dryRun?: boolean;
-  /**
-   * For `openplanr linear push`: skip creating new Linear projects/issues; only update existing linked entities.
-   * For `openplanr linear sync`: only affects flows that would create remote entities (sync is update-only by default).
-   */
-  updateOnly?: boolean;
-  /** Checkbox merge strategy for the tasklist step. */
-  onConflict?: 'prompt' | 'local' | 'linear';
-}
-
 /** One row for `openplanr linear status` (local mapping table). */
 export interface LinearMappingTableRow {
   kind: 'epic' | 'feature' | 'story' | 'task' | 'quick' | 'backlog';
@@ -290,35 +274,8 @@ export interface TaskList extends BaseArtifact {
   linearLabelIds?: string[];
 }
 
-export type BacklogPriority = 'critical' | 'high' | 'medium' | 'low';
 export type BacklogStatus = 'open' | 'promoted' | 'closed';
 export type SprintStatus = 'planned' | 'active' | 'closed';
-
-export interface BacklogItem extends BaseArtifact {
-  priority: BacklogPriority;
-  tags: string[];
-  status: BacklogStatus;
-  description: string;
-  acceptanceCriteria?: string;
-  notes?: string;
-  /**
-   * Optional parent epic link. When set, `openplanr linear push` attaches this
-   * backlog item to the epic's Linear container (project / milestone / label)
-   * instead of the standalone bucket.
-   */
-  epicId?: string;
-  linearIssueId?: string;
-  linearIssueIdentifier?: string;
-  linearIssueUrl?: string;
-  /** Set when the containing epic's strategy is `'milestone-of'`. */
-  linearProjectMilestoneId?: string;
-  /** Set when the containing epic's strategy is `'label-on'` — includes the `backlog` label plus any epic label. */
-  linearLabelIds?: string[];
-  /** Last reconciled status, used as `base` in the three-way status merge. */
-  linearStatusReconciled?: string;
-  /** ISO date-time of the last status reconciliation with Linear. */
-  linearStatusSyncedAt?: string;
-}
 
 export interface Sprint extends BaseArtifact {
   name: string;
@@ -457,21 +414,10 @@ export interface ReportEvidenceItem {
   detail?: string;
 }
 
-export interface EvidenceLink {
-  claimId: string;
-  sources: ReportEvidenceItem[];
-}
-
 export interface ClaimValidationResult {
   claimId: string;
   ok: boolean;
   missingReason?: string;
-}
-
-export interface EvidenceSummary {
-  evidenceId: string;
-  title: string;
-  body: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -532,12 +478,6 @@ export interface DistributionResult {
   url?: string;
 }
 
-export interface StakeholderExportOptions {
-  format: StakeholderReportFormat;
-  /** When true, attempt PDF (may be unsupported in OSS build). */
-  pdf?: boolean;
-}
-
 // ---------------------------------------------------------------------------
 // Voice / standup dictation (file- and stdin-based; mic is optional future)
 // ---------------------------------------------------------------------------
@@ -556,61 +496,6 @@ export interface VoiceStandupSession {
 // Types for `planr revise` — the agentic revision command that aligns
 // planning artifacts with codebase reality.
 // ---------------------------------------------------------------------------
-
-export type ReviseAction = 'revise' | 'skip' | 'flag';
-
-/**
- * Typed evidence kinds the agent must use when citing why a revision or
- * flag is justified. Every kind is verifiable by the post-flight guard:
- * - `file_exists` / `file_absent` — fs.stat check against `ref`
- * - `grep_match` — substring match in the provided codebase context
- * - `sibling_artifact` — quote from another artifact within the same scope
- * - `source_quote` — quote from a declared source (PRD, design, ADR, rule file)
- * - `pattern_rule` — an architectural pattern rule detected by existing pattern-rules
- */
-export type ReviseEvidenceType =
-  | 'file_exists'
-  | 'file_absent'
-  | 'grep_match'
-  | 'sibling_artifact'
-  | 'source_quote'
-  | 'pattern_rule';
-
-export interface ReviseEvidence {
-  type: ReviseEvidenceType;
-  /** What the evidence points at — a file path, artifact id, or rule id. */
-  ref: string;
-  /** Verbatim snippet supporting the evidence (when applicable to the type). */
-  quote?: string;
-}
-
-export interface ReviseAmbiguity {
-  /** Section of the target artifact the ambiguity touches. */
-  section: string;
-  /** Why the agent could not resolve this without a human decision. */
-  reason: string;
-}
-
-/**
- * One agent decision for one artifact. Produced by the revise agent,
- * validated by `aiReviseDecisionSchema`, verified by the post-flight guard.
- *
- * Invariants (enforced by the zod schema, not the TS type):
- * - `action === 'revise'` requires non-empty `revisedMarkdown` and at least one `evidence` entry
- * - `action === 'flag'` requires at least one `ambiguous` entry
- * - `action === 'skip'` has no `revisedMarkdown` and no `ambiguous` entries
- */
-export interface ReviseDecision {
-  artifactId: string;
-  action: ReviseAction;
-  /** Proposed full artifact markdown; required when action === 'revise'. */
-  revisedMarkdown?: string;
-  rationale: string;
-  /** Typed evidence citations — post-flight verifies these. Always present, empty when none. */
-  evidence: ReviseEvidence[];
-  /** Ambiguities requiring human decision — populated when action === 'flag', empty otherwise. */
-  ambiguous: ReviseAmbiguity[];
-}
 
 /**
  * One level in a top-down cascade. Tracks which artifact type the level

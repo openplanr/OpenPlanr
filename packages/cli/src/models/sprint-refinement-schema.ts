@@ -150,9 +150,7 @@ export const refinementDocumentSchema = z
 
 export type RefinementDocument = z.infer<typeof refinementDocumentSchema>;
 export type RefinementItem = RefinementDocument['items'][number];
-export type RefinementBatch = RefinementDocument['batches'][number];
 export type RefinementLeftover = NonNullable<RefinementDocument['leftovers']>[number];
-export type RefinementApplied = NonNullable<RefinementDocument['applied']>;
 
 /** Items selected for a sprint at creation time, before a refinement document exists. */
 export const sprintBatchesInputSchema = z.array(
@@ -171,8 +169,6 @@ export const sprintBatchesInputSchema = z.array(
       .min(1),
   }),
 );
-
-export type SprintBatchesInput = z.infer<typeof sprintBatchesInputSchema>;
 
 export interface SchemaDiagnostic {
   path: string;

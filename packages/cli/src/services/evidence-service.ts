@@ -4,7 +4,6 @@
 
 import type {
   ClaimValidationResult,
-  EvidenceSummary,
   ReportEvidenceItem,
   StakeholderReportType,
 } from '../models/types.js';
@@ -95,12 +94,4 @@ export async function validateRemoteEvidence(items: ReportEvidenceItem[]): Promi
     }
   }
   return { inaccessible, repoOk: repo.ok, repoMessage: repo.message };
-}
-
-export function summarizeEvidenceItem(item: ReportEvidenceItem): EvidenceSummary {
-  return {
-    evidenceId: item.id,
-    title: item.label,
-    body: [item.detail, item.url].filter(Boolean).join('\n'),
-  };
 }
