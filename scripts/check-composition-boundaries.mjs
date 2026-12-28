@@ -54,8 +54,6 @@ const boundedCompositionRoots = Object.freeze({
   'packages/operate/lib/operate/runtime-foundation.mjs': './runtime-foundation/',
   'packages/pipeline/lib/operate/runtime-foundation.mjs': './runtime-foundation/',
   'packages/cli/src/services/operate/client.ts': './client/',
-  'packages/cli/src/cli/commands/quick.ts': './quick/',
-  'packages/cli/src/cli/commands/story.ts': './story/',
   'packages/pipeline/lib/dashboard/server.mjs': './server/',
   'packages/pipeline/lib/pipeline/engine.mjs': './engine/',
 });
@@ -125,8 +123,6 @@ const explicitFacadeRoots = [
   'packages/operate/lib/operate/runtime-foundation',
   'packages/pipeline/lib/operate/runtime-foundation',
   'packages/cli/src/services/operate/client',
-  'packages/cli/src/cli/commands/quick',
-  'packages/cli/src/cli/commands/story',
   'packages/cli/src/cli/commands/operate/registrars',
   'packages/pipeline/lib/dashboard/server',
   'packages/pipeline/lib/pipeline/engine',
