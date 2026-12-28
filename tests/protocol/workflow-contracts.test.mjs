@@ -106,11 +106,13 @@ test('workflow frontmatter is closed and requires every field', () => {
     const { [key]: _, ...without } = frontmatter();
     assert.deepEqual(problems('workflow-spec', without), ['$ required'], key);
   }
-  for (const [key, value, expected] of [
+  for (const [key, value, ...expected] of [
     ['id', 'SPEC-1', '$.id pattern'],
     ['id', 'FEAT-001', '$.id pattern'],
     ['title', ' ', '$.title pattern'],
     ['title', 'Water\u001b[2K the plants', '$.title pattern'],
+    ['created', '1 April 2031', '$.created pattern', '$.created format:date'],
+    ['updated', '2031-04-01T09:00:00Z', '$.updated pattern', '$.updated format:date'],
     ['slug', 'Water', '$.slug pattern'],
     ['schemaVersion', '1.7.0', '$.schemaVersion const'],
     ['profile', 'software', '$.profile const'],
@@ -118,7 +120,7 @@ test('workflow frontmatter is closed and requires every field', () => {
     ['milestone', 'One', '$ additionalProperties'],
     ['status', 'pending', '$ additionalProperties'],
   ]) {
-    assert.deepEqual(problems('workflow-spec', { ...frontmatter(), [key]: value }), [expected]);
+    assert.deepEqual(problems('workflow-spec', { ...frontmatter(), [key]: value }), expected);
   }
 });
 
@@ -217,6 +219,13 @@ test('value lists and entry ids are fixed', () => {
     [(value) => (value.steps['approve-list'].shown = []), '$.steps.approve-list.shown minItems'],
     [(value) => (value.steps.Order = value.steps.order), '$.steps.Order pattern'],
     [(value) => (value.people['2nd'] = { kind: 'person' }), '$.people.2nd pattern'],
+    [(value) => (value.steps.order.owner = 'owner!'), '$.steps.order.owner pattern'],
+    [(value) => (value.steps.order.does = ' '), '$.steps.order.does pattern'],
+    [(value) => value.steps.order.needs.push('list'), '$.steps.order.needs uniqueItems'],
+    [(value) => (value.steps.order.optional = 'true'), '$.steps.order.optional type'],
+    [(value) => (value.systems.shop.signIn = 'true'), '$.systems.shop.signIn type'],
+    [(value) => (value.inputs.size.from.fixed = 2), '$.inputs.size.from oneOf'],
+    [(value) => (value.inputs.stock.empty = 'never'), '$.inputs.stock.empty oneOf'],
   ]) {
     assert.deepEqual(edited(edit), [expected]);
   }
@@ -226,6 +235,8 @@ test('a step refuses the fields of another kind', () => {
   for (const [step, field, text] of [
     ['write-list', 'alreadyDone', 'text'],
     ['write-list', 'phrase', 'text'],
+    ['write-list', 'refused', 'close'],
+    ['write-list', 'shown', ['text']],
     ['approve-list', 'leaves', ['verdict']],
     ['approve-list', 'uses', ['shop']],
     ['approve-list', 'rehearsal', 'text'],
