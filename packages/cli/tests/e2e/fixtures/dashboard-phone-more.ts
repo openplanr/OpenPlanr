@@ -73,44 +73,59 @@ export function registerPhoneMoreBrowserTests(openFixture: OpenFixture): void {
               expect(await clipboard(page)).toBe(UNTOUCHED);
               await expect(selectionBar(page)).toBeAttached();
 
-              const last = links.last();
-              const href = await last.getAttribute('href');
-              await last.tap();
-              await expect(page).toHaveURL(new RegExp(`${href?.replaceAll('/', '\\/')}$`, 'u'));
-              expect(await clipboard(page)).toBe(UNTOUCHED);
-              await expectReleased(page);
+              for (const link of [links.last(), links.first()]) {
+                if ((await more(page).getAttribute('open')) === null) await summary(page).tap();
+                const href = await link.getAttribute('href');
+                await link.tap();
+                await expect(page).toHaveURL(new RegExp(`${href?.replaceAll('/', '\\/')}$`, 'u'));
+                expect(await clipboard(page)).toBe(UNTOUCHED);
+                await expectReleased(page);
+              }
             });
       });
     }
 
     test('reaches the first and the last destination by keyboard', async ({ page }) => {
+      test.setTimeout(120_000);
       await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
-      await page.setViewportSize(SIZES[1]);
-      await openFixture(page, '#/list', { planningScenario: 'long-list' });
-      await selectItem(page, page.locator('.pc-list [data-keyboard-item]').first());
-      await summary(page).focus();
-      await page.keyboard.press('Enter');
-      await expect(more(page)).toHaveAttribute('open');
-      const links = more(page).locator('.pc-mobile-more__sheet a');
-      const reached: string[] = [];
-      for (let step = 0; step < 40; step += 1) {
-        await page.keyboard.press('Tab');
-        const focused = more(page).locator('.pc-mobile-more__sheet a:focus');
-        if ((await focused.count()) === 0) {
-          if (reached.length > 0) break;
-          continue;
-        }
-        expect(await coveredPoints(focused)).toEqual([]);
-        reached.push((await focused.getAttribute('href')) ?? '');
-      }
-      expect(reached).toEqual(
-        await links.evaluateAll((all) => all.map((link) => link.getAttribute('href'))),
-      );
-      await links.last().focus();
-      await page.keyboard.press('Enter');
-      await expect(page).toHaveURL(new RegExp(`${reached.at(-1)?.replaceAll('/', '\\/')}$`, 'u'));
-      expect(await clipboard(page)).toBe(UNTOUCHED);
-      await expectReleased(page);
+      for (const theme of ['light', 'dark'] as const)
+        for (const size of SIZES)
+          await test.step(`${theme} ${size.width}x${size.height}`, async () => {
+            await page.emulateMedia({ colorScheme: theme });
+            await page.setViewportSize(size);
+            await openFixture(page, '#/list', { planningScenario: 'long-list' });
+            await selectItem(page, page.locator('.pc-list [data-keyboard-item]').first());
+            const links = more(page).locator('.pc-mobile-more__sheet a');
+            await summary(page).focus();
+            await page.keyboard.press('Enter');
+            await expect(more(page)).toHaveAttribute('open');
+            const reached: string[] = [];
+            for (let step = 0; step < 40; step += 1) {
+              await page.keyboard.press('Tab');
+              const focused = more(page).locator('.pc-mobile-more__sheet a:focus');
+              if ((await focused.count()) === 0) {
+                if (reached.length > 0) break;
+                continue;
+              }
+              expect(await coveredPoints(focused)).toEqual([]);
+              reached.push((await focused.getAttribute('href')) ?? '');
+            }
+            expect(reached).toEqual(
+              await links.evaluateAll((all) => all.map((link) => link.getAttribute('href'))),
+            );
+            for (const link of [links.last(), links.first()]) {
+              if ((await more(page).getAttribute('open')) === null) {
+                await summary(page).focus();
+                await page.keyboard.press('Enter');
+              }
+              const href = await link.getAttribute('href');
+              await link.focus();
+              await page.keyboard.press('Enter');
+              await expect(page).toHaveURL(new RegExp(`${href?.replaceAll('/', '\\/')}$`, 'u'));
+              expect(await clipboard(page)).toBe(UNTOUCHED);
+              await expectReleased(page);
+            }
+          });
     });
 
     test('gives the page and its selection back when More closes', async ({ page }) => {
@@ -144,6 +159,18 @@ export function registerPhoneMoreBrowserTests(openFixture: OpenFixture): void {
         await expect(column(page)).toHaveAttribute('inert');
         await summary(page).tap();
         await expectReleased(page);
+      });
+
+      await test.step('in the same tap, not a moment later', async () => {
+        await summary(page).tap();
+        await expect(column(page)).toHaveAttribute('inert');
+        const inert = await summary(page).evaluate(async (control: HTMLElement) => {
+          control.click();
+          // React commits in a microtask; the native toggle event needs a new task.
+          await Promise.resolve();
+          return document.querySelector('.pc-shell__column')?.hasAttribute('inert');
+        });
+        expect(inert).toBe(false);
       });
 
       await test.step('by opening and closing the inspector from the sheet', async () => {

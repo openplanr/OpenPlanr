@@ -268,7 +268,7 @@ function MoreMenu({
         onClick={(event) => {
           // The native toggle event arrives a task later.
           event.preventDefault();
-          setMoreOpen(!moreOpen);
+          setMoreOpen((open) => !open);
         }}
       >
         <PcIcon name="layers" size={16} />

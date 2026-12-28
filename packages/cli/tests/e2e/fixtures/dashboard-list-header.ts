@@ -12,7 +12,12 @@ const VIEWS = [
   { width: 1440, height: 900 },
   { width: 1024, height: 768 },
 ] as const;
-const PINNED: readonly (readonly Panel[])[] = [[], ['navigation'], ['sidebar']];
+const PINNED: readonly (readonly Panel[])[] = [
+  [],
+  ['navigation'],
+  ['sidebar'],
+  ['navigation', 'sidebar'],
+];
 
 const header = (page: Page) => page.locator('.pc-list thead > tr').first();
 /** Select-all and every sort heading. */
@@ -108,9 +113,9 @@ export function registerListHeaderBrowserTests(openFixture: OpenFixture): void {
         for (const pinned of PINNED) {
           for (const panel of ['navigation', 'sidebar'] as const)
             await setPinned(page, panel, pinned.includes(panel));
-          // A pinned panel may leave too little room for the table, which then has no header.
+          // Pinned panels may leave too little room for the table, which then has no header.
           if ((await page.locator('.pc-list').getAttribute('data-list-layout')) !== 'desktop') {
-            expect(pinned.length).toBe(1);
+            expect(pinned.length).toBeGreaterThan(0);
             continue;
           }
           for (const share of [0.5, 1])
