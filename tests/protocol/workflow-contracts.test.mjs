@@ -262,7 +262,7 @@ test('the reader refuses a section without a block and one with two', () => {
     problem: 'The "## Workflow" section has no yaml code block; expected one.',
   });
   assert.deepEqual(readWorkflowBlock(body(...BLOCK, '', ...BLOCK)), {
-    problem: 'The "## Workflow" section has 2 yaml code blocks; expected one.',
+    problem: 'The "## Workflow" section has more than one yaml code block: "```yaml", "```yaml".',
   });
   assert.deepEqual(readWorkflowBlock(body('```json', '{}', '```')), {
     problem: 'The "## Workflow" section has no yaml code block; expected one.',
@@ -298,4 +298,137 @@ test('a section ends at the next heading outside a fence', () => {
     readSection('## Rollback ##\n\n```not a fence``` text\n# Next', 'Rollback'),
     '```not a fence``` text',
   );
+});
+
+const LIVE = ['```yaml', 'live: 1', '```'];
+const OLD = ['```yaml', 'old: 1', '```'];
+
+test('the reader refuses a code block behind a list or quote marker', () => {
+  for (const [opening, closing] of [
+    ['1. ```sh', '   ```'],
+    ['- ~~~', '  ~~~'],
+    ['> ```sh', '> ```'],
+    ['> - ```yaml', '>   ```'],
+  ]) {
+    const text = body(opening, 'run', closing, '', ...LIVE, '', ...OLD);
+    assert.deepEqual(readWorkflowBlock(text), {
+      problem: `The code block "${opening}" starts behind a list or quote marker; start it on its own line.`,
+    });
+    assert.equal(readSection(text, 'Workflow'), null);
+    assert.equal(readSection(text, 'Context & Goal'), '');
+  }
+});
+
+test('the reader skips an HTML comment and raw HTML', () => {
+  const comment = ['<!--', ...OLD, '', '## Rollback', '-->'];
+  assert.deepEqual(readWorkflowBlock(body(...comment, '', ...LIVE)), { yaml: 'live: 1' });
+  assert.deepEqual(readWorkflowBlock(body('```yml', 'live: 1', '```', '', ...comment)), {
+    problem: 'The "## Workflow" section has the code block "```yml"; expected "```yaml".',
+  });
+  for (const hidden of [
+    comment,
+    ['<pre>', ...OLD, '</pre>'],
+    ['<PRE class="a">', '', ...OLD, '</PRE>'],
+    ['<script>', ...OLD, '</script>'],
+    ['<?note', ...OLD, '?>'],
+  ]) {
+    assert.deepEqual(readWorkflowBlock(body(...hidden)), {
+      problem: 'The "## Workflow" section has no yaml code block; expected one.',
+    });
+  }
+});
+
+test('a commented-out section is not read', () => {
+  const text = ['<!--', '## A', '', 'Old.', '-->', '<!-- ## A -->', '## A', '', 'Live.'].join('\n');
+  assert.equal(readSection(text, 'A'), 'Live.');
+});
+
+test('the reader refuses HTML whose end it cannot be sure of', () => {
+  for (const [line, problem] of [
+    ['<!-- old', 'The HTML that starts at "<!-- old" is never closed.'],
+    ['Words <!-- old', 'The line "Words <!-- old" leaves HTML open.'],
+    ['  <!-- old', 'The line "  <!-- old" leaves HTML open.'],
+    ['<!-- a --> <!-- b', 'The line "<!-- a --> <!-- b" leaves HTML open.'],
+    ['- <pre>', 'The line "- <pre>" leaves HTML open.'],
+    ['<div>', 'The line "```yaml" follows HTML without a blank line.'],
+  ]) {
+    assert.deepEqual(readWorkflowBlock(body(line, ...LIVE)), { problem }, line);
+    assert.equal(readSection(body(line, ...LIVE), 'Workflow'), null, line);
+  }
+  assert.deepEqual(readWorkflowBlock(body('<!--', '--> <!--', ...LIVE, '-->')), {
+    problem: 'The line "--> <!--" leaves HTML open.',
+  });
+  assert.deepEqual(readWorkflowBlock(body('<details>', '', ...LIVE, '', '</details>')), {
+    yaml: 'live: 1',
+  });
+});
+
+test('the reader names anything that looks like a second yaml block', () => {
+  for (const opening of ['```yml', '```YAML', '~~~ Yml', '```yaml title="Old"', '    ```yaml']) {
+    const indent = /^ */u.exec(opening)[0];
+    const other = [opening, `${indent}old: 1`, `${indent}${opening.trim().slice(0, 3)}`];
+    assert.deepEqual(readWorkflowBlock(body(...LIVE, '', ...other)), {
+      problem: `The "## Workflow" section has more than one yaml code block: "\`\`\`yaml", "${opening}".`,
+    });
+    assert.deepEqual(readWorkflowBlock(body(...other)), {
+      problem: `The "## Workflow" section has the code block "${opening}"; expected "\`\`\`yaml".`,
+    });
+  }
+});
+
+test('the reader refuses an underlined or indented heading that could change the section', () => {
+  for (const [heading, plain] of [
+    [['Example', '-------'], '## Example'],
+    [['Example', '='], '# Example'],
+    [['  ## Example'], '## Example'],
+  ]) {
+    const text = body(...heading, '', ...LIVE);
+    const problem = `Write the heading "${plain}" in this form, at the start of its line.`;
+    assert.deepEqual(readWorkflowBlock(text), { problem });
+    assert.equal(readSection(text, 'Workflow'), null);
+    assert.equal(readSection(text, 'Rollback'), 'Undo it.');
+  }
+  assert.deepEqual(readWorkflowBlock(`Workflow\n---\n\n${body(...LIVE)}`), {
+    problem: 'Write the heading "## Workflow" in this form, at the start of its line.',
+  });
+  assert.deepEqual(readWorkflowBlock(`Intro\n---\n\n${body('Text.', '', '---', '', ...LIVE)}`), {
+    yaml: 'live: 1',
+  });
+});
+
+test('the reader refuses a carriage return without a line feed', () => {
+  assert.deepEqual(readWorkflowBlock(body('```yaml', '# note\rreal: 2', '```')), {
+    problem: 'The line that starts with "# note" has a carriage return without a line feed.',
+  });
+});
+
+test('only a matching fence closes a code block', () => {
+  for (const inner of ['~~~', '``` text', '    ```', '```\u00a0']) {
+    assert.deepEqual(readWorkflowBlock(body('```yaml', 'a: |', inner, 'b: 1', '```')), {
+      yaml: `a: |\n${inner}\nb: 1`,
+    });
+  }
+  assert.deepEqual(readWorkflowBlock(body('```sh\u2028', ...OLD.slice(0, 2), '```', '', ...LIVE)), {
+    yaml: 'live: 1',
+  });
+});
+
+test('the reader refuses an indented code block that a list could end early', () => {
+  for (const lines of [
+    ['- Run:', '  ```sh', 'run', '  ```'],
+    ['- Run:', '  ```sh', '  run', '```'],
+    ['- Run:', '  ```sh', '  run', '    ```'],
+  ]) {
+    assert.deepEqual(readWorkflowBlock(body(...lines, '', ...LIVE)), {
+      problem: 'The code block "  ```sh" needs the same indent on every line.',
+    });
+  }
+  const steps = ['10. Run:', '', '    ```sh', '    ## run', '', '    ```'];
+  assert.deepEqual(readWorkflowBlock(body(...steps, '', ...LIVE)), { yaml: 'live: 1' });
+});
+
+test('a block before the section is not taken for the workflow', () => {
+  assert.deepEqual(readWorkflowBlock(`${OLD.join('\n')}\n\n${body(...LIVE)}`), {
+    yaml: 'live: 1',
+  });
 });
