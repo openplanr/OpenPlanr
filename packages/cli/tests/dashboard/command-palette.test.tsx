@@ -259,7 +259,7 @@ describe('command palette and callable search UI', () => {
     const token = new URLSearchParams(view.href.split('?')[1]).get('v');
     expect(parsePlanningViewToken(token ?? '')?.filters.query).toBe('findings');
     expect(hits.find((hit) => hit.source === 'command')).toMatchObject({
-      command: 'openplanr status SPEC-001 --md',
+      command: 'openplanr spec show SPEC-001',
       href: null,
     });
     expect(queryDashboardSearchIndex(index, '@command status')).toMatchObject([
@@ -858,7 +858,7 @@ describe('command palette and callable search UI', () => {
         onClose={() => undefined}
         onCopy={onCopy}
         sources={sources}
-        initialQuery="Callable"
+        initialQuery="Unified"
       />,
     );
     const preview = screen.getByRole('complementary', { name: 'Search result preview' });
@@ -866,7 +866,7 @@ describe('command palette and callable search UI', () => {
     act(() => copy.focus());
     fireEvent.keyDown(copy, { key: 'c' });
     await waitFor(() =>
-      expect(onCopy).toHaveBeenCalledExactlyOnceWith('openplanr status SPEC-020/US-013 --md'),
+      expect(onCopy).toHaveBeenCalledExactlyOnceWith('openplanr spec show SPEC-020'),
     );
   });
 
@@ -900,7 +900,7 @@ describe('command palette and callable search UI', () => {
         onCopy={onCopy}
         onNavigate={onNavigate}
         sources={sources}
-        initialQuery="Callable"
+        initialQuery="Unified"
       />,
     );
     const preview = screen.getByRole('complementary', { name: 'Search result preview' });
@@ -923,7 +923,7 @@ describe('command palette and callable search UI', () => {
     modal.remove();
     expect(onCopy).not.toHaveBeenCalled();
     fireEvent.keyDown(copy, { key: 'Enter', ctrlKey: true });
-    expect(onNavigate).toHaveBeenCalledExactlyOnceWith(hitsFor('Callable')[0].href);
+    expect(onNavigate).toHaveBeenCalledExactlyOnceWith(hitsFor('Unified')[0].href);
     expect(onCopy).not.toHaveBeenCalled();
   });
 
@@ -1088,21 +1088,21 @@ it.each(['palette', 'workspace'] as const)(
           onClose={() => undefined}
           sources={sources}
           onCopy={onCopy}
-          initialQuery="Callable"
+          initialQuery="Unified"
         />
       ) : (
-        <SearchWorkspace sources={sources} onCopy={onCopy} initialQuery="Callable" />
+        <SearchWorkspace sources={sources} onCopy={onCopy} initialQuery="Unified" />
       ),
     );
     const action = screen.getByRole('button', {
       name:
         surface === 'palette'
-          ? 'Copy command openplanr status SPEC-020/US-013 --md'
-          : 'Copy command for SPEC-020/US-013',
+          ? 'Copy command openplanr spec show SPEC-020'
+          : 'Copy command for SPEC-020',
     });
     act(() => action.focus());
     fireEvent.keyDown(action, { key: 'c' });
-    expect(onCopy).toHaveBeenCalledExactlyOnceWith('openplanr status SPEC-020/US-013 --md');
+    expect(onCopy).toHaveBeenCalledExactlyOnceWith('openplanr spec show SPEC-020');
     expect(action.getAttribute('aria-disabled')).toBe('true');
     fireEvent.click(action);
     fireEvent.keyDown(action, { key: 'c' });

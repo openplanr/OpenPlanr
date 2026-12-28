@@ -91,4 +91,11 @@ describe('ADR status in item surfaces', () => {
     const text = renderToStaticMarkup(createElement(Fragment, null, sentence));
     expect(text.replace(/<[^>]+>/gu, '')).toBe('Finish T-001 first; this ADR depends on it.');
   });
+
+  it('says that an item without a command has none', () => {
+    expect(nextStep(adr, [])).toEqual({
+      sentence: 'Read ADR-001 here. There is no command to run for it.',
+      command: null,
+    });
+  });
 });

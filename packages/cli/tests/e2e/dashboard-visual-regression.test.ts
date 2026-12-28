@@ -3801,7 +3801,7 @@ test.describe('dashboard real-browser quality', () => {
     await result.focus();
     const preview = palette.getByRole('complementary', { name: 'Search result preview' });
     await expect(preview).toHaveAttribute('data-preview-id', 'SPEC-014');
-    await expect(preview).toContainText('openplanr status SPEC-014 --md');
+    await expect(preview).toContainText('openplanr spec show SPEC-014');
     await expect(page).toHaveURL(/#\/list$/u);
     await page.keyboard.press('Control+Enter');
     await expect(palette).not.toBeVisible();

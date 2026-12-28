@@ -79,7 +79,13 @@ export function nextStep(
       command: planningContinuation(node),
     };
   }
-  return { sentence: `Read where ${id} stands.`, command: planningContinuation(node) };
+  const command = planningContinuation(node);
+  return {
+    sentence: command
+      ? `Read where ${id} stands.`
+      : `Read ${id} here. There is no command to run for it.`,
+    command,
+  };
 }
 
 export function DetailNextStep({
