@@ -52,7 +52,8 @@ export function registerPhoneMoreBrowserTests(openFixture: OpenFixture): void {
             await test.step(`${theme} ${size.width}x${size.height}`, async () => {
               await page.emulateMedia({ colorScheme: theme });
               await page.setViewportSize(size);
-              await openFixture(page, route, { planningScenario: 'long-list' });
+              await openFixture(page, route, { planningScenario: 'long-list', theme });
+              await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
               await selectItem(page, page.locator('#main-content [data-keyboard-item]').first());
 
               await summary(page).tap();
@@ -93,7 +94,8 @@ export function registerPhoneMoreBrowserTests(openFixture: OpenFixture): void {
           await test.step(`${theme} ${size.width}x${size.height}`, async () => {
             await page.emulateMedia({ colorScheme: theme });
             await page.setViewportSize(size);
-            await openFixture(page, '#/list', { planningScenario: 'long-list' });
+            await openFixture(page, '#/list', { planningScenario: 'long-list', theme });
+            await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
             await selectItem(page, page.locator('.pc-list [data-keyboard-item]').first());
             const links = more(page).locator('.pc-mobile-more__sheet a');
             await summary(page).focus();
@@ -159,6 +161,22 @@ export function registerPhoneMoreBrowserTests(openFixture: OpenFixture): void {
         await expect(column(page)).toHaveAttribute('inert');
         await summary(page).tap();
         await expectReleased(page);
+      });
+
+      await test.step('by the page it is on, in the bottom bar', async () => {
+        for (const [route, name] of [
+          ['#/list', 'List'],
+          ['#/operate/today', 'Operate'],
+        ] as const) {
+          if (route !== '#/list') await openFixture(page, route);
+          await summary(page).tap();
+          await expect(column(page)).toHaveAttribute('inert');
+          await page.locator('.pc-mobile-nav > a').filter({ hasText: name }).tap();
+          await expectReleased(page);
+          await expect(page).toHaveURL(new RegExp(`${route.replaceAll('/', '\\/')}$`, 'u'));
+        }
+        await openFixture(page, '#/list', { planningScenario: 'long-list' });
+        await selectItem(page, row);
       });
 
       await test.step('in the same tap, not a moment later', async () => {
