@@ -19,13 +19,16 @@ const CLOSING_FENCE = /^([ \t]*)(`{3,}|~{3,})[ \t]*$/u;
 const HTML_LINE = new RegExp(`^[ \\t]*(?:${MARKER})*</?[a-z][a-z0-9-]*(?:[\\s/>]|$)`, 'iu');
 const BLANK = /^[ \t]*$/u;
 const RAW_TAGS = ['pre', 'script', 'style', 'textarea'];
-/** HTML that hides its content or shows it as raw text, also across blank lines. */
+/**
+ * HTML that hides its content or shows it as raw text, also across blank lines. It is skipped when
+ * its first line has the form in `skips`, and refused otherwise.
+ */
 const RAW_HTML = [
-  { opens: /<!--/u, closes: '-->', skipped: true },
+  { opens: /<!--/u, closes: '-->', skips: /^<!--/u },
   ...RAW_TAGS.map((tag) => ({
     opens: new RegExp(`<${tag}(?=[\\s/>]|$)`, 'u'),
     closes: `</${tag}>`,
-    skipped: true,
+    skips: new RegExp(`^<${tag}(?:[ \\t>]|$)`, 'u'),
   })),
   { opens: /<\?/u, closes: '?>' },
   { opens: /<!\[cdata\[/u, closes: ']]>' },
@@ -71,11 +74,11 @@ function mismatchedClose(line, closes) {
 /** Raw HTML that is still open at the end of this line, or null. */
 function openRawHtml(line) {
   const text = line.toLowerCase();
-  for (const { opens, closes, skipped } of RAW_HTML) {
+  for (const { opens, closes, skips } of RAW_HTML) {
     const close = text.lastIndexOf(closes);
     const start = text.slice(close + 1).search(opens);
     if (start < 0) continue;
-    if (!skipped || close >= 0 || start > 0)
+    if (close >= 0 || !skips?.test(text))
       return { problem: `The line "${line}" leaves HTML open.` };
     const mismatch = mismatchedClose(line, closes);
     if (mismatch) return mismatch;
