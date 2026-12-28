@@ -138,7 +138,7 @@ function buildWorkflowDefinitionSchema() {
       owner: described('Who does the step, or who decides at an approval stop.', ref('id')),
       uses: described('Systems. Not on an approval stop.', listOf(ref('id'))),
       needs: described(
-        'Inputs and results of earlier steps. On an approval stop: the step results that a yes covers. It holds every step result that the act step behind it needs.',
+        'Inputs and results of earlier steps. On an act step and on an approval stop: results of earlier steps only, never an input, fixed ones included. An input is first read or prepared, so that the person sees it before the yes. On a stop they are the step results that a yes covers, with every step result that the act step behind it needs.',
         listOf(ref('id')),
       ),
       after: described(

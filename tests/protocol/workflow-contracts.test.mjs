@@ -279,6 +279,14 @@ test('the run key says which keys and which expressions are allowed', () => {
   assert.match(runKey.properties.pattern.description, /JavaScript regular expression.*\^ and \$/u);
 });
 
+test('needs says that an action and an approval stop take no input', () => {
+  const { schema } = resolveProtocolSchema('workflow-definition', options);
+  assert.match(
+    schema.$defs.step.properties.needs.description,
+    /On an act step and on an approval stop: results of earlier steps only, never an input/u,
+  );
+});
+
 const BLOCK = ['```yaml', '# A comment line, not a heading.', 'steps:', '  one: 1', '```'];
 const YAML = '# A comment line, not a heading.\nsteps:\n  one: 1';
 const body = (...lines) =>
