@@ -3,22 +3,26 @@
  * Reads the Markdown body of a workflow spec: its sections and the one YAML block under
  * "## Workflow". Returns text; the caller parses the YAML.
  *
- * This is not a Markdown parser. It reads plain headings and code blocks and refuses a form whose
- * rendering depends on more, so it never returns text that the rendered page shows differently.
+ * This is not a Markdown parser. It reads plain headings and code blocks, and refuses what may look
+ * different on the page: a code block behind a list or quote marker, HTML that stays open or touches
+ * a heading or code block, a lone carriage return, an underlined, indented or quoted heading at the
+ * edge of the section, and a second block that could be the workflow.
  */
 
 /** The marker of a quote or a list item. */
 const MARKER = String.raw`(?:>|(?:[-*+]|\d{1,9}[.)])(?=[ \t]))[ \t]*`;
 const HEADING = new RegExp(`^( {0,3}|[ \\t]*(?:${MARKER})+)(#{1,6})(?:[ \\t]+(.*))?$`, 'su');
-const UNDERLINE = /^ {0,3}(=+|-+)[ \t]*$/u;
+const UNDERLINE = new RegExp(`^(?: {0,3}|[ \\t]*(?:${MARKER})+)(=+|-+)[ \\t]*$`, 'u');
+const LEADING_MARKERS = new RegExp(`^[ \\t]*(?:${MARKER})*`, 'u');
 const FENCE = new RegExp(`^([ \\t]*)((?:${MARKER})*)(\`{3,}|~{3,})(.*)$`, 'su');
 const CLOSING_FENCE = /^([ \t]*)(`{3,}|~{3,})[ \t]*$/u;
 const HTML_LINE = new RegExp(`^[ \\t]*(?:${MARKER})*</?[a-z][a-z0-9-]*(?:[\\s/>]|$)`, 'iu');
 const BLANK = /^[ \t]*$/u;
+const RAW_TAGS = ['pre', 'script', 'style', 'textarea'];
 /** HTML that hides its content or shows it as raw text, also across blank lines. */
 const RAW_HTML = [
   { opens: /<!--/u, closes: '-->', skipped: true },
-  ...['pre', 'script', 'style', 'textarea'].map((tag) => ({
+  ...RAW_TAGS.map((tag) => ({
     opens: new RegExp(`<${tag}(?=[\\s/>]|$)`, 'u'),
     closes: `</${tag}>`,
     skipped: true,
@@ -56,6 +60,14 @@ function openFence(line) {
   };
 }
 
+/** Markdown ends a raw tag at the closing tag of any of them, a browser only at its own. */
+function mismatchedClose(line, closes) {
+  const text = line.toLowerCase();
+  const others = RAW_TAGS.map((tag) => `</${tag}>`).filter((close) => close !== closes);
+  if (closes === '-->' || !others.some((close) => text.includes(close))) return null;
+  return { problem: `The line "${line}" has a closing tag that does not match the open HTML.` };
+}
+
 /** Raw HTML that is still open at the end of this line, or null. */
 function openRawHtml(line) {
   const text = line.toLowerCase();
@@ -65,11 +77,15 @@ function openRawHtml(line) {
     if (start < 0) continue;
     if (!skipped || close >= 0 || start > 0)
       return { problem: `The line "${line}" leaves HTML open.` };
+    const mismatch = mismatchedClose(line, closes);
+    if (mismatch) return mismatch;
     return {
       unclosed: `The HTML that starts at "${line}" is never closed.`,
       closesAt(last) {
-        if (!last.toLowerCase().includes(closes)) return false;
-        return openRawHtml(last) ? { problem: `The line "${last}" leaves HTML open.` } : true;
+        const closed = last.toLowerCase().includes(closes);
+        if (closes === '-->' && !closed) return false;
+        const nested = openRawHtml(last) && { problem: `The line "${last}" leaves HTML open.` };
+        return mismatchedClose(last, closes) ?? nested ?? closed;
       },
     };
   }
@@ -83,8 +99,12 @@ function headingAt(line, above) {
     const title = text.replace(/(?:^|[ \t]+)#+[ \t]*$/u, '').trim();
     return { level: hashes.length, title, plain: !prefix };
   }
-  if (!above || !UNDERLINE.test(line)) return null;
-  return { level: line.includes('=') ? 1 : 2, title: above.trim(), plain: false };
+  const title = above.replace(LEADING_MARKERS, '').trim();
+  if (!title || !UNDERLINE.test(line)) return null;
+  const level = line.includes('=') ? 1 : 2;
+  const hint =
+    level === 2 ? ' If the dashes are meant as a line, leave a blank line above them.' : '';
+  return { level, title, plain: false, hint };
 }
 
 /** What begins on this line outside a code block: a code block, raw HTML, a heading or text. */
@@ -92,7 +112,7 @@ function startAt(line, above, inHtml) {
   const fence = openFence(line);
   const open = fence ?? openRawHtml(line);
   const heading = open ? null : headingAt(line, above);
-  const glued = inHtml && (fence || heading);
+  const glued = inHtml && (open || heading);
   const text = open || heading || BLANK.test(line) ? '' : line;
   return {
     problem:
@@ -150,7 +170,7 @@ function scanMarkdown(body) {
 function sectionRanges({ lines, headings, problem }, title) {
   const unclear = (heading) =>
     heading && !heading.plain
-      ? `Write the heading "${'#'.repeat(heading.level)} ${heading.title}" in this form, at the start of its line.`
+      ? `Write the heading "${'#'.repeat(heading.level)} ${heading.title}" in this form, at the start of its line.${heading.hint ?? ''}`
       : null;
   return headings
     .filter((heading) => heading.level === 2 && heading.title === title)
@@ -193,14 +213,16 @@ export function readWorkflowBlock(body) {
   }
   const [{ start, end }] = sections;
   const blocks = document.fences.filter(
-    (fence) => /^ya?ml\b/iu.test(fence.info) && fence.start >= start && fence.start < end,
+    ({ info, start: line }) => (!info || /ya?ml/iu.test(info)) && line >= start && line < end,
   );
   const [block] = blocks;
   const refuse = (what) => ({ problem: `The "## Workflow" section has ${what}` });
   if (!block) return refuse('no yaml code block; expected one.');
   if (blocks.length > 1) {
     const openings = blocks.map(({ opening }) => `"${opening}"`).join(', ');
-    return refuse(`more than one yaml code block: ${openings}.`);
+    return refuse(
+      `more than one code block that could be the workflow: ${openings}. Label any other block, for example "\`\`\`text".`,
+    );
   }
   if (block.info !== 'yaml' || !/^ {0,3}$/u.test(block.indent)) {
     return refuse(`the code block "${block.opening}"; expected "\`\`\`yaml".`);
