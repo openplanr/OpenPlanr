@@ -345,7 +345,7 @@ test('a section ends at the next heading outside a fence', () => {
   assert.equal(readSection(text, 'Context & Goal'), '');
   assert.equal(readSection(text, 'Notes'), null);
   assert.equal(
-    readSection('## Rollback ##\n\n```not a fence``` text\n# Next', 'Rollback'),
+    readSection('## Rollback\n\n```not a fence``` text\n# Next', 'Rollback'),
     '```not a fence``` text',
   );
 });
@@ -369,50 +369,120 @@ test('the reader refuses a code block behind a list or quote marker', () => {
   }
 });
 
-test('the reader skips an HTML comment and raw HTML', () => {
-  const comment = ['<!--', ...OLD, '', '## Rollback', '-->'];
-  assert.deepEqual(readWorkflowBlock(body(...comment, '', ...LIVE)), { yaml: 'live: 1' });
-  assert.deepEqual(readWorkflowBlock(body('```yml', 'live: 1', '```', '', ...comment)), {
-    problem: 'The "## Workflow" section has the code block "```yml"; expected "```yaml".',
-  });
-  for (const hidden of [
-    comment,
-    ['<pre>', ...OLD, '</pre>'],
-    ['<PRE class="a">', '', ...OLD, '</PRE>'],
-    ['<script>', ...OLD, '</script>'],
+test('the reader refuses a line that starts with HTML', () => {
+  for (const line of [
+    ...[
+      '<!-- old',
+      '<!-- old -->',
+      '  <!-- old',
+      '<!-- a --> <!-- b',
+      'Words <!-- old',
+      '-->  <!--',
+    ],
+    ...['<pre>', '<PRE class="a">', '<pre/>', '<pre\u00a0x>', '</pre>', '- <pre>', '> 1. <pre>'],
+    ...[
+      '<div>',
+      '<div hidden>',
+      '<div title="',
+      '<details>',
+      '<template>',
+      '<h2>Old</h2>',
+      '<b>a</b>',
+    ],
+    ...['<?note', '<![CDATA[', '<!DOCTYPE x', '<script></TEXTAREA>', '    <xmp>'],
   ]) {
-    assert.deepEqual(readWorkflowBlock(body(...hidden)), {
-      problem: 'The "## Workflow" section has no yaml code block; expected one.',
-    });
+    const problem = `The line "${line}" has HTML; remove it or put it in a code block.`;
+    for (const text of [body(line, ...OLD), body(line, '', ...OLD, '', ...LIVE)]) {
+      assert.deepEqual(readWorkflowBlock(text), { problem });
+      assert.equal(readSection(text, 'Workflow'), null);
+      assert.equal(readSection(text, 'Context & Goal'), '');
+    }
+    assert.equal(readSection(`${line}\n\n## A\n\nOld.\n\n## A\n\nLive.`, 'A'), null);
   }
+  const allowed = [
+    '<https://example.com> and <me@example.com>',
+    'a < b',
+    '```html',
+    '<pre>',
+    '```',
+  ];
+  assert.deepEqual(readWorkflowBlock(body(...allowed, '', ...LIVE)), { yaml: 'live: 1' });
 });
 
-test('a commented-out section is not read', () => {
-  const text = ['<!--', '## A', '', 'Old.', '-->', '<!-- ## A -->', '## A', '', 'Live.'].join('\n');
-  assert.equal(readSection(text, 'A'), 'Live.');
-});
-
-test('the reader refuses HTML whose end it cannot be sure of', () => {
-  for (const [line, problem] of [
-    ['<!-- old', 'The HTML that starts at "<!-- old" is never closed.'],
-    ['Words <!-- old', 'The line "Words <!-- old" leaves HTML open.'],
-    ['  <!-- old', 'The line "  <!-- old" leaves HTML open.'],
-    ['<!-- a --> <!-- b', 'The line "<!-- a --> <!-- b" leaves HTML open.'],
-    ['- <pre>', 'The line "- <pre>" leaves HTML open.'],
-    ['<pre/>', 'The line "<pre/>" leaves HTML open.'],
-    ['<pre\u00a0x>', 'The line "<pre\u00a0x>" leaves HTML open.'],
-    ['<?note', 'The line "<?note" leaves HTML open.'],
-    ['<![CDATA[', 'The line "<![CDATA[" leaves HTML open.'],
-    ['<!DOCTYPE x', 'The line "<!DOCTYPE x" leaves HTML open.'],
-    ['<div>', 'The line "```yaml" follows HTML without a blank line.'],
+test('a wanted heading is written exactly', () => {
+  for (const heading of [
+    ...[
+      '## Workflow <!-- current -->',
+      '## <a id="x>"></a>Workflow',
+      '## <b>Work</b>flow',
+      '## <i title="x>y">Workflow</i>',
+    ],
+    ...['## **Workflow**', '## _Workflow_', '## `Workflow`', '## ~~Workflow~~', '## Work\\flow'],
+    ...['## [Workflow](#x)', '## [Work](a(b)c)[flow](#y)', '## [Workflow][x]', '## Workflow[^1]'],
+    ...['## &nbsp;Workflow', '## Work&#102;low', '## Work&#x66;&#x6c;ow', '## Workflow&colon;'],
+    ...['## Workflow\u00a0', '## Work\u200bflow', '## Work\u3164flow', '## Work\ufb02ow'],
+    ...[
+      '## workflow',
+      '## WORKFLOW',
+      '## Workflow:',
+      '##  Workflow',
+      '## Workflow ##',
+      '# Workflow',
+    ],
+    ...[
+      '  ## Workflow',
+      '> ## Workflow',
+      '- ## Workflow',
+      'Workflow\n===',
+      'Work\nflow\n===',
+      '> Workflow\n> ===',
+    ],
   ]) {
-    assert.deepEqual(readWorkflowBlock(body(line, ...LIVE)), { problem }, line);
-    assert.equal(readSection(body(line, ...LIVE), 'Workflow'), null, line);
+    for (const text of [
+      `${heading}\n\n${LIVE.join('\n')}\n\n${body(...OLD)}`,
+      `${heading}\n\n${OLD.join('\n')}`,
+    ]) {
+      const { problem } = readWorkflowBlock(text);
+      if (heading.includes('<!--')) assert.match(problem, /has HTML/u);
+      else {
+        assert.equal(
+          problem,
+          'Write the heading "## Workflow" in this form, at the start of its line.',
+          heading,
+        );
+      }
+      assert.equal(readSection(text, 'Workflow'), null, heading);
+    }
   }
-  assert.deepEqual(readWorkflowBlock(body('<!--', '--> <!--', ...LIVE, '-->')), {
-    problem: 'The line "--> <!--" leaves HTML open.',
-  });
-  assert.deepEqual(readWorkflowBlock(body('<details>', '', ...LIVE, '', '</details>')), {
+  const goal = (heading) =>
+    readSection(`${heading}\n\nOne.\n\n## Context & Goal\n\nTwo.`, 'Context & Goal');
+  for (const heading of ['## Context &amp; Goal', '## context & goal', 'Context &\nGoal\n---']) {
+    assert.equal(goal(heading), null, heading);
+  }
+  for (const heading of [
+    '## Context',
+    `## ${'c&amp;'.repeat(50_000)}`,
+    '## Con&amp;text',
+    '## Goal&nbsp;',
+    '## &nbsp;Context',
+    '## Contextgo&amp;goal',
+    '## Context&amp;l&amp;goal',
+    '## Goal & Context',
+    '## Use `<id>` &amp; [links](x)',
+    '### context & goal',
+  ]) {
+    assert.equal(goal(heading), 'Two.', heading);
+  }
+  assert.deepEqual(
+    readWorkflowBlock(
+      body('### Workflow', '', '#### `Workflow`', '', ...LIVE).replace(
+        '## Workflow',
+        '## Workflow  ',
+      ),
+    ),
+    { yaml: 'live: 1' },
+  );
+  assert.deepEqual(readWorkflowBlock(`## Workflow notes\n\n## The Workflow\n\n${body(...LIVE)}`), {
     yaml: 'live: 1',
   });
 });
@@ -420,15 +490,24 @@ test('the reader refuses HTML whose end it cannot be sure of', () => {
 test('the reader names anything that looks like a second yaml block', () => {
   for (const opening of [
     ...['```yml', '```YAML', '~~~ Yml', '```yaml title="Old"', '    ```yaml'],
-    ...['```', '~~~', '```{.yaml}', '```text yml'],
+    ...[
+      '```',
+      '~~~',
+      '```{.yaml}',
+      '```text yml',
+      '```\u00a0',
+      '```\u200b',
+      '```&#121;aml',
+      '```y&#97;ml',
+    ],
   ]) {
     const indent = /^ */u.exec(opening)[0];
     const other = [opening, `${indent}old: 1`, `${indent}${opening.trim().slice(0, 3)}`];
     assert.deepEqual(readWorkflowBlock(body(...LIVE, '', ...other)), {
-      problem: `The "## Workflow" section has more than one code block that could be the workflow: "\`\`\`yaml", "${opening}". Label any other block, for example "\`\`\`text".`,
+      problem: `The "## Workflow" section has more than one code block that could be the workflow: "\`\`\`yaml", "${opening.trimEnd()}". Label any other block, for example "\`\`\`text".`,
     });
     assert.deepEqual(readWorkflowBlock(body(...other)), {
-      problem: `The "## Workflow" section has the code block "${opening}"; expected "\`\`\`yaml".`,
+      problem: `The "## Workflow" section has the code block "${opening.trimEnd()}"; expected "\`\`\`yaml".`,
     });
   }
 });
@@ -439,41 +518,6 @@ test('a second block with another label is allowed', () => {
   });
 });
 
-test('the reader refuses HTML that starts inside open HTML', () => {
-  for (const [lines, inner] of [
-    [['<details>', '<summary>Old</summary>', '<!--', 'note', '-->', ...OLD], '<!--'],
-    [['<div>', '<pre>', 'a', '</pre>', ...OLD], '<pre>'],
-    [['<div>', '<!--', '', 'note', '-->', '', ...OLD], '<!--'],
-    [['<details>', '<pre>', '', ...OLD, '', '</pre>', '</details>', '', ...LIVE], '<pre>'],
-  ]) {
-    assert.deepEqual(readWorkflowBlock(body(...lines)), {
-      problem: `The line "${inner}" follows HTML without a blank line.`,
-    });
-    assert.equal(readSection(body(...lines), 'Workflow'), null);
-  }
-  const hidden = ['<div>', '<!--', '', '-->', '', '## A', '', 'Old.', '', '</div>', ''];
-  assert.equal(readSection([...hidden, '## A', '', 'Live.'].join('\n'), 'A'), null);
-  assert.deepEqual(readWorkflowBlock(body('<pre>', '<!--', '</pre>', ...LIVE, '-->')), {
-    problem: 'The line "<!--" leaves HTML open.',
-  });
-});
-
-test('the reader refuses raw HTML with the closing tag of another kind', () => {
-  for (const [lines, line] of [
-    [['<pre>', '</script>', '## Rollback', '</pre>', ...LIVE], '</script>'],
-    [['<pre>', '</script>', ...OLD, '</pre>', '', ...LIVE], '</script>'],
-    [['<pre>', '<style>a{}</style>', ...OLD, '</pre>', '', ...LIVE], '<style>a{}</style>'],
-    [['<script></TEXTAREA>', ...OLD, '</script>', '', ...LIVE], '<script></TEXTAREA>'],
-  ]) {
-    assert.deepEqual(readWorkflowBlock(body(...lines)), {
-      problem: `The line "${line}" has a closing tag that does not match the open HTML.`,
-    });
-    assert.equal(readSection(body(...lines), 'Workflow'), null);
-  }
-  const example = body('<!-- </pre>', '</pre> -->', '', ...LIVE);
-  assert.deepEqual(readWorkflowBlock(example), { yaml: 'live: 1' });
-});
-
 test('the reader refuses a heading in another form that could change the section', () => {
   const rule = ' If the dashes are meant as a line, leave a blank line above them.';
   for (const [heading, plain, hint = ''] of [
@@ -482,7 +526,11 @@ test('the reader refuses a heading in another form that could change the section
     [['- > Example', '  > ---'], '## Example', rule],
     [['- a', '---'], '## a', rule],
     [['> a', '---'], '## a', rule],
-    [['<!-- a -->', '---'], '## <!-- a -->', rule],
+    [['Old example', '* ', '---'], '## * ', rule],
+    [['Old example', '+ ', '==='], '# + '],
+    [['Old example', '2. ', '---'], '## 2. ', rule],
+    [['\u00a0', '---'], '## \u00a0', rule],
+    [['> Old', '> * ', '> ---'], '## > * ', rule],
     [['> Example', '> ==='], '# Example'],
     [['Example', '='], '# Example'],
     [['  ## Example'], '## Example'],
@@ -501,9 +549,14 @@ test('the reader refuses a heading in another form that could change the section
   assert.deepEqual(readWorkflowBlock(`Intro\n---\n\n${body('Text.', '', '---', '', ...LIVE)}`), {
     yaml: 'live: 1',
   });
-  assert.deepEqual(readWorkflowBlock(body('> Text.', '>', '> ---', '', ...LIVE)), {
-    yaml: 'live: 1',
-  });
+  for (const lines of [
+    ['> Text.', '>', '> ---'],
+    ['Text.', '- - -'],
+    ['1. Yes', '2. -', '3. No'],
+    ['> a', '- ---'],
+  ]) {
+    assert.deepEqual(readWorkflowBlock(body(...lines, '', ...LIVE)), { yaml: 'live: 1' });
+  }
 });
 
 test('the reader refuses a carriage return without a line feed', () => {
@@ -518,9 +571,12 @@ test('only a matching fence closes a code block', () => {
       yaml: `a: |\n${inner}\nb: 1`,
     });
   }
-  assert.deepEqual(readWorkflowBlock(body('```sh\u2028', ...OLD.slice(0, 2), '```', '', ...LIVE)), {
-    yaml: 'live: 1',
-  });
+  assert.deepEqual(
+    readWorkflowBlock(body('```sh \u2028', ...OLD.slice(0, 2), '```', '', ...LIVE)),
+    {
+      yaml: 'live: 1',
+    },
+  );
 });
 
 test('the reader refuses an indented code block that a list could end early', () => {

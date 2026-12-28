@@ -3,37 +3,25 @@
  * Reads the Markdown body of a workflow spec: its sections and the one YAML block under
  * "## Workflow". Returns text; the caller parses the YAML.
  *
- * This is not a Markdown parser. It reads plain headings and code blocks, and refuses what may look
- * different on the page: a code block behind a list or quote marker, HTML that stays open or touches
- * a heading or code block, a lone carriage return, an underlined, indented or quoted heading at the
- * edge of the section, and a second block that could be the workflow.
+ * This is not a Markdown parser. It accepts plain Markdown: a wanted heading written exactly as
+ * "## Name", other headings at the start of their line, code blocks on lines of their own, and no
+ * line that starts with HTML outside them. Beside the workflow, a code block needs a plain label.
  */
 
 /** The marker of a quote or a list item. */
 const MARKER = String.raw`(?:>|(?:[-*+]|\d{1,9}[.)])(?=[ \t]))[ \t]*`;
 const HEADING = new RegExp(`^( {0,3}|[ \\t]*(?:${MARKER})+)(#{1,6})(?:[ \\t]+(.*))?$`, 'su');
-const UNDERLINE = new RegExp(`^(?: {0,3}|[ \\t]*(?:${MARKER})+)(=+|-+)[ \\t]*$`, 'u');
+const UNDERLINE = /^(?: {0,3}|[ \t]*>[ \t>]*)(=+|-+)[ \t]*$/u;
 const LEADING_MARKERS = new RegExp(`^[ \\t]*(?:${MARKER})*`, 'u');
 const FENCE = new RegExp(`^([ \\t]*)((?:${MARKER})*)(\`{3,}|~{3,})(.*)$`, 'su');
 const CLOSING_FENCE = /^([ \t]*)(`{3,}|~{3,})[ \t]*$/u;
-const HTML_LINE = new RegExp(`^[ \\t]*(?:${MARKER})*</?[a-z][a-z0-9-]*(?:[\\s/>]|$)`, 'iu');
+const HTML = new RegExp(
+  `^[ \\t]*(?:${MARKER})*<(?:[!?]|/?[a-z][a-z0-9-]*(?:[\\s/>]|$))|<!--`,
+  'iu',
+);
 const BLANK = /^[ \t]*$/u;
-const RAW_TAGS = ['pre', 'script', 'style', 'textarea'];
-/**
- * HTML that hides its content or shows it as raw text, also across blank lines. It is skipped when
- * its first line has the form in `skips`, and refused otherwise.
- */
-const RAW_HTML = [
-  { opens: /<!--/u, closes: '-->', skips: /^<!--/u },
-  ...RAW_TAGS.map((tag) => ({
-    opens: new RegExp(`<${tag}(?=[\\s/>]|$)`, 'u'),
-    closes: `</${tag}>`,
-    skips: new RegExp(`^<${tag}(?:[ \\t>]|$)`, 'u'),
-  })),
-  { opens: /<\?/u, closes: '?>' },
-  { opens: /<!\[cdata\[/u, closes: ']]>' },
-  { opens: /<![a-z]/u, closes: '>' },
-];
+const QUOTED_BLANK = /^[ \t>]*$/u;
+const PLAIN_LABEL = /^[a-z0-9+#._-]+(?:[ \t]|$)/iu;
 
 /** A code block that opens on this line, or null. */
 function openFence(line) {
@@ -63,69 +51,37 @@ function openFence(line) {
   };
 }
 
-/** Markdown ends a raw tag at the closing tag of any of them, a browser only at its own. */
-function mismatchedClose(line, closes) {
-  const text = line.toLowerCase();
-  const others = RAW_TAGS.map((tag) => `</${tag}>`).filter((close) => close !== closes);
-  if (closes === '-->' || !others.some((close) => text.includes(close))) return null;
-  return { problem: `The line "${line}" has a closing tag that does not match the open HTML.` };
-}
-
-/** Raw HTML that is still open at the end of this line, or null. */
-function openRawHtml(line) {
-  const text = line.toLowerCase();
-  for (const { opens, closes, skips } of RAW_HTML) {
-    const close = text.lastIndexOf(closes);
-    const start = text.slice(close + 1).search(opens);
-    if (start < 0) continue;
-    if (close >= 0 || !skips?.test(text))
-      return { problem: `The line "${line}" leaves HTML open.` };
-    const mismatch = mismatchedClose(line, closes);
-    if (mismatch) return mismatch;
-    return {
-      unclosed: `The HTML that starts at "${line}" is never closed.`,
-      closesAt(last) {
-        const closed = last.toLowerCase().includes(closes);
-        if (closes === '-->' && !closed) return false;
-        const nested = openRawHtml(last) && { problem: `The line "${last}" leaves HTML open.` };
-        return mismatchedClose(last, closes) ?? nested ?? closed;
-      },
-    };
-  }
-  return null;
-}
-
-/** The heading on this line, or null. `plain` is false for a form that a list or quote can change. */
-function headingAt(line, above) {
+/** The heading on this line, or null. `source` is null for a form that a list or quote can change. */
+function headingAt(line, paragraph) {
   const [, prefix, hashes, text = ''] = HEADING.exec(line) ?? [];
   if (hashes) {
+    const source = prefix ? null : line.replace(/(?<![ \t])[ \t]+$/u, '');
     const title = text.replace(/(?:^|[ \t]+)#+[ \t]*$/u, '').trim();
-    return { level: hashes.length, title, plain: !prefix };
+    return { level: hashes.length, titles: [title], source, hint: '' };
   }
-  const title = above.replace(LEADING_MARKERS, '').trim();
-  if (!title || !UNDERLINE.test(line)) return null;
-  const level = line.includes('=') ? 1 : 2;
-  const hint =
-    level === 2 ? ' If the dashes are meant as a line, leave a blank line above them.' : '';
-  return { level, title, plain: false, hint };
+  const above = paragraph.at(-1);
+  if (!above || !UNDERLINE.test(line)) return null;
+  const title = above.replace(LEADING_MARKERS, '').trim() || above;
+  const isRule = !line.includes('=');
+  return {
+    level: isRule ? 2 : 1,
+    titles: [title, paragraph.join(' ')],
+    source: null,
+    hint: isRule ? ' If the dashes are meant as a line, leave a blank line above them.' : '',
+  };
 }
 
-/** What begins on this line outside a code block: a code block, raw HTML, a heading or text. */
-function startAt(line, above, inHtml) {
+/** What begins on this line outside a code block, and the text above the next line. */
+function startAt(line, paragraph) {
   const fence = openFence(line);
-  const open = fence ?? openRawHtml(line);
-  const heading = open ? null : headingAt(line, above);
-  const glued = inHtml && (open || heading);
-  const text = open || heading || BLANK.test(line) ? '' : line;
-  return {
-    problem:
-      open?.problem ?? (glued ? `The line "${line}" follows HTML without a blank line.` : null),
-    fence,
-    open,
-    heading,
-    text,
-    isHtml: text !== '' && (inHtml || HTML_LINE.test(text)),
-  };
+  if (fence) return { problem: fence.problem, fence, paragraph: [] };
+  if (HTML.test(line)) {
+    return { problem: `The line "${line}" has HTML; remove it or put it in a code block.` };
+  }
+  const heading = headingAt(line, paragraph);
+  if (heading || QUOTED_BLANK.test(line)) return { heading, paragraph: [] };
+  paragraph.push(line);
+  return { paragraph };
 }
 
 /** Finds headings and code blocks, up to the first line that it cannot be sure of. */
@@ -135,8 +91,7 @@ function scanLines(body) {
   const fences = [];
   const stop = (problem) => ({ lines, headings, fences, problem });
   let open = null;
-  let inHtml = false;
-  let above = '';
+  let paragraph = [];
   for (const [index, line] of lines.entries()) {
     if (open?.closesAt) {
       const closed = open.closesAt(line);
@@ -147,13 +102,12 @@ function scanLines(body) {
       }
       continue;
     }
-    const found = startAt(line, above, inHtml);
+    const found = startAt(line, paragraph);
     if (found.problem) return stop(found.problem);
     if (found.fence) fences.push(Object.assign(found.fence, { start: index }));
     if (found.heading) headings.push({ line: index, ...found.heading });
-    open = found.open;
-    above = found.text;
-    inHtml = found.isHtml;
+    open = found.fence;
+    paragraph = found.paragraph;
   }
   return stop(open?.unclosed);
 }
@@ -169,31 +123,59 @@ function scanMarkdown(body) {
   };
 }
 
-/** Line ranges of every level-two section with this heading, each with what makes it unsure. */
-function sectionRanges({ lines, headings, problem }, title) {
-  const unclear = (heading) =>
-    heading && !heading.plain
-      ? `Write the heading "${'#'.repeat(heading.level)} ${heading.title}" in this form, at the start of its line.${heading.hint ?? ''}`
-      : null;
-  return headings
-    .filter((heading) => heading.level === 2 && heading.title === title)
-    .map((heading) => {
-      const next = headings.find(({ line, level }) => line > heading.line && level <= 2);
-      return {
-        start: heading.line + 1,
-        end: next?.line ?? lines.length,
-        problem: unclear(heading) ?? (next ? unclear(next) : problem),
-      };
-    });
+/**
+ * Whether a heading may show the same words as the name. Only letters and digits count. An entity,
+ * and all that follows the text of a link, may stand for anything.
+ */
+function readsLike(title, name) {
+  const bare = (text) =>
+    text
+      .normalize('NFKC')
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N}]|\p{DI}/gu, '');
+  const [first, ...parts] = title
+    .replace(/<(?:"[^"]*"|'[^']*'|[^'"<>])*>/gu, '')
+    .replace(/(?:\][([]|\[\^).*/su, '&link;')
+    .split(/&#?\w+;/u)
+    .map(bare);
+  const words = bare(name);
+  const last = parts.pop();
+  if (last === undefined) return first === words;
+  let end = words.startsWith(first) ? first.length : Number.POSITIVE_INFINITY;
+  for (const part of parts) {
+    const start = words.indexOf(part, end);
+    end = start < 0 ? Number.POSITIVE_INFINITY : start + part.length;
+  }
+  return words.endsWith(last) && end + last.length <= words.length;
+}
+
+/** The lines of the section with this heading, or what makes them unsure. */
+function findSection({ lines, headings, problem }, name) {
+  const form = `## ${name}`;
+  const rewrite = (text, { hint }) => ({
+    problem: `Write the heading "${text}" in this form, at the start of its line.${hint}`,
+  });
+  const main = headings.filter(({ level }) => level <= 2);
+  const other = main.find(
+    ({ source, titles }) => source !== form && titles.some((title) => readsLike(title, name)),
+  );
+  if (other) return rewrite(form, other);
+  const found = main.filter(({ source }) => source === form);
+  if (found.length === 0) return { problem: problem ?? `There is no "${form}" section.` };
+  const [{ line }] = found;
+  const next = main.find((heading) => heading.line > line);
+  if (next && !next.source) return rewrite(`${'#'.repeat(next.level)} ${next.titles[0]}`, next);
+  if (!next && problem) return { problem };
+  return { start: line + 1, end: next?.line ?? lines.length, count: found.length };
 }
 
 /** @type {typeof import('./workflow-contracts.d.mts').readSection} */
 export function readSection(body, heading) {
   const document = scanMarkdown(body);
-  const [range] = sectionRanges(document, heading);
-  if (!range || range.problem) return null;
+  const { start, end, problem } = findSection(document, heading);
+  if (problem) return null;
   return document.lines
-    .slice(range.start, range.end)
+    .slice(start, end)
     .join('\n')
     .replace(/^(?:[ \t]*\n)+/u, '')
     .trimEnd();
@@ -202,27 +184,17 @@ export function readSection(body, heading) {
 /** @type {typeof import('./workflow-contracts.d.mts').readWorkflowBlock} */
 export function readWorkflowBlock(body) {
   const document = scanMarkdown(body);
-  if (document.problem) return { problem: document.problem };
-  const sections = sectionRanges(document, 'Workflow');
-  const unsure = sections.find((section) => section.problem);
-  if (unsure) return { problem: unsure.problem };
-  if (sections.length !== 1) {
-    return {
-      problem:
-        sections.length === 0
-          ? 'There is no "## Workflow" section.'
-          : `There are ${sections.length} "## Workflow" sections; expected one.`,
-    };
-  }
-  const [{ start, end }] = sections;
-  const blocks = document.fences.filter(
-    ({ info, start: line }) => (!info || /ya?ml/iu.test(info)) && line >= start && line < end,
+  const { start, end, count, problem } = findSection(document, 'Workflow');
+  if (document.problem ?? problem) return { problem: document.problem ?? problem };
+  if (count > 1) return { problem: `There are ${count} "## Workflow" sections; expected one.` };
+  const [block, ...more] = document.fences.filter(
+    ({ info, start: line }) =>
+      (!PLAIN_LABEL.test(info) || /ya?ml/iu.test(info)) && line >= start && line < end,
   );
-  const [block] = blocks;
   const refuse = (what) => ({ problem: `The "## Workflow" section has ${what}` });
   if (!block) return refuse('no yaml code block; expected one.');
-  if (blocks.length > 1) {
-    const openings = blocks.map(({ opening }) => `"${opening}"`).join(', ');
+  if (more.length > 0) {
+    const openings = [block, ...more].map(({ opening }) => `"${opening}"`).join(', ');
     return refuse(
       `more than one code block that could be the workflow: ${openings}. Label any other block, for example "\`\`\`text".`,
     );
