@@ -38,11 +38,11 @@ async function setPinned(page: Page, panel: Panel, pinned: boolean): Promise<voi
 }
 
 /** Pins exactly these panels; false when they leave no room for the table, which then has no header. */
-async function pinWithTable(page: Page, pinned: readonly Panel[]): Promise<boolean> {
+async function pinWithTable(page: Page, pinned: readonly Panel[], wide = true): Promise<boolean> {
   for (const panel of ['navigation', 'sidebar'] as const)
     await setPinned(page, panel, pinned.includes(panel));
   const list = page.locator('.pc-list');
-  if (pinned.length === 0) {
+  if (wide && pinned.length === 0) {
     await expect(list).toHaveAttribute('data-list-layout', 'desktop');
     return true;
   }
@@ -119,6 +119,13 @@ function rowsAboveHeader(page: Page): Promise<string[]> {
       }
     return [...found];
   });
+}
+
+/** A stream that ends at once is a lost connection to the file watcher. */
+async function loseLiveUpdates(page: Page): Promise<void> {
+  await page.route('**/api/planning/events*', (route) =>
+    route.fulfill({ status: 200, contentType: 'text/event-stream', body: '' }),
+  );
 }
 
 /** The List header stays clear of the floating controls however far the List is scrolled. */
@@ -223,10 +230,7 @@ export function registerListHeaderBrowserTests(openFixture: OpenFixture): void {
     }) => {
       test.setTimeout(120_000);
       await page.setViewportSize(view);
-      // A stream that ends at once is a lost connection to the file watcher.
-      await page.route('**/api/planning/events*', (route) =>
-        route.fulfill({ status: 200, contentType: 'text/event-stream', body: '' }),
-      );
+      await loseLiveUpdates(page);
       const theme = view.width === 1440 ? 'light' : 'dark';
       const notice = page.locator('.pc-plane-banner');
       const retry = notice.getByRole('button', { name: 'Retry read' });
@@ -253,5 +257,33 @@ export function registerListHeaderBrowserTests(openFixture: OpenFixture): void {
           expect(await overlappingChrome(notice)).toEqual([]);
           expect(await coveredPoints(retry)).toEqual([]);
         });
+    });
+
+  for (const view of [...VIEWS, { width: 768, height: 1024 }, { width: 600, height: 960 }])
+    test(`shows the whole Retry button after a failed read at ${view.width}`, async ({ page }) => {
+      await page.setViewportSize(view);
+      await loseLiveUpdates(page);
+      await openFixture(page, '#/list', { planningScenario: 'long-list' });
+      const notice = page.locator('.pc-plane-banner');
+      const retry = notice.getByRole('button', { name: 'Retry read' });
+      const cut: string[] = [];
+      const check = async (state: string) => {
+        for (const pinned of [[], ['navigation'], ['sidebar']] as const) {
+          await pinWithTable(page, pinned, view.width >= 1024);
+          const name = `${state}, pinned ${pinned.join() || 'none'}`;
+          for (const point of await coveredPoints(retry)) cut.push(`${name}: ${point}`);
+          await scrollTo(page, 1);
+          const last = page.locator('.pc-list [data-keyboard-item]').last();
+          for (const point of await coveredPoints(last)) cut.push(`${name}, last row: ${point}`);
+        }
+      };
+      await expect(retry).toBeVisible();
+      await check('paused');
+      await page.route('**/api/planning/graph*', (route) => route.abort());
+      await retry.click();
+      await expect(notice).toContainText('The dashboard read failed');
+      await expect(retry).toBeEnabled();
+      await check('failed');
+      expect(cut).toEqual([]);
     });
 }

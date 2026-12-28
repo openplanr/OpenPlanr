@@ -21,13 +21,14 @@
 .pc-shell[data-shell-layout="floating"] .pc-shell__scroll {
   --pc-gutter: 24px;
   --pc-chrome-inset: 64px;
+  --pc-chrome-end: 64px;
   padding: var(--pc-chrome-inset) calc(var(--pc-pinned-right, 0px) + var(--pc-gutter))
-    var(--pc-chrome-end, var(--pc-chrome-inset)) calc(var(--pc-pinned-left, 0px) + var(--pc-gutter));
-  scroll-padding-block: var(--pc-chrome-inset) var(--pc-chrome-end, var(--pc-chrome-inset));
+    var(--pc-chrome-end) calc(var(--pc-pinned-left, 0px) + var(--pc-gutter));
+  scroll-padding-block: var(--pc-chrome-inset) var(--pc-chrome-end);
 }
-/* The end of the page scrolls clear of the notice. */
-.pc-plane-banner + .pc-shell__scroll {
-  --pc-chrome-end: 312px;
+/* The end of the page scrolls clear of the notice, which is taller in a narrow window. */
+.pc-shell .pc-plane-banner + .pc-shell__scroll {
+  --pc-chrome-end: max(392px, 1096px - 100vw);
 }
 @media (max-width: 899px) {
   .pc-shell[data-shell-layout="floating"] .pc-shell__scroll {
@@ -51,7 +52,7 @@
     2 *
     var(--pc-gutter)
   );
-  max-height: 240px;
+  max-height: 75%;
 }
 
 .pc-shell__scrollbar-probe {
