@@ -709,6 +709,10 @@ describe('shared Planning artifact detail', () => {
     expect(boardSelectionItems(story)).toEqual([]);
     expect(screen.queryByRole('region', { name: 'Selected items' })).toBeNull();
     fireEvent.keyDown(document, { key: 'Escape' });
+    expect(chip.dataset.selected).toBeUndefined();
+    fireEvent.click(step, { detail: 1 });
+    expect(screen.getByRole('region', { name: 'Selected items' })).toBeTruthy();
+    fireEvent.keyDown(document, { key: 'Escape' });
     expect(screen.queryByRole('region', { name: 'Selected items' })).toBeNull();
     fireEvent.doubleClick(step);
     expect(window.location.hash).toBe(planningDetailHref(consumer));

@@ -25,15 +25,15 @@ describe('planningDecision', () => {
     ['Rejected', 'Rejected', '', 'addressed'],
     ['deprecated', 'Deprecated', '', 'addressed'],
     ['**Accepted**', 'Accepted', '', 'done'],
-    ['Accepted by the owner', 'Accepted', 'by the owner', 'done'],
-    ['Superseded by ADR-009', 'Superseded', 'by ADR-009', 'addressed'],
+    ['Accepted by a made-up team', 'Accepted', 'by a made-up team', 'done'],
+    ['Superseded by ADR-903', 'Superseded', 'by ADR-903', 'addressed'],
     [
-      'Accepted; superseded in part by ADR-014 and ADR-022',
+      'Accepted; superseded in part by ADR-901 and ADR-902',
       'Accepted',
-      'superseded in part by ADR-014 and ADR-022',
+      'superseded in part by ADR-901 and ADR-902',
       'done',
     ],
-    ['Superseded in part by ADR-009', 'Superseded in part', 'by ADR-009', 'addressed'],
+    ['Superseded in part by ADR-903', 'Superseded in part', 'by ADR-903', 'addressed'],
     ['Accepted in principle; waiting', 'Accepted in principle', 'waiting', 'done'],
   ])('reads %j', (status, label, note, tone) => {
     expect(read(status)).toEqual({ label, note, tone });
@@ -41,7 +41,7 @@ describe('planningDecision', () => {
 
   it.each([
     ['Parked until spring', 'Parked until spring'],
-    ['Strategy superseded by ADR-022', 'Strategy superseded by ADR-022'],
+    ['Blue paint superseded by ADR-902', 'Blue paint superseded by ADR-902'],
     ['accepted-ish', 'accepted-ish'],
     [3, '3'],
   ])('shows the unknown status %j as authored', (status, note) => {
@@ -59,11 +59,11 @@ describe('planningDecision', () => {
 
 describe('ADR status in item surfaces', () => {
   const adr: PlanningModelNode = {
-    id: 'ADR-001',
+    id: 'ADR-904',
     type: 'adr',
     title: 'Recorded decision',
     status: 'outstanding',
-    frontmatter: { status: 'Accepted; superseded in part by ADR-002' },
+    frontmatter: { status: 'Accepted; superseded in part by ADR-905' },
   };
   const task: PlanningModelNode = {
     id: 'T-001',
@@ -87,7 +87,7 @@ describe('ADR status in item surfaces', () => {
     };
     expect(planningInspectorSnapshot(adr)).toMatchObject(shown);
     const index = buildDashboardSearchIndex({ planningNodes: [adr, task] });
-    expect(queryDashboardSearchIndex(index, 'ADR-001')[0]).toMatchObject(shown);
+    expect(queryDashboardSearchIndex(index, 'ADR-904')[0]).toMatchObject(shown);
     const graph = { nodes: [adr, task], edges: [] };
     const [drawn] = selectFocusedGraph(graph, {
       lens: 'project',
@@ -118,7 +118,7 @@ describe('ADR status in item surfaces', () => {
 
   it('says that an item without a command has none', () => {
     expect(nextStep(adr, [])).toEqual({
-      sentence: 'Read ADR-001 here. There is no command to run for it.',
+      sentence: 'Read ADR-904 here. There is no command to run for it.',
       command: null,
     });
   });
