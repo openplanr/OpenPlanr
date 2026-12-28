@@ -71,6 +71,7 @@ test('all 180 schemas and 12 registries preserve exact source bytes and modes', 
     'v1.23.0',
     'v1.24.0',
     'v1.25.0',
+    'v1.26.0',
   ]);
   const schemas = walk(join(protocol, 'schemas')).filter(
     ({ key }) => !additiveVersions.has(key.split('/')[0]) && key.endsWith('.json'),
@@ -171,6 +172,7 @@ test('generation check is deterministic and package exports are explicit', () =>
     './planning-contracts',
     './registries',
     './task-contracts',
+    './workflow-contracts',
     './schemas/*',
     './registry/*',
     './registries/*',
@@ -183,6 +185,7 @@ test('generation check is deterministic and package exports are explicit', () =>
     'src/json-schema.mjs',
     'src/registries.mjs',
     'src/browser-contracts.mjs',
+    'src/workflow-contracts.mjs',
   ]) {
     assert.doesNotMatch(
       readFileSync(join(protocol, path), 'utf8'),

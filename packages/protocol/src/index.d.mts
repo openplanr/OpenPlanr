@@ -39,3 +39,4 @@ export {
   versionedDiagramReviewBundleDigest,
 } from './studio-presentation-contracts.mjs';
 export * from './task-contracts.mjs';
+export * from './workflow-contracts.mjs';

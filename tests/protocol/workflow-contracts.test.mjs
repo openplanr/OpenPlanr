@@ -1,0 +1,301 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {
+  resolveProtocolSchema,
+  validateProtocolArtifact,
+} from '../../packages/protocol/src/contracts.mjs';
+import { readSection, readWorkflowBlock } from '../../packages/protocol/src/workflow-contracts.mjs';
+
+const options = { protocolVersion: '1.26.0' };
+const problems = (kind, value) =>
+  validateProtocolArtifact(kind, value, options).map(({ path, rule }) => `${path} ${rule}`);
+const frontmatter = () => ({
+  id: 'SPEC-001',
+  title: 'Water the plants',
+  slug: 'water-the-plants',
+  schemaVersion: '1.26.0',
+  profile: 'workflow',
+  created: '2031-04-01',
+  updated: '2031-04-01',
+});
+const definition = () => ({
+  trigger: {
+    kind: 'schedule',
+    when: 'Every Monday.',
+    startedBy: 'owner',
+    runKey: { describe: 'The week, for example 2031-w14.', pattern: '^[0-9]{4}-w[0-9]{2}$' },
+  },
+  corrections: {
+    rejected: { do: 'Start again.' },
+    stopped: { do: 'Start again.' },
+    failed: { ask: 'owner', question: 'What went wrong?' },
+    wrong: { ask: 'owner', question: 'What has to be repeated?' },
+  },
+  people: { owner: { kind: 'person', name: 'Robin Example' }, runner: { kind: 'agent' } },
+  systems: {
+    shop: {
+      allow: ['read', 'act'],
+      signIn: true,
+      access: { check: 'The basket opens.', fixedBy: 'owner' },
+      section: 'Shop',
+    },
+  },
+  inputs: {
+    stock: {
+      from: { system: 'shop' },
+      due: 'Monday morning.',
+      missing: { ask: 'owner', question: 'What is left?' },
+      late: { do: 'Wait.' },
+      doubtful: { ask: 'owner', question: 'Is this right?' },
+      empty: 'cannot-happen',
+    },
+    size: { from: { fixed: 'Two bags.' } },
+    wishes: { from: { person: 'owner' } },
+  },
+  steps: {
+    'write-list': { kind: 'prepare', does: 'Write the list.', owner: 'runner', leaves: ['list'] },
+    'approve-list': {
+      kind: 'approval',
+      does: 'Decide whether the list is ordered.',
+      owner: 'owner',
+      after: ['write-list'],
+      needs: ['list'],
+      changes: 'write-list',
+      shown: ['The list'],
+      phrase: 'order {key}',
+      refused: 'close',
+      silence: 'Wait.',
+    },
+    order: {
+      kind: 'act',
+      does: 'Order the list.',
+      owner: 'owner',
+      uses: ['shop'],
+      after: [{ step: 'approve-list', answer: 'approved' }],
+      needs: ['list'],
+      alreadyDone: 'The shop shows the order.',
+      rehearsal: 'Leave the basket open.',
+    },
+    'file-list': {
+      kind: 'prepare',
+      does: 'File the list.',
+      owner: 'runner',
+      after: ['order'],
+      optional: true,
+    },
+  },
+});
+/** The definition after one edit. */
+function edited(edit) {
+  const value = definition();
+  edit(value);
+  return problems('workflow-definition', value);
+}
+
+test('both workflow contracts are registered with their identities', () => {
+  for (const kind of ['workflow-spec', 'workflow-definition']) {
+    const { schema } = resolveProtocolSchema(kind, options);
+    assert.equal(schema.$id, `https://openplanr.dev/schemas/v1.26.0/${kind}.schema.json`);
+    assert.deepEqual(schema['x-openplanr-contract'], { id: kind, version: '1.26.0' });
+  }
+});
+
+test('workflow frontmatter is closed and requires every field', () => {
+  assert.deepEqual(problems('workflow-spec', frontmatter()), []);
+  for (const key of Object.keys(frontmatter())) {
+    const { [key]: _, ...without } = frontmatter();
+    assert.deepEqual(problems('workflow-spec', without), ['$ required'], key);
+  }
+  for (const [key, value, expected] of [
+    ['id', 'SPEC-1', '$.id pattern'],
+    ['id', 'FEAT-001', '$.id pattern'],
+    ['title', ' ', '$.title pattern'],
+    ['slug', 'Water', '$.slug pattern'],
+    ['schemaVersion', '1.7.0', '$.schemaVersion const'],
+    ['profile', 'software', '$.profile const'],
+    ['po', '', '$ additionalProperties'],
+    ['milestone', 'One', '$ additionalProperties'],
+    ['status', 'pending', '$ additionalProperties'],
+  ]) {
+    assert.deepEqual(problems('workflow-spec', { ...frontmatter(), [key]: value }), [expected]);
+  }
+});
+
+test('a complete definition is accepted and an unknown key is refused at each level', () => {
+  assert.deepEqual(
+    edited(() => {}),
+    [],
+  );
+  const levels = {
+    $: (value) => value,
+    '$.trigger': (value) => value.trigger,
+    '$.trigger.runKey': (value) => value.trigger.runKey,
+    '$.corrections': (value) => value.corrections,
+    '$.people.owner': (value) => value.people.owner,
+    '$.systems.shop': (value) => value.systems.shop,
+    '$.systems.shop.access': (value) => value.systems.shop.access,
+    '$.inputs.stock': (value) => value.inputs.stock,
+    '$.steps.write-list': (value) => value.steps['write-list'],
+    '$.steps.approve-list': (value) => value.steps['approve-list'],
+    '$.steps.order': (value) => value.steps.order,
+  };
+  for (const [path, at] of Object.entries(levels)) {
+    assert.deepEqual(
+      edited((value) => {
+        at(value).extra = 'text';
+      }),
+      [`${path} additionalProperties`],
+    );
+  }
+  const choices = {
+    '$.corrections.failed': (value) => value.corrections.failed,
+    '$.inputs.stock.from': (value) => value.inputs.stock.from,
+    '$.inputs.stock.late': (value) => value.inputs.stock.late,
+    '$.steps.order.after[0]': (value) => value.steps.order.after[0],
+  };
+  for (const [path, at] of Object.entries(choices)) {
+    assert.deepEqual(
+      edited((value) => {
+        at(value).extra = 'text';
+      }),
+      [`${path} oneOf`],
+    );
+  }
+});
+
+test('parts that a checker names by step or input are optional in the schema', () => {
+  assert.deepEqual(
+    edited((value) => {
+      delete value.trigger.startedBy;
+      value.corrections = {};
+      value.systems.shop = { allow: ['read'], section: 'Shop' };
+      value.inputs.stock = {};
+      value.inputs.size.late = { ask: 'owner' };
+      for (const [id, { kind, does }] of Object.entries(value.steps))
+        value.steps[id] = { kind, does };
+    }),
+    [],
+  );
+});
+
+test('parts that no later rule reads are required by the schema', () => {
+  for (const [path, remove] of [
+    ...Object.keys(definition()).map((key) => ['$', (value) => delete value[key]]),
+    ['$.trigger', (value) => delete value.trigger.kind],
+    ['$.trigger', (value) => delete value.trigger.when],
+    ['$.trigger', (value) => delete value.trigger.runKey],
+    ['$.trigger.runKey', (value) => delete value.trigger.runKey.describe],
+    ['$.people.owner', (value) => delete value.people.owner.kind],
+    ['$.systems.shop', (value) => delete value.systems.shop.allow],
+    ['$.systems.shop', (value) => delete value.systems.shop.section],
+    ['$.steps.order', (value) => delete value.steps.order.kind],
+    ['$.steps.order', (value) => delete value.steps.order.does],
+  ]) {
+    assert.deepEqual(edited(remove), [`${path} required`]);
+  }
+  assert.deepEqual(
+    edited((value) => {
+      value.steps = {};
+    }),
+    ['$.steps not'],
+  );
+});
+
+test('value lists and entry ids are fixed', () => {
+  for (const [edit, expected] of [
+    [(value) => (value.trigger.kind = 'timer'), '$.trigger.kind enum'],
+    [(value) => (value.trigger.runKey.kind = 'period'), '$.trigger.runKey additionalProperties'],
+    [(value) => (value.people.owner.kind = 'team'), '$.people.owner.kind enum'],
+    [(value) => (value.systems.shop.allow = ['approval']), '$.systems.shop.allow[0] enum'],
+    [(value) => (value.systems.shop.allow = []), '$.systems.shop.allow minItems'],
+    [(value) => (value.inputs.stock.zero = { do: 'Wait.' }), '$.inputs.stock additionalProperties'],
+    [(value) => (value.corrections.wrong = 'cannot-happen'), '$.corrections.wrong oneOf'],
+    [(value) => (value.steps.order.kind = 'send'), '$.steps.order.kind enum'],
+    [(value) => (value.steps.order.after[0].answer = 'yes'), '$.steps.order.after[0] oneOf'],
+    [(value) => (value.steps['approve-list'].refused = true), '$.steps.approve-list.refused enum'],
+    [(value) => (value.steps['approve-list'].shown = []), '$.steps.approve-list.shown minItems'],
+    [(value) => (value.steps.Order = value.steps.order), '$.steps.Order pattern'],
+    [(value) => (value.people['2nd'] = { kind: 'person' }), '$.people.2nd pattern'],
+  ]) {
+    assert.deepEqual(edited(edit), [expected]);
+  }
+});
+
+test('a step refuses the fields of another kind', () => {
+  for (const [step, field, text] of [
+    ['write-list', 'alreadyDone', 'text'],
+    ['write-list', 'phrase', 'text'],
+    ['approve-list', 'rehearsal', 'text'],
+    ['order', 'changes', 'write-list'],
+    ['order', 'silence', 'text'],
+  ]) {
+    assert.deepEqual(
+      edited((value) => {
+        value.steps[step][field] = text;
+      }),
+      [`$.steps.${step}.${field} schema:false`],
+    );
+  }
+});
+
+const BLOCK = ['```yaml', '# A comment line, not a heading.', 'steps:', '  one: 1', '```'];
+const YAML = '# A comment line, not a heading.\nsteps:\n  one: 1';
+const body = (...lines) =>
+  ['## Context & Goal', '', '## Workflow', '', ...lines, '', '## Rollback', '', 'Undo it.'].join(
+    '\n',
+  );
+
+test('the reader returns the whole block, comment lines included', () => {
+  assert.deepEqual(readWorkflowBlock(body('Some words.', '', ...BLOCK)), { yaml: YAML });
+  assert.deepEqual(readWorkflowBlock(body(...BLOCK).replaceAll('\n', '\r\n')), { yaml: YAML });
+  assert.deepEqual(readWorkflowBlock(body('### Steps', '', ...BLOCK)), { yaml: YAML });
+  assert.deepEqual(readWorkflowBlock(body('~~~~ yaml', 'a: |', '  ```', '  ~~~', '~~~~~')), {
+    yaml: 'a: |\n  ```\n  ~~~',
+  });
+  assert.deepEqual(readWorkflowBlock(body('  ```yaml', '  a:', '    b: 1', '  ```')), {
+    yaml: 'a:\n  b: 1',
+  });
+});
+
+test('the reader refuses a section without a block and one with two', () => {
+  assert.deepEqual(readWorkflowBlock(body('No block.')), {
+    problem: 'The "## Workflow" section has no yaml code block; expected one.',
+  });
+  assert.deepEqual(readWorkflowBlock(body(...BLOCK, '', ...BLOCK)), {
+    problem: 'The "## Workflow" section has 2 yaml code blocks; expected one.',
+  });
+  assert.deepEqual(readWorkflowBlock(body('```json', '{}', '```')), {
+    problem: 'The "## Workflow" section has no yaml code block; expected one.',
+  });
+});
+
+test('the reader ignores examples in longer fences and blocks in other sections', () => {
+  const example = ['````markdown', '## Workflow', '', ...BLOCK, '## Rollback', '````'];
+  assert.deepEqual(readWorkflowBlock(body(...example, '', ...BLOCK)), { yaml: YAML });
+  assert.match(readWorkflowBlock(body(...example)).problem, /no yaml code block/u);
+  assert.deepEqual(readWorkflowBlock(`${body(...BLOCK)}\n\n${BLOCK.join('\n')}\n`), { yaml: YAML });
+});
+
+test('the reader names a missing section, a second one and an open fence', () => {
+  assert.deepEqual(readWorkflowBlock(BLOCK.join('\n')), {
+    problem: 'There is no "## Workflow" section.',
+  });
+  assert.deepEqual(readWorkflowBlock(`${body(...BLOCK)}\n${body(...BLOCK)}`), {
+    problem: 'There are 2 "## Workflow" sections; expected one.',
+  });
+  assert.deepEqual(readWorkflowBlock(body('```yaml', 'steps: {}')), {
+    problem: 'The code block that starts with "```yaml" is never closed.',
+  });
+});
+
+test('a section ends at the next heading outside a fence', () => {
+  const text = body(...BLOCK, '', '### Notes', '', 'Kept.');
+  assert.equal(readSection(text, 'Workflow'), [...BLOCK, '', '### Notes', '', 'Kept.'].join('\n'));
+  assert.equal(readSection(text, 'Rollback'), 'Undo it.');
+  assert.equal(readSection(text, 'Context & Goal'), '');
+  assert.equal(readSection(text, 'Notes'), null);
+  assert.equal(
+    readSection('## Rollback ##\n\n```not a fence``` text\n# Next', 'Rollback'),
+    '```not a fence``` text',
+  );
+});

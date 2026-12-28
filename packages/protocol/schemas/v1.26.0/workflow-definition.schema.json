@@ -1,0 +1,508 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://openplanr.dev/schemas/v1.26.0/workflow-definition.schema.json",
+  "x-openplanr-contract": {
+    "id": "workflow-definition",
+    "version": "1.26.0"
+  },
+  "title": "Workflow definition",
+  "description": "The YAML block under \"## Workflow\" in a workflow spec. The schema fixes shapes and value lists. Parts that an author can forget are optional here, so that a checker can name the step or input that lacks them.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "trigger",
+    "corrections",
+    "people",
+    "systems",
+    "inputs",
+    "steps"
+  ],
+  "properties": {
+    "trigger": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "when",
+        "runKey"
+      ],
+      "properties": {
+        "kind": {
+          "enum": [
+            "schedule",
+            "event",
+            "person"
+          ]
+        },
+        "when": {
+          "$ref": "#/$defs/text"
+        },
+        "startedBy": {
+          "description": "The person who starts a run.",
+          "$ref": "#/$defs/id"
+        },
+        "runKey": {
+          "description": "Tells two runs apart.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "describe"
+          ],
+          "properties": {
+            "describe": {
+              "$ref": "#/$defs/text"
+            },
+            "pattern": {
+              "description": "Regular expression that a run key has to match.",
+              "$ref": "#/$defs/text"
+            }
+          }
+        }
+      }
+    },
+    "corrections": {
+      "description": "What happens after a run that did not end well.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "properties": {
+        "rejected": {
+          "$ref": "#/$defs/answer"
+        },
+        "stopped": {
+          "$ref": "#/$defs/answer"
+        },
+        "failed": {
+          "$ref": "#/$defs/answer"
+        },
+        "wrong": {
+          "$ref": "#/$defs/answer"
+        }
+      }
+    },
+    "people": {
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/$defs/id"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/person"
+      }
+    },
+    "systems": {
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/$defs/id"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/system"
+      }
+    },
+    "inputs": {
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/$defs/id"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/input"
+      }
+    },
+    "steps": {
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/$defs/id"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/step"
+      },
+      "not": {
+        "maxProperties": 0
+      }
+    }
+  },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]*$"
+    },
+    "text": {
+      "type": "string",
+      "pattern": "\\S"
+    },
+    "answer": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "do"
+          ],
+          "properties": {
+            "do": {
+              "$ref": "#/$defs/text"
+            }
+          },
+          "title": "{ do: text }"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "ask"
+          ],
+          "properties": {
+            "ask": {
+              "$ref": "#/$defs/id"
+            },
+            "question": {
+              "$ref": "#/$defs/text"
+            }
+          },
+          "title": "{ ask: person, question: text }"
+        }
+      ]
+    },
+    "inputAnswer": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "do"
+          ],
+          "properties": {
+            "do": {
+              "$ref": "#/$defs/text"
+            }
+          },
+          "title": "{ do: text }"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "ask"
+          ],
+          "properties": {
+            "ask": {
+              "$ref": "#/$defs/id"
+            },
+            "question": {
+              "$ref": "#/$defs/text"
+            }
+          },
+          "title": "{ ask: person, question: text }"
+        },
+        {
+          "title": "cannot-happen",
+          "const": "cannot-happen"
+        }
+      ]
+    },
+    "person": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind"
+      ],
+      "properties": {
+        "kind": {
+          "enum": [
+            "person",
+            "agent"
+          ]
+        },
+        "name": {
+          "$ref": "#/$defs/text"
+        }
+      }
+    },
+    "system": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "allow",
+        "section"
+      ],
+      "properties": {
+        "allow": {
+          "description": "The kinds of step that may use the system.",
+          "type": "array",
+          "items": {
+            "enum": [
+              "read",
+              "prepare",
+              "act"
+            ]
+          },
+          "uniqueItems": true,
+          "minItems": 1
+        },
+        "signIn": {
+          "type": "boolean"
+        },
+        "access": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [],
+          "properties": {
+            "check": {
+              "description": "What shows that the sign-in works.",
+              "$ref": "#/$defs/text"
+            },
+            "fixedBy": {
+              "description": "The person who can repair the access.",
+              "$ref": "#/$defs/id"
+            }
+          }
+        },
+        "section": {
+          "description": "Heading in private/sources.md beside the spec, which holds accounts, addresses and filters.",
+          "$ref": "#/$defs/text"
+        }
+      }
+    },
+    "input": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "properties": {
+        "from": {
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "system"
+              ],
+              "properties": {
+                "system": {
+                  "$ref": "#/$defs/id"
+                }
+              },
+              "title": "{ system: id }"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "person"
+              ],
+              "properties": {
+                "person": {
+                  "$ref": "#/$defs/id"
+                }
+              },
+              "title": "{ person: id }"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "fixed"
+              ],
+              "properties": {
+                "fixed": {
+                  "$ref": "#/$defs/text"
+                }
+              },
+              "title": "{ fixed: text }"
+            }
+          ]
+        },
+        "due": {
+          "description": "When the input is expected. Nothing starts or changes when it passes.",
+          "$ref": "#/$defs/text"
+        },
+        "missing": {
+          "description": "The source gave no answer.",
+          "$ref": "#/$defs/inputAnswer"
+        },
+        "late": {
+          "description": "The input has not come by the time it is expected.",
+          "$ref": "#/$defs/inputAnswer"
+        },
+        "doubtful": {
+          "description": "The source answered, and the answer may be wrong.",
+          "$ref": "#/$defs/inputAnswer"
+        },
+        "empty": {
+          "description": "The source answered, and the answer is nothing: an amount of zero, an empty list, nobody.",
+          "$ref": "#/$defs/inputAnswer"
+        }
+      }
+    },
+    "step": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "does"
+      ],
+      "properties": {
+        "kind": {
+          "description": "prepare includes a person's own work, such as an interview or a phone call. act changes something outside, for example sends, pays, publishes or deletes.",
+          "enum": [
+            "read",
+            "prepare",
+            "act",
+            "approval"
+          ]
+        },
+        "does": {
+          "$ref": "#/$defs/text"
+        },
+        "owner": {
+          "description": "Who does the step, or who decides at an approval stop.",
+          "$ref": "#/$defs/id"
+        },
+        "uses": {
+          "description": "Systems.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/id"
+          },
+          "uniqueItems": true
+        },
+        "needs": {
+          "description": "Inputs and results of earlier steps. On an approval stop: the step results that a yes covers. It holds every step result that the act step behind it needs.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/id"
+          },
+          "uniqueItems": true
+        },
+        "after": {
+          "description": "Steps that are done first. Behind an approval stop, the answer that leads here.",
+          "type": "array",
+          "items": {
+            "oneOf": [
+              {
+                "title": "step id",
+                "$ref": "#/$defs/id"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "step",
+                  "answer"
+                ],
+                "properties": {
+                  "step": {
+                    "$ref": "#/$defs/id"
+                  },
+                  "answer": {
+                    "enum": [
+                      "approved",
+                      "refused"
+                    ]
+                  }
+                },
+                "title": "{ step: id, answer: approved | refused }"
+              }
+            ]
+          },
+          "uniqueItems": true
+        },
+        "leaves": {
+          "description": "Names of the results.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/id"
+          },
+          "uniqueItems": true
+        },
+        "optional": {
+          "description": "A run can close while the step is open.",
+          "type": "boolean"
+        },
+        "alreadyDone": {
+          "description": "How to see whether the action already happened.",
+          "$ref": "#/$defs/text"
+        },
+        "rehearsal": {
+          "description": "What a rehearsal does instead.",
+          "$ref": "#/$defs/text"
+        },
+        "shown": {
+          "description": "What the person is shown.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/text"
+          },
+          "uniqueItems": true,
+          "minItems": 1
+        },
+        "phrase": {
+          "description": "The words of a yes. {key} stands for the run key.",
+          "$ref": "#/$defs/text"
+        },
+        "refused": {
+          "description": "Whether a no closes the run or leads to another step.",
+          "enum": [
+            "close",
+            "continue"
+          ]
+        },
+        "silence": {
+          "description": "What happens while the person does not answer.",
+          "$ref": "#/$defs/text"
+        },
+        "changes": {
+          "description": "The earlier read or prepare step that the run goes back to when the person asks for changes.",
+          "$ref": "#/$defs/id"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "enum": [
+                  "read",
+                  "prepare",
+                  "approval"
+                ]
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "alreadyDone": false,
+              "rehearsal": false
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "enum": [
+                  "read",
+                  "prepare",
+                  "act"
+                ]
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "shown": false,
+              "phrase": false,
+              "refused": false,
+              "silence": false,
+              "changes": false
+            }
+          }
+        }
+      ]
+    }
+  }
+}

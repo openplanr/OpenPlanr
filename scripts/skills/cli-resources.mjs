@@ -17,6 +17,11 @@ export const CLI_GENERATED_RESOURCES = Object.freeze([
       executable: false,
     },
     {
+      source: `packages/protocol/src/workflow-contracts.${extension}`,
+      destination: `packages/cli/lib/workflow-contracts.${extension}`,
+      executable: false,
+    },
+    {
       source: `packages/artifact/lib/artifact/internal/credential-writer.${extension}`,
       destination: `packages/cli/lib/credential-writer.${extension}`,
       executable: false,
@@ -29,6 +34,11 @@ export const CLI_GENERATED_RESOURCES = Object.freeze([
       executable: false,
     })),
   ),
+  ...['workflow-spec', 'workflow-definition'].map((kind) => ({
+    source: `packages/protocol/schemas/v1.26.0/${kind}.schema.json`,
+    destination: `packages/cli/lib/schemas/v1.26.0/${kind}.schema.json`,
+    executable: false,
+  })),
   {
     source: 'packages/protocol/schemas/v1.18.0/runtime-lock.schema.json',
     destination: 'packages/cli/lib/runtime-lock.schema.json',

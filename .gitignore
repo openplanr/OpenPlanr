@@ -148,6 +148,8 @@ release/
 /packages/cli/lib/json-schema.d.mts
 /packages/cli/lib/planning-contracts.mjs
 /packages/cli/lib/planning-contracts.d.mts
+/packages/cli/lib/workflow-contracts.mjs
+/packages/cli/lib/workflow-contracts.d.mts
 /packages/cli/lib/runtime-lock.schema.json
 /packages/cli/lib/schemas/
 

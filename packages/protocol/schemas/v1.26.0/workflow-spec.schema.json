@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://openplanr.dev/schemas/v1.26.0/workflow-spec.schema.json",
+  "x-openplanr-contract": {
+    "id": "workflow-spec",
+    "version": "1.26.0"
+  },
+  "title": "Workflow spec frontmatter",
+  "description": "Frontmatter of a spec that describes recurring work. It holds no status: approvals and runs say it, and a changed field would change the digest of an approved version.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "title",
+    "slug",
+    "schemaVersion",
+    "profile",
+    "created",
+    "updated"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^SPEC-\\d{3,}$"
+    },
+    "title": {
+      "type": "string",
+      "pattern": "\\S"
+    },
+    "slug": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+    },
+    "schemaVersion": {
+      "const": "1.26.0"
+    },
+    "profile": {
+      "const": "workflow"
+    },
+    "created": {
+      "type": "string",
+      "format": "date",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+    },
+    "updated": {
+      "type": "string",
+      "format": "date",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+    }
+  }
+}

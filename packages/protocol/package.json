@@ -127,6 +127,10 @@
     "./shape-library-contracts": {
       "types": "./src/shape-library-contracts.d.mts",
       "import": "./src/shape-library-contracts.mjs"
+    },
+    "./workflow-contracts": {
+      "types": "./src/workflow-contracts.d.mts",
+      "import": "./src/workflow-contracts.mjs"
     }
   },
   "files": [
