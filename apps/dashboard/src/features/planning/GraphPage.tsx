@@ -27,10 +27,10 @@ import {
   graphFocusIndex,
   initialGraphFocus,
   initialGraphLens,
+  projectGraphNode,
   retainGraphRevision,
   selectFocusedGraph,
 } from './graph-focus-model.js';
-import { planningStatus } from './planning-decision.js';
 import {
   inspectPlanningNode,
   useInspectorStore,
@@ -343,7 +343,10 @@ function FocusedWorkspace({
                 <strong>
                   {selected.id}: {selected.title}
                 </strong>
-                <ArtifactStatus {...planningStatus(selected)} />
+                <ArtifactStatus
+                  status={selected.status}
+                  {...projectGraphNode(selected).shownStatus}
+                />
                 <p>{graphBlockerReason(model.graph, selected.id)}</p>
                 <Button
                   variant="ghost"

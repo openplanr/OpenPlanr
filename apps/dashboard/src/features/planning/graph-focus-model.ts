@@ -4,6 +4,7 @@ import { planningShownStatus } from './planning-decision.js';
 import {
   type PlanningArtifactType,
   type PlanningModelGraph,
+  type PlanningModelNode,
   planningSpecOf,
 } from './planning-model.js';
 import { createStructuralIndex, type StructuralIndex } from './planning-structural-model.js';
@@ -118,6 +119,19 @@ function hasCycle(ids: ReadonlySet<string>, edges: readonly GraphEdge[]): boolea
   return queue.length !== ids.size;
 }
 
+/** The graph card of a planning item. */
+export function projectGraphNode(node: PlanningModelNode): GraphNode {
+  return {
+    id: node.id,
+    canonicalId: node.id,
+    type: node.type,
+    label: node.title,
+    status: node.status,
+    ...planningShownStatus(node),
+    blocked: node.status === 'blocked',
+  };
+}
+
 export function selectFocusedGraph(
   graph: PlanningModelGraph,
   options: GraphFocusOptions,
@@ -153,15 +167,7 @@ export function selectFocusedGraph(
     (node) => scope.has(node.id) && options.types.includes(node.type),
   );
   const ids = new Set(source.map((node) => node.id));
-  const nodes: GraphNode[] = source.map((node) => ({
-    id: node.id,
-    canonicalId: node.id,
-    type: node.type,
-    label: node.title,
-    status: node.status,
-    ...planningShownStatus(node),
-    blocked: node.status === 'blocked',
-  }));
+  const nodes = source.map(projectGraphNode);
   const edges = graph.edges.filter(
     (edge) =>
       ids.has(edge.from) &&
