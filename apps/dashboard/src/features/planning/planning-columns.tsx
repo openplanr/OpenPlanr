@@ -155,7 +155,7 @@ export const LIST_COLUMNS: readonly Column[] = [
   },
   {
     ...STATUS_COLUMN,
-    width: 132,
+    width: 148,
     sortable: true,
     render: (node) => <ArtifactStatus {...planningStatus(node)} variant="legend" />,
   },
@@ -211,7 +211,7 @@ export const LIST_COLUMNS: readonly Column[] = [
 const NARROW_WIDTHS: Readonly<Record<string, number | undefined>> = {
   id: 80,
   title: undefined,
-  status: 120,
+  status: 148,
   updated: 64,
 };
 

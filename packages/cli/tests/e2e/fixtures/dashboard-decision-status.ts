@@ -56,6 +56,12 @@ const RECORDS: readonly (Expected & { file: string })[] = [
     note: '',
     file: '# ADR-006: No decision\n\nText.\n',
   },
+  {
+    id: 'ADR-007',
+    label: 'Accepted in principle',
+    note: '',
+    file: '# ADR-007: Longest decision\n\n- Status: Accepted in principle\n',
+  },
 ];
 
 function runCli(project: string, ...args: string[]): string {
@@ -81,6 +87,7 @@ async function headerStatus(page: Page) {
 export function registerDecisionStatusBrowserTests(): void {
   for (const viewport of [
     { width: 1440, height: 900 },
+    { width: 768, height: 1024 },
     { width: 390, height: 844 },
   ])
     test(`shows each ADR's recorded decision in List, inspector and detail at ${viewport.width}`, async ({
@@ -127,18 +134,28 @@ export function registerDecisionStatusBrowserTests(): void {
           await page.goto(`${origin}/#/list`);
           const row = page.locator(`.pc-list [data-keyboard-item="${id}"]`);
           const list = await row.locator('.pc-artifact__label').innerText();
+          const clipped = await row
+            .locator('[data-column="status"]')
+            .evaluate((cell) => cell.scrollWidth > cell.clientWidth);
           await row.click();
           const inspector = await headerStatus(page);
           await page.goto(`${origin}/#/detail/${id}`);
           await expect(page.locator('h1')).toBeVisible();
           const detail = await headerStatus(page);
           const traces = await page.getByRole('heading', { name: 'Trace', exact: true }).count();
-          seen.push({ id, list, inspector, detail, traces });
+          seen.push({ id, list, clipped, inspector, detail, traces });
         }
         expect(seen).toEqual(
           RECORDS.map(({ id, label, note, blocker, traced }) => {
             const header = { chips: blocker ? [label, blocker] : [label], note };
-            return { id, list: label, inspector: header, detail: header, traces: traced ? 1 : 0 };
+            return {
+              id,
+              list: label,
+              clipped: false,
+              inspector: header,
+              detail: header,
+              traces: traced ? 1 : 0,
+            };
           }),
         );
       } finally {

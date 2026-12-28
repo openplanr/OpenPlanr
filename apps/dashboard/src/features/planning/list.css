@@ -282,7 +282,7 @@
 
 .pc-list .pc-table tr:not(.pc-table__spacer, .pc-table__group-header) {
   display: grid;
-  grid-template-columns: 40px 112px minmax(0, 1fr) 132px 96px 200px 88px;
+  grid-template-columns: 40px 112px minmax(0, 1fr) 148px 96px 200px 88px;
   align-items: center;
   box-sizing: border-box;
   height: 44px;
@@ -295,7 +295,7 @@
 }
 
 .pc-list[data-list-labels="hidden"] .pc-table tr:not(.pc-table__spacer, .pc-table__group-header) {
-  grid-template-columns: 40px 112px minmax(0, 1fr) 132px 96px 88px;
+  grid-template-columns: 40px 112px minmax(0, 1fr) 148px 96px 88px;
 }
 
 .pc-list .pc-table thead > tr:first-child {
@@ -896,7 +896,7 @@ a.pc-list__group-id:hover {
   .pc-table
   tbody
   tr:not(.pc-table__spacer, .pc-table__group-header) {
-  grid-template-columns: 80px minmax(0, 1fr) 120px 64px;
+  grid-template-columns: 80px minmax(0, 1fr) 148px 64px;
 }
 
 /* The tag tint is set inline; narrow rows draw the ID as plain coloured text. */
