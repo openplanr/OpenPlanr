@@ -248,7 +248,8 @@ function MoreMenu({
   const moreId = useId();
   // biome-ignore lint/correctness/useExhaustiveDependencies: every route change closes the secondary sheet.
   useEffect(() => setMoreOpen(false), [route.kind]);
-  useEffect(() => {
+  // Before paint, so the tap that closes the sheet also frees the page behind it.
+  useLayoutEffect(() => {
     onOpenChange?.(moreOpen);
     // An unmounted sheet is closed too, so a resize to a wider layout releases the page.
     return () => onOpenChange?.(false);
@@ -259,10 +260,16 @@ function MoreMenu({
       open={moreOpen}
       onToggle={(event) => setMoreOpen(event.currentTarget.open)}
     >
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: summary is a native disclosure button. */}
       <summary
         className={summaryClassName}
         aria-label={`More ${productLabel} destinations`}
         aria-controls={moreId}
+        onClick={(event) => {
+          // The native toggle event arrives a task later.
+          event.preventDefault();
+          setMoreOpen(!moreOpen);
+        }}
       >
         <PcIcon name="layers" size={16} />
         <span>More</span>
