@@ -1038,7 +1038,8 @@ exits 1 for an unknown tier, a missing `--task` file or a directory outside git.
 Hand one scoped implementation to Claude Code, Codex or Cursor, then review and
 integrate its observed changes. The `delegate` skill runs the native CLIs directly by
 default and uses these commands when `openplanr` is installed and you want a recorded
-capsule, custody, checks and resume. Delegation needs the workflow package that installs with
+capsule, custody, checks and resume. In the Claude Code plugin the skill does not use these
+commands; run them in a terminal. Delegation needs the workflow package that installs with
 `openplanr` (not with `--omit=optional`).
 
 ```bash

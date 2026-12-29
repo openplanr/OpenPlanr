@@ -888,7 +888,7 @@
       "assets": [
         {
           "path": "skills/ship/SKILL.md",
-          "digest": "sha256:f351cc3c9ddd6326915b97521580d4649de7d405d7e0f4e79f63424ace27c854"
+          "digest": "sha256:88cfb5a9a6310e87806f648de8063373d0c51ba2f3ff117dd1dcd4d24f5e9a29"
         },
         {
           "path": "skills/ship/openplanr.skill.json",

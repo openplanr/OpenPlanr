@@ -59,7 +59,7 @@ sessions and recovery work prevent removal. The record and evidence remain avail
 Private v3 run records describe this behavior. Existing profiles are unchanged and retained
 runs use their original pinned helpers. Generic adapters remain experimental under
 their existing versioned protocol. Ordinary `planr-ship` and frozen public contracts
-remain unchanged; there are no public delegation CLI commands.
+remain unchanged. The `openplanr delegate` commands prepare, run and integrate these runs.
 
 ## In the Claude Code plugin
 
@@ -73,7 +73,7 @@ The Claude Code plugin ships its own text for `delegate`, with three choices:
 Nothing starts before the user agrees to the task, the files in scope, the base commit and the
 worktree. For Codex and Cursor the user also sees the exact command and what can run outside
 the sandbox. Before Cursor starts, the user confirms that Run Everything is off and that no rule
-allows every command.
+allows every command or every file.
 
 The plugin does not use saved profiles, recorded runs or local models, and it does not check
 the sign-in before a run. These stay in the `openplanr` command, which the user runs in a

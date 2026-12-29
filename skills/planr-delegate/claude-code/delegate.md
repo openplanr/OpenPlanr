@@ -12,9 +12,13 @@ session, Codex or Cursor. Ordinary implementation stays with `planr-ship`.
 ## Choose the agent
 
 If the user named an agent, do not ask. Otherwise ask: **Which agent should do this: a Claude
-helper in this session, Codex or Cursor?** Offer Codex and Cursor only if `codex --version` or
-`agent --version` works, and never install them yourself. Then follow that one section and
-leave the other alone.
+helper in this session, Codex or Cursor?** Offer Codex only if `codex --version` works and
+Cursor only if `agent --version` works, and never install them yourself. Then follow that one
+section and leave the other alone.
+
+On every route, only a clear yes to the whole question counts. If the answer is unclear, or the
+user says that their own setting is stricter, start nothing: say that this route needs write
+access in the worktree and ask again.
 
 Saved profiles, recorded runs and local models are not part of this plugin. For them, the user
 opens a terminal in the project, runs `openplanr --help` and picks `delegate` from the list. If
@@ -22,9 +26,9 @@ the request needs one of them, say so and stop. Never use a cloud model for a re
 stay local.
 
 The helper's type is `planr:planr-delegate-worker`, or `planr-delegate-worker` in a project
-that has its own copy. If neither is available, say so and stop; no other agent type replaces
-it. If the user named a Claude model such as Haiku, Sonnet or Opus, pass it as the helper's
-`model`.
+that has its own copy. Where the steps below say `planr:planr-delegate-worker`, use the one that
+is available. If neither is available, say so and stop; no other agent type replaces it. If the
+user named a Claude model such as Haiku, Sonnet or Opus, pass it as the helper's `model`.
 
 ## Claude helper
 
@@ -136,10 +140,15 @@ Before the yes, run nothing of that agent but `--version` and `--help`. Then sho
 - the branch `planr-delegate/<slug>` and the worktree `<dir>`, a new folder beside the
   repository, not inside it and not in a temporary folder;
 - the exact command, from [native commands](references/native-commands.md);
-- any uncommitted file that you will copy into the worktree because the task needs it;
-- these sentences: "It edits files and runs commands without asking you. It runs with your
-  normal sign-in, and may bill an API key if that is how you are signed in. Your own hooks,
-  plugins and MCP servers for it load and can act outside the sandbox."
+- any uncommitted file that you will copy into the worktree because the task needs it, and that
+  you commit it there without running the project's Git hooks;
+- the last step: you read the changes and run the tests, then apply the changes to the user's
+  checkout, with no commit unless the user asked for one, and ask before you remove the
+  worktree and its branch;
+- these sentences: "It edits files and runs commands without asking you. It can read files
+  outside the worktree. It runs with your normal sign-in, and may bill an API key if that is how
+  you are signed in. Your own hooks, plugins and MCP servers for it load and can act outside the
+  sandbox."
 
 For Codex, add: "Its sandbox allows writes in the worktree, temporary folders and the extra
 write folders in your Codex settings. Network is off unless your settings turn it on. Commands
@@ -148,10 +157,11 @@ Codex configuration: if yours is stricter, tell me before I start."
 
 For Cursor, add: "Its sandbox allows writes in the worktree, the project's Git data, temporary
 folders and the extra write folders in your or the project's sandbox file; a read-only setting
-there is not kept. Commands allowed in Cursor's or in Claude Code's settings, yours or the
-project's, run outside the sandbox. `--trust` accepts the worktree as a trusted folder. Please
-confirm both: Cursor is not set to Run Everything, and no rule in your Cursor or Claude Code
-settings allows every command."
+there is not kept. Network is off for its commands, except where Cursor or the settings allow
+it. Commands and file writes allowed in Cursor's or in Claude Code's settings, yours or the
+project's, are not held by the sandbox. `--trust` accepts the worktree as a trusted folder.
+Please confirm both: Cursor is not set to Run Everything, and no rule in the Cursor or Claude
+Code settings, yours or the project's, allows every command or every file."
 
 Ask for approval and end your turn. Start nothing before a yes. For Cursor, a yes that does not
 clearly confirm both points is not enough: ask again, and start nothing.
@@ -166,14 +176,14 @@ clearly confirm both points is not enough: ask again, and start nothing.
    path, the report you expect, and "Do not commit." If the task needs regression tests, add
    one or two inputs with the result that a plausible wrong solution would get wrong.
 3. Run the approved command in the background and wait until it ends. Record the session id.
-4. Run `git -C <dir> add -A` and read the whole `git -C <dir> diff --cached <base>`. Its report
-   is a claim, not evidence. Every changed path must be in scope. Run the test commands
-   yourself in the worktree.
+4. Run `git -C <dir> add -A` and read the whole `git -C <dir> diff --cached <base>`. The
+   agent's report is a claim, not evidence. Every changed path must be in scope. Run the test
+   commands yourself in the worktree.
 5. Send a correction to the same session with the same flags. It needs no new question unless
    the scope or its rights change. Do not fix its work yourself.
 6. When the result is right, write `git -C <dir> diff --cached --binary <base>` to a patch, run
    `git apply --check` and then `git apply` in the user's checkout, and run the tests there.
-   Commit only if the user asked for it. Then remove the worktree and its branch.
+   Commit only if the user asked for it. Ask before you remove the worktree and its branch.
 
 ### Stops for Codex and Cursor
 
