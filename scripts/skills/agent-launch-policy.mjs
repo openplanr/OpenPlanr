@@ -1,3 +1,7 @@
+// Refuses, in the Claude build, text that starts an agent outside the approved routes.
+// Limits: it reads the words of one command or sentence, and `claude` only in print mode. Variables,
+// aliases, `;` or `&` inside quotes, shell comments and the same meaning in other words can pass.
+
 /**
  * Workflow roles that may ship without a tools line.
  * The publish scripts load this file without a build, so it imports nothing.
@@ -13,104 +17,8 @@ export const ROLE_AGENTS = Object.freeze([
   'planr-qa',
   'planr-specification',
 ]);
-const HELPER_TOOLS = new Set(['Read', 'Glob', 'Grep', 'Edit', 'Write']);
-
-// `opr` is the short name of the same command.
-const recordedDelegate =
-  /\b(?:openplanr|opr)(?:@[\w.^~-]+)?(?:[ \t\n]+--?[\w-]+(?:=\S+)?)*[ \t\n]+delegate\b/u;
-const bypass = new RegExp(
-  [
-    '--permission-mode(?![= \\t\\n]+["\'`]?plan\\b)',
-    '\\bacceptEdits\\b',
-    '\\bbypassPermissions\\b',
-    '--[\\w-]*dangerously',
-    '\\bdanger-full-access\\b',
-    '--full-auto\\b',
-    '--yolo\\b',
-    '--approve-(?:for-me|mcps)\\b',
-    '--auto-review\\b',
-  ].join('|'),
-  'u',
-);
-const printFlag = '(?:-p|--print)(?![\\w-])';
-const claudePrint = new RegExp(`(?<![\\w.-])claude(?![\\w./-])[^|;&]*?[ \\t]${printFlag}`, 'u');
-const claudeWithPrint = new RegExp(
-  `(?<![\\w.-])claude[ \\t]+(?:(?:with|using|and|plus|the|flag|option)[ \\t]+)*${printFlag}`,
-  'u',
-);
-const codexExec = /(?<![\w.-])codex(?![\w./-])[^|;&]*?[ \t](?:exec|e)(?![\w-])([^|;&]*)/gu;
-const cursorPrint = new RegExp(
-  `(?<![\\w./-])(?:cursor-agent|agent)(?![\\w./-])([^|;&]*?[ \\t]${printFlag}[^|;&]*)`,
-  'gu',
-);
-const codexSandboxed = /(?<![\w-])(?:-s|--sandbox)[= \t]+workspace-write(?![\w-])/u;
-const cursorSandboxed = /(?<![\w-])--sandbox[= \t]+enabled(?![\w-])/u;
-const otherSandbox =
-  /(?<![\w-])(?:-s|--sandbox)[= \t]+(?!workspace-write(?![\w-])|enabled(?![\w-]))[\w-]+/u;
-const infoOnly = /^[^|;&]*[ \t](?:-h|--help|-V|--version)$/u;
-const force = /(?<![\w-])(?:-f|--force)(?![\w-])/u;
-const extraFolder = /(?<![\w-])--add-dir(?![\w-])/u;
-
-/** Splits Markdown into code lines, code spans and paragraphs; a wrapped paragraph is one line. */
-function textUnits(text) {
-  const code = [];
-  const paragraphs = [];
-  let paragraph = [];
-  let fence = null;
-  const close = () => {
-    if (paragraph.length > 0) paragraphs.push(paragraph.join(' '));
-    paragraph = [];
-  };
-  for (const line of text.split('\n')) {
-    const mark = /^\s*(?:>\s*)*(`{3,}|~{3,})/u.exec(line)?.[1];
-    if (mark && (!fence || (mark[0] === fence[0] && mark.length >= fence.length))) {
-      close();
-      fence = fence ? null : mark;
-    } else if (fence) code.push(line);
-    else if (!line.trim()) close();
-    else if (/^\s*(?:[-*+]|\d+\.|\||#)/u.test(line)) {
-      close();
-      paragraph.push(line.trim());
-    } else paragraph.push(line.trim());
-  }
-  close();
-  const prose = [];
-  for (const value of paragraphs) {
-    const spans = [...value.matchAll(/(`+)(.+?)\1/gu)].map(([, , span]) => span.trim());
-    code.push(...spans);
-    prose.push({
-      whole: value.replaceAll('`', ''),
-      outside: value.replace(/(`+)(.+?)\1/gu, ' ; '),
-      spans,
-    });
-  }
-  return { code, prose };
-}
-
-/** Findings of the launches in one command line, or in prose whose flags stand in its paragraph. */
-function launchFindings(text, paragraph) {
-  const found = new Set();
-  if (claudePrint.test(text)) found.add('claude-process');
-  for (const [command] of text.matchAll(codexExec)) {
-    if (infoOnly.test(command.trim())) continue;
-    if (
-      !codexSandboxed.test(paragraph ?? command) ||
-      otherSandbox.test(command) ||
-      extraFolder.test(command)
-    )
-      found.add('codex-sandbox');
-  }
-  for (const [command] of text.matchAll(cursorPrint)) {
-    if (
-      !cursorSandboxed.test(paragraph ?? command) ||
-      otherSandbox.test(command) ||
-      extraFolder.test(command)
-    )
-      found.add('cursor-sandbox');
-    if (force.test(command)) found.add('permission-bypass');
-  }
-  return found;
-}
+/** Exact sentences that forbid a flag and so may name it. */
+export const FORBIDDING_SENTENCES = Object.freeze([]);
 
 const REASONS = {
   'recorded-delegate':
@@ -121,34 +29,126 @@ const REASONS = {
   'codex-sandbox': 'codex exec needs --sandbox workspace-write, and nothing wider.',
   'cursor-sandbox': 'agent -p needs --sandbox enabled, and no extra folder.',
   'agent-tools':
-    'An agent that is not one of the listed roles needs a tools line within Read, Glob, Grep, Edit and Write.',
+    'An agent that is not one of the listed roles needs one tools line within Read, Glob, Grep, Edit and Write, and no MCP server.',
 };
+const HELPER_TOOLS = new Set(['Read', 'Glob', 'Grep', 'Edit', 'Write']);
+// `opr` is the short name of the same command; options may stand before its action.
+const recordedDelegate =
+  /\b(?:openplanr|opr)(?:@[\w.^~-]+)?(?:\s+--?[\w-]+(?:[=\s]\S+)?)*\s+delegate\b/u;
+const bypass =
+  /--permission-mode(?![=\s]+["'`]?plan\b)|\b(?:acceptEdits|bypassPermissions|danger-full-access)\b|--(?:[\w-]*dangerously|full-auto\b|yolo\b|approve-(?:for-me|mcps)\b|auto-review\b|allowed-?tools\b)/iu;
+
+const PROGRAMS = [
+  ['claude', /^(?:.*\/)?claude$|^@anthropic-ai\/claude-code(?:@.*)?$/u],
+  ['codex', /^(?:.*\/)?codex$/u],
+  ['cursor', /^(?:.*\/)?(?:cursor-)?agent$/u],
+];
+const program = (word) => PROGRAMS.find(([, pattern]) => pattern.test(word))?.[0];
+const isFlag = (word) => /^-{1,2}[A-Za-z]/u.test(word);
+const wordsOf = (text) =>
+  text
+    .split(/\s+/u)
+    .map((word) => word.replace(/^["'(]+|["'),.:!?]+$/gu, ''))
+    .filter(Boolean);
+const linking = /^(?:with|using|and|plus|the|its|flags?|options?)$/u;
+
+/** Splits text into fenced lines and paragraphs; a wrapped paragraph is one line. */
+function blocks(text) {
+  const found = [];
+  let fence = null;
+  let open = false;
+  for (const line of text.replace(/\\\r?\n\s*/gu, ' ').split(/\r?\n/u)) {
+    const mark = /^[\s>]*(`{3,}|~{3,})/u.exec(line)?.[1];
+    const turns = mark && (!fence || mark.startsWith(fence));
+    if (turns) fence = fence ? null : mark;
+    else if (fence) found.push({ code: true, text: line });
+    else if (open && line.trim() && !/^\s*(?:[-*+]\s|\d+\.|\||#)/u.test(line))
+      found.at(-1).text += ` ${line.trim()}`;
+    else if (line.trim()) found.push({ code: false, text: line.trim() });
+    open = !fence && !turns && line.trim() !== '';
+  }
+  return found;
+}
+
+/**
+ * Rewrites prose as commands: each program with the flags that its sentence gives it.
+ * A flag belongs to the program when it has its own code span or follows without other words.
+ */
+function proseCommands(text) {
+  const words = [];
+  let near = false;
+  for (const part of text.split(/(`+[^`]+`+)/u)) {
+    const inner = wordsOf(part.replaceAll('`', ''));
+    if (part.startsWith('`')) {
+      if (inner.some(program)) words.push(';');
+      if (inner.some(program) || isFlag(inner[0] ?? '')) words.push(...inner);
+      near = true;
+      continue;
+    }
+    const raws = part.split(/\s+/u);
+    for (const [index, raw] of raws.entries()) {
+      const [word = ''] = wordsOf(raw);
+      const next = raws[index + 1] ?? '';
+      // "agent" is also an ordinary word, so it counts only with a flag right behind it.
+      const starts = program(word) && (word !== 'agent' || isFlag(next) || linking.test(next));
+      const belongs = near && (isFlag(word) || isFlag(words.at(-1)) || word === 'exec');
+      if (starts) words.push(';', word);
+      else if (belongs) words.push(word);
+      if (word && !linking.test(word)) near = Boolean(starts || belongs);
+      if (/[.;!?|]$/u.test(raw)) words.push(';');
+    }
+  }
+  return words.join(' ');
+}
+
+const valuesOf = (args, ...names) =>
+  args.flatMap((word, index) => {
+    const [flag, value] = word.split(/=(.*)/su);
+    return names.includes(flag) ? [value ?? args[index + 1]] : [];
+  });
+const only = (values, wanted) => values.length > 0 && values.every((value) => value === wanted);
+
+/** Reads each agent launch of a command line with all its flags. */
+function launchFindings(line) {
+  const found = [];
+  for (const words of line.split(/[|;&]+/u).map(wordsOf))
+    for (const [index, word] of words.entries()) {
+      const args = words.slice(index + 1);
+      const name = program(word);
+      if (!name || args.some((arg) => /^(?:-h|--help|-V|--version)$/u.test(arg))) continue;
+      const has = (pattern) => args.some((arg) => pattern.test(arg));
+      const sandbox = valuesOf(args, '--sandbox', '-s');
+      const print = has(/^(?:--print|-[a-zA-Z]*p[a-zA-Z]*)$/u);
+      if (name === 'claude' && print) found.push('claude-process');
+      if (name === 'codex' && valuesOf(args, '-a', '--ask-for-approval').includes('never'))
+        found.push('permission-bypass');
+      const wider = has(/^(?:-[cp]|--(?:config|profile|trust|add-dir)(?:=|$))/u);
+      if (name === 'codex' && has(/^e(?:xec)?$/u) && (wider || !only(sandbox, 'workspace-write')))
+        found.push('codex-sandbox');
+      if (name === 'cursor' && has(/^(?:--force|-[a-zA-Z]*f[a-zA-Z]*)$/u))
+        found.push('permission-bypass');
+      if (name === 'cursor' && print && (has(/^--add-dir(?:=|$)/u) || !only(sandbox, 'enabled')))
+        found.push('cursor-sandbox');
+    }
+  return found;
+}
 
 /** What a file of the Claude build says about starting agents that the plugin must not do. */
-export function agentLaunchFindings({ path, text: source, frontmatter }) {
+export function agentLaunchFindings({ path, text, frontmatter, allowed = FORBIDDING_SENTENCES }) {
   const found = new Set();
-  const text = source.replace(/\r\n?/gu, '\n').replace(/\\\n[ \t]*/gu, ' ');
-  if (recordedDelegate.test(text)) found.add('recorded-delegate');
-  if (bypass.test(text) || /^\s*permissionMode\s*:/mu.test(frontmatter ?? ''))
-    found.add('permission-bypass');
-  const { code, prose } = textUnits(text);
-  const bareNames = /^(?:codex[ \t]+(?:exec|e)|(?:cursor-agent|agent)[ \t]+(?:-p|--print))$/u;
-  for (const command of code)
-    if (!bareNames.test(command)) for (const id of launchFindings(command)) found.add(id);
-  for (const { whole, outside, spans } of prose) {
-    if (claudeWithPrint.test(whole)) found.add('claude-process');
-    for (const id of launchFindings(outside, whole)) found.add(id);
-    const launches = spans.filter((span) => bareNames.test(span));
-    for (const id of launches.flatMap((span) => [...launchFindings(span, whole)])) found.add(id);
-    const named = [...whole.matchAll(codexExec), ...whole.matchAll(cursorPrint)];
-    if (named.length > 0 && spans.some((span) => /^(?:-f|--force)(?![\w-])/u.test(span)))
-      found.add('permission-bypass');
+  for (const block of blocks(text)) {
+    const line = allowed.reduce((rest, sentence) => rest.replaceAll(sentence, ''), block.text);
+    if (recordedDelegate.test(line)) found.add('recorded-delegate');
+    if (bypass.test(line)) found.add('permission-bypass');
+    for (const code of launchFindings(block.code ? line : proseCommands(line))) found.add(code);
   }
-  const agent = /^agents\/(?:.*\/)?([^/]+)\.md$/u.exec(path)?.[1];
-  if (agent && !ROLE_AGENTS.includes(agent)) {
-    const tools = /^tools:[ \t]*(.+)$/mu.exec(frontmatter ?? '')?.[1].split(',') ?? [];
-    if (tools.length === 0 || tools.some((tool) => !HELPER_TOOLS.has(tool.trim())))
-      found.add('agent-tools');
+  const header = frontmatter ?? '';
+  if (/^\s*permissionMode\s*:/mu.test(header)) found.add('permission-bypass');
+  if (/^agents\/.*\.md$/u.test(path)) {
+    const tools = [...header.matchAll(/^tools\s*:(.*)$/gmu)].map(([, list]) => list.split(','));
+    const listed = ROLE_AGENTS.some((role) => path === `agents/${role}.md`);
+    const narrow = tools.length === 1 && tools[0].every((tool) => HELPER_TOOLS.has(tool.trim()));
+    if (/^mcpServers\s*:/mu.test(header) || (!listed && !narrow)) found.add('agent-tools');
   }
   return [...found].sort().map((code) => ({ code, reason: REASONS[code] }));
 }

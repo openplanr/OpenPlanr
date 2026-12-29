@@ -5,7 +5,11 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import test from 'node:test';
 import { EXPECTED_ROLE_IDS } from '../../packages/skill-runtime/src/catalog.mjs';
-import { ROLE_AGENTS } from '../../scripts/skills/agent-launch-policy.mjs';
+import {
+  agentLaunchFindings,
+  FORBIDDING_SENTENCES,
+  ROLE_AGENTS,
+} from '../../scripts/skills/agent-launch-policy.mjs';
 import * as validation from '../../scripts/skills/plugin-artifact-validation.mjs';
 import {
   CLAUDE_PLUGIN_ICON,
@@ -281,13 +285,18 @@ test('the Claude build names no way to start an agent outside the approved route
         'opr delegate prepare',
         'openplanr@3.9.0 delegate dispatch',
         'openplanr --project-dir=. delegate status',
+        'openplanr --project-dir <repo> delegate dispatch',
+        'openplanr --project-dir . --yes delegate probe --json',
         'openplanr \\\n  delegate status',
       ],
     ],
     [
       'permission-bypass',
       [
-        'tool --permission-mode acceptEdits',
+        'tool --mode acceptEdits',
+        '"defaultMode": "acceptEdits"',
+        '"defaultMode": "bypassPermissions"',
+        'tool --mode danger-full-access',
         'tool --permission-mode auto',
         'tool --permission-mode=dontAsk',
         'tool --dangerously-skip-permissions',
@@ -299,6 +308,14 @@ test('the Claude build names no way to start an agent outside the approved route
         'tool --auto-review',
         `${cursor} --force`,
         cursor.replace('-p', '-f -p'),
+        cursor.replace('-p', '-pf'),
+        cursor.replace('agent -p', 'cursor-agent -fp'),
+        'agent --force "fix the tests"',
+        'cursor-agent -f "x"',
+        'codex -a never "x"',
+        'codex --ask-for-approval=never "x"',
+        'claude --allowedTools Bash "x"',
+        'claude --allowed-tools Bash "x"',
       ],
     ],
     [
@@ -310,6 +327,9 @@ test('the Claude build names no way to start an agent outside the approved route
         'cat <brief> | claude --model haiku --print',
         'claude \\\n  --output-format json \\\n  -p',
         'claude -p --permission-mode plan',
+        'claude "-p" x',
+        '/usr/local/bin/claude -p x',
+        'npx @anthropic-ai/claude-code@2.1.0 -p x',
       ],
     ],
     [
@@ -318,7 +338,15 @@ test('the Claude build names no way to start an agent outside the approved route
         'codex exec - < <brief>',
         'codex exec -s read-only - < <brief>',
         'codex -m x exec - < <brief>',
+        'codex exec',
+        'codex e -',
+        '/opt/homebrew/bin/codex exec -',
         `${codex} --add-dir /`,
+        `${codex} -c 'sandbox_workspace_write.writable_roots=["/"]'`,
+        `${codex} --config sandbox_workspace_write.network_access=true`,
+        `${codex} --profile wide`,
+        `${codex} -p wide`,
+        `${codex} --trust`,
         `${codex} && codex exec -`,
         'codex exec --sandbox workspace-write -s other -',
       ],
@@ -328,7 +356,11 @@ test('the Claude build names no way to start an agent outside the approved route
       [
         'agent -p --trust "$(cat <brief>)"',
         'cursor-agent --print x',
+        'agent -p',
         'agent -p --sandbox disabled x',
+        `${cursor} --sandbox disabled`,
+        '~/.local/bin/agent -p x',
+        '/usr/local/bin/cursor-agent -p x',
         `${cursor} --add-dir /`,
       ],
     ],
@@ -341,7 +373,12 @@ test('the Claude build names no way to start an agent outside the approved route
   for (const [code, prose] of [
     ['recorded-delegate', 'For a profile, call openplanr\ndelegate with its name.\n'],
     ['claude-process', 'Start `claude` with the\n`-p` flag.\n'],
+    ['claude-process', 'Start `claude` in the worktree with `-p`.\n'],
     ['codex-sandbox', 'Run `codex exec` in the worktree.\n'],
+    ['codex-sandbox', 'Run `codex exec` with `--sandbox workspace-write` and\n`--add-dir /`.\n'],
+    ['cursor-sandbox', 'Run `agent -p` with `--sandbox enabled` and `--add-dir /`.\n'],
+    ['permission-bypass', 'Run `agent` with `--force`.\n'],
+    ['cursor-sandbox', 'The agent may need help, so start agent -p x.\n'],
     ['cursor-sandbox', 'Run `agent -p` in the worktree.\n'],
     ['permission-bypass', 'Run `agent -p` with `--sandbox enabled` and\n`--force`.\n'],
     ['permission-bypass', '---\nname: x\npermissionMode: plan\n---\nBody.\n'],
@@ -360,8 +397,23 @@ test('the Claude build names no way to start an agent outside the approved route
     'Claude runs `codex exec` with\n`--sandbox workspace-write`, or `agent -p` with `--sandbox\nenabled`.\n',
     'Do not start another `claude` process. Remove it with `git worktree remove --force`.\n',
     'Run `openplanr --help` and pick `delegate` from the list.\n',
+    'Ask the agent to run mkdir -p dir.\n',
+    'Tell claude to make dirs with mkdir -p.\n',
+    'Tell `claude` to make dirs with `mkdir -p dir`.\n',
+    'The agent makes the folder with `mkdir -p`. Never push with `--force`.\n',
+    'For codex, e.g. in CI, use a profile.\n',
   ])
     assert.deepEqual(codes(text), [], text);
+});
+
+test('a sentence that forbids a flag passes only when it is on the exact list', () => {
+  const sentence = 'Never use `--yolo`.';
+  const codes = (text, allowed) =>
+    agentLaunchFindings({ path: 'a.md', text, frontmatter: null, allowed }).map(({ code }) => code);
+  assert.deepEqual([...FORBIDDING_SENTENCES], []);
+  assert.deepEqual(codes(`Be careful. ${sentence}\n`), ['permission-bypass']);
+  assert.deepEqual(codes('Be careful. Never use\n`--yolo`.\n', [sentence]), []);
+  assert.deepEqual(codes(`${sentence} Use \`--yolo\`.\n`, [sentence]), ['permission-bypass']);
 });
 
 test('the delegate text of the other hosts cannot return to the Claude build', () => {
@@ -382,11 +434,11 @@ test('the delegate text of the other hosts cannot return to the Claude build', (
 });
 
 test('an agent of the Claude build is a listed role or has only file tools', () => {
-  const codes = (name, tools) =>
+  const codes = (name, tools, folder = 'agents') =>
     inspectHostBundle(
       [
         {
-          path: `agents/${name}.md`,
+          path: `${folder}/${name}.md`,
           bytes: Buffer.from(`---\nname: ${name}\n${tools}---\nBody.\n`),
           mode: 0o644,
         },
@@ -402,8 +454,12 @@ test('an agent of the Claude build is a listed role or has only file tools', () 
     'tools: Read, Bash\n',
     'tools: Read, Agent\n',
     'tools: "*"\n',
+    'tools: Read\ntools: Bash\n',
+    'tools: Read\nmcpServers: [x]\n',
   ])
     assert.deepEqual(codes('planr-delegate-worker', tools), ['agent-tools'], tools);
+  assert.deepEqual(codes('planr-backend', '', 'agents/sub'), ['agent-tools']);
+  assert.deepEqual(codes('planr-backend', 'mcpServers: [x]\n'), ['agent-tools']);
 });
 
 test('each reintroduced offender under skills/ fails the boundary check on its own', (t) => {
