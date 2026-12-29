@@ -1689,7 +1689,3 @@ export async function verifyLiveRoomRecoveryCustody(
     );
   }
 }
-
-export function resetArtifactPipelineForTests(): void {
-  cachedApi = undefined;
-}
