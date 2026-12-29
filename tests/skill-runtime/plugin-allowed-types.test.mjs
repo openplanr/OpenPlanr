@@ -332,6 +332,7 @@ test('the Claude build names no way to start an agent outside the approved route
         'claude "-p" x',
         '/usr/local/bin/claude -p x',
         'claude -p "read the --help output first"',
+        'claude -p "Read openplanr --help first"',
         'OUT=$(claude -p "x")',
         '{"run":"claude -p x"}',
         'claude --print=x',
@@ -352,6 +353,7 @@ test('the Claude build names no way to start an agent outside the approved route
         '(cd <dir>; codex exec)',
         'codex exec -m x --help',
         'codex exec "run npm --version first"',
+        'codex exec "Fix the --help text"',
         'codex exec "run npm --version"',
         'OUT=$(codex exec - < <brief>)',
         '/opt/homebrew/bin/codex exec -',
@@ -400,9 +402,12 @@ test('the Claude build names no way to start an agent outside the approved route
     ['recorded-delegate', 'For a profile, call openplanr\ndelegate with its name.\n'],
     ['claude-process', 'Run `claude -p` (see `--help`).\n'],
     ['claude-process', 'Start claude in the worktree with -p.\n'],
+    ['claude-process', 'Run claude non-interactively (-p).\n'],
+    ['claude-process', 'Run `claude` in the worktree. Then add `-p`.\n'],
     ['codex-sandbox', 'Run `codex exec` (see `--help`).\n'],
     ['codex-sandbox', '- `codex exec`, see `--help`\n'],
     ['codex-sandbox', 'Run codex exec; then use `--sandbox read-only`.\n'],
+    ['codex-sandbox', 'Run codex e - now.\n'],
     [
       'codex-sandbox',
       'Run codex exec --sandbox workspace-write in the worktree with --add-dir /.\n',
@@ -443,6 +448,7 @@ test('the Claude build names no way to start an agent outside the approved route
     'The agent makes the folder with `mkdir -p`. Never push with `--force`.\n',
     'For codex, e.g. in CI, use a profile.\n',
     'The agent and the user never push with `--force`.\n',
+    'Codex and the agent never push with --force.\n',
     'See `codex exec --help` for `--sandbox`.\n',
   ])
     assert.deepEqual(codes(text), [], text);

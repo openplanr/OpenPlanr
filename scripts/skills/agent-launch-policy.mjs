@@ -1,6 +1,6 @@
 // Refuses, in the Claude build, text that starts an agent outside the approved routes.
 // Limits: `claude` counts only in print mode, and any `;`, `|` or `&` ends a command, also in quotes
-// or a redirect. Variables, aliases, shell comments, quoted header keys and other wordings can pass.
+// or a redirect. Variables, aliases, shell comments, unusual YAML headers and other wordings can pass.
 
 /**
  * Workflow roles that may ship without a tools line.
@@ -53,7 +53,6 @@ const wordsOf = (text) =>
     .filter(Boolean);
 // A launch whose only flag is its last word, and that flag asks for help or the version.
 const infoOnly = /^(?!.*\s-.*\s-).*\s(?:-h|--help|-V|--version)$/u;
-const linking = /^(?:with|using|and|plus|add|pass|the|its|flags?|options?)$/u;
 
 /** Splits text into fenced lines and paragraphs; a wrapped paragraph is one line. */
 function blocks(text) {
@@ -76,35 +75,29 @@ function blocks(text) {
   return found;
 }
 
-// "agent" is also an ordinary word: it counts with a flag right behind it, or "with -p" later on.
+// "agent" is also an ordinary word: it counts with a flag right behind it, or a print flag later on.
 const agentLaunch =
-  /^[\s`]*(?:(?:with|using|and|plus|the|its|flags?|options?)[\s`]+)*--?[a-z]|^[^.;!?]*\s(?:with|using|flags?|options?)[\s`]+(?:-p|--print)\b/iu;
+  /^[\s`]*(?:(?:with|using|and|plus|the|its|flags?|options?)[\s`]+)*--?[a-z]|\s[`(]*(?:-p|--print)(?![\w-])/iu;
 
-/** Rewrites prose as commands: each program with the flags that its sentence gives it. */
-function proseCommands(text) {
+/**
+ * Rewrites a paragraph as commands: each program with the flags that follow it, in any sentence.
+ * The flag of `mkdir -p` is dropped first, because text about an agent often makes a folder.
+ */
+function proseCommands(paragraph) {
+  const text = paragraph.replace(/\bmkdir\s+-\w+/gu, 'mkdir');
   const commands = [];
-  // True while only linking words stand between the launch and the next word.
-  let near = false;
-  // True once the launch has a flag: later sentences of the paragraph then still belong to it.
-  let open = false;
   let last = '';
   for (const { 0: raw, index } of text.matchAll(/`+[^`]+`+|[^\s`]+/gu)) {
     const span = raw.startsWith('`');
-    const value = span ? raw.replaceAll('`', '').trim() : raw;
-    const words = wordsOf(value);
-    const ordinary = !span && words[0] === 'agent' && !agentLaunch.test(text.slice(index + 5));
-    const starts = words.some(program) && !ordinary;
-    const flag = isFlag(words[0] ?? '');
-    const belongs = flag
-      ? span || near || open || linking.test(last)
-      : !span && near && (isFlag(last) || words[0] === 'exec');
-    if (starts) commands.push(';', infoOnly.test(value) ? '' : value);
-    else if (belongs && !(span && infoOnly.test(` ${value}`))) commands.push(value);
-    if (starts) open = false;
-    open ||= (starts || belongs) && words.some((word) => isFlag(word) || word === 'exec');
-    near = starts || belongs || (near && (words.length === 0 || linking.test(words[0])));
-    last = words.at(-1) ?? last;
-    if (!span && !open && /[.;!?|]$/u.test(raw)) commands.push(';');
+    const value = span ? raw.replaceAll('`', '').trim() : wordsOf(raw).join(' ');
+    const [first = ''] = wordsOf(value);
+    const ordinary = !span && first === 'agent' && !agentLaunch.test(text.slice(index + 5));
+    if (wordsOf(value).some(program) && !ordinary)
+      commands.push(';', infoOnly.test(value) ? '' : value);
+    else if (isFlag(first) ? !(span && infoOnly.test(` ${value}`)) : !span && isFlag(last))
+      commands.push(value);
+    else if (/^e(?:xec)?$/u.test(first)) commands.push(value);
+    last = first || last;
   }
   return commands.join(' ');
 }
@@ -128,9 +121,9 @@ function launchFindings(line) {
       if (name === 'claude' && print) found.push('claude-process');
       const wider = has(/^(?:-[cp]|--(?:config|profile|trust|add-dir)(?:=|$))/u);
       const sandboxed = boxed(['--sandbox', '-s'], 'workspace-write');
-      if (name === 'codex' && has(/^e(?:xec)?$/u) && (wider || !sandboxed))
-        found.push('codex-sandbox');
-      if (name && name !== 'claude' && has(/^(?:--force|-[a-zA-Z]*f[a-zA-Z]*)(?![\w-])/u))
+      const started = name === 'codex' && has(/^e(?:xec)?$/u);
+      if (started && (wider || !sandboxed)) found.push('codex-sandbox');
+      if ((name === 'cursor' || started) && has(/^(?:--force|-[a-zA-Z]*f[a-zA-Z]*)(?![\w-])/u))
         found.push('permission-bypass');
       const other = has(/^(?:-s|--add-dir)(?![\w-])/u);
       if (name === 'cursor' && print && (other || !boxed(['--sandbox'], 'enabled')))
