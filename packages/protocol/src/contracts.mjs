@@ -276,6 +276,8 @@ const foundationPaths = {
     '1.7.0': v17Schema('skill-learning-record'),
   },
   'skill-session': { '1.6.0': v16Schema('skill-session'), '1.7.0': v17Schema('skill-session') },
+  'workflow-spec': { '1.26.0': 'schemas/v1.26.0/workflow-spec.schema.json' },
+  'workflow-definition': { '1.26.0': 'schemas/v1.26.0/workflow-definition.schema.json' },
   'planning-id-sequence': { '1.7.0': v17Schema('planning-id-sequence') },
   'request-authority': { '1.7.0': v17Schema('request-authority') },
   'skill-package': { '1.8.0': v18Schema('skill-package') },

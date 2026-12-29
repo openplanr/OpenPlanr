@@ -64,6 +64,7 @@ import {
   buildSkillSourceSchemasV17,
 } from './skill-source-definitions-v17.mjs';
 import { buildStudioCommandRegistry } from './studio-command-definitions.mjs';
+import { buildWorkflowSchemas } from './workflow-definitions.mjs';
 
 const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const check = process.argv.includes('--check');
@@ -157,6 +158,8 @@ expected.set(
 expected.set('schemas/v1.24.0/backlog-item.schema.json', json(buildBacklogItemSchemaV124()));
 for (const [name, schema] of buildCatalogSchemasV125())
   expected.set(`schemas/v1.25.0/${name}`, json(schema));
+for (const [name, schema] of buildWorkflowSchemas())
+  expected.set(`schemas/v1.26.0/${name}`, json(schema));
 
 const envelopeMetadataPath = 'src/generated/artifact-envelope-metadata.mjs';
 const envelopeMetadataSource = [
@@ -365,7 +368,7 @@ function walk(root, prefix = '') {
 
 const originalSchemaFiles = walk(join(packageRoot, 'schemas')).filter(
   ({ key }) =>
-    !/^v1\.(?:[5-9]|10|11|12|13|14|15|16|17|18|19|20|21|22|23|24|25)\.0\//u.test(key) &&
+    !/^v1\.(?:[5-9]|10|11|12|13|14|15|16|17|18|19|20|21|22|23|24|25|26)\.0\//u.test(key) &&
     key.endsWith('.json'),
 );
 const originalRegistryFiles = walk(join(packageRoot, 'registry')).filter(

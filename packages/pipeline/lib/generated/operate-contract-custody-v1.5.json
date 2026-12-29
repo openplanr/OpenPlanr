@@ -210,7 +210,7 @@
       "path": "lib/protocol/contracts.mjs",
       "kind": "validator",
       "legacySha256": "410d6f3bce30402f00948a750bd93cdc85541337e548dcb8f138ea924ef6e03e",
-      "sha256": "f38d83aa5afaf348db2d00afb09ac32557625c9823951b5d86ab013566a69106",
+      "sha256": "438d192c3ab47df3cb0e570f68a6e43ec809b1b72c2b7350996391c778f1c2b9",
       "custody": "canonical-protocol-projection",
       "source": "packages/protocol/projections/pipeline/lib/protocol/contracts.mjs"
     },
