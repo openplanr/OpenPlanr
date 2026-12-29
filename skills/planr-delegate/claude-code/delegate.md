@@ -20,6 +20,10 @@ On every route, only a clear yes to the approval question below counts. If the a
 or the user says that their own or the project's setting is stricter, start nothing: say that this
 route needs write access in the worktree and ask again.
 
+The question shows every sentence that its section gives in quotation marks after "these
+sentences" or "add". Copy each one word for word and in full, also in a long question: do not
+shorten, reword, merge or leave out any of them.
+
 Saved profiles, recorded runs and local models are not part of this plugin. For them, the user
 opens a terminal in the project, runs `openplanr --help` and picks `delegate` from the list. If
 the request needs one of them, say so and stop. Never use a cloud model for a request that must
