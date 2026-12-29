@@ -17,8 +17,8 @@ Cursor only if `agent --version` works, and never install them yourself. Then fo
 section and leave the other alone.
 
 On every route, only a clear yes to the approval question below counts. If the answer is unclear,
-or the user says that their own setting is stricter, start nothing: say that this route needs
-write access in the worktree and ask again.
+or the user says that their own or the project's setting is stricter, start nothing: say that this
+route needs write access in the worktree and ask again.
 
 Saved profiles, recorded runs and local models are not part of this plugin. For them, the user
 opens a terminal in the project, runs `openplanr --help` and picks `delegate` from the list. If
