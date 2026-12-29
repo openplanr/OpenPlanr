@@ -3697,7 +3697,7 @@ export const CANONICAL_REGISTRIES = deepFreeze({
         "lifecycle": "active",
         "authorityClass": "implementation",
         "source": "skills/planr-delegate/openplanr.skill.json",
-        "sourceDigest": "sha256:b966f9e694e90d31202d9814290ab0d97efe6c0cafe495a4809230d5df3d6a8d",
+        "sourceDigest": "sha256:b0b534b3d6e13936892d1fd2e013235d4365779caea3f517ceba4807c5ff313b",
         "triggerPolicy": {
           "include": [
             "Delegate implementation to another coding agent",

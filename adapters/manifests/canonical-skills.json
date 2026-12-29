@@ -676,7 +676,6 @@
           "path": "references/adapter-protocol.md",
           "kind": "reference",
           "hosts": [
-            "claude-code",
             "codex",
             "chatgpt",
             "cursor"
@@ -688,7 +687,6 @@
           "path": "references/capsule-contract.md",
           "kind": "reference",
           "hosts": [
-            "claude-code",
             "codex",
             "chatgpt",
             "cursor"
@@ -700,7 +698,6 @@
           "path": "references/integration-review.md",
           "kind": "reference",
           "hosts": [
-            "claude-code",
             "codex",
             "chatgpt",
             "cursor"
@@ -712,7 +709,6 @@
           "path": "references/native-commands.md",
           "kind": "reference",
           "hosts": [
-            "claude-code",
             "codex",
             "chatgpt",
             "cursor"
@@ -724,7 +720,6 @@
           "path": "references/openplanr-cli.md",
           "kind": "reference",
           "hosts": [
-            "claude-code",
             "codex",
             "chatgpt",
             "cursor"
@@ -736,7 +731,6 @@
           "path": "references/operator-guide.md",
           "kind": "reference",
           "hosts": [
-            "claude-code",
             "codex",
             "chatgpt",
             "cursor"
@@ -748,7 +742,6 @@
           "path": "references/run-handoff.md",
           "kind": "reference",
           "hosts": [
-            "claude-code",
             "codex",
             "chatgpt",
             "cursor"
@@ -760,7 +753,6 @@
           "path": "references/worktree-custody.md",
           "kind": "reference",
           "hosts": [
-            "claude-code",
             "codex",
             "chatgpt",
             "cursor"

@@ -74,7 +74,7 @@ test('canonical source exposes registry-owned directly readable Protocol 1.8 pac
   }
 });
 
-test('generated host distributions contain every canonical skill and nine Claude agents', () => {
+test('generated host distributions contain every canonical skill, nine Claude roles and the delegate helper', () => {
   const expected = skillIds.map(projectedSkillName).sort();
   assert.deepEqual(directories('dist/plugins/openai/openplanr/skills'), expected);
   assert.deepEqual(directories('dist/plugins/claude/openplanr/skills'), expected);
@@ -89,7 +89,7 @@ test('generated host distributions contain every canonical skill and nine Claude
       .filter((name) => name.endsWith('.md'))
       .map((name) => name.slice(0, -3))
       .sort(),
-    [...EXPECTED_ROLE_IDS].sort(),
+    [...EXPECTED_ROLE_IDS, 'planr-delegate-worker'].sort(),
   );
 
   for (const host of ['openai', 'claude']) {

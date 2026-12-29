@@ -67,7 +67,9 @@ test('every host bundle ships the delegate skill as instructions only', () => {
       .map((entry) =>
         join(entry.parentPath, entry.name).slice(resolve(root, projection).length + 1),
       );
-    assert.ok(files.includes('references/openplanr-cli.md'), host);
+    if (host === 'claude')
+      assert.deepEqual(files.sort(), ['SKILL.md', 'references/native-commands.md']);
+    else assert.ok(files.includes('references/openplanr-cli.md'), host);
     assert.deepEqual(
       files.filter((file) => !/\.(?:md|yaml|json)$/u.test(file)),
       [],

@@ -4,6 +4,8 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import test from 'node:test';
+import { EXPECTED_ROLE_IDS } from '../../packages/skill-runtime/src/catalog.mjs';
+import { ROLE_AGENTS } from '../../scripts/skills/agent-launch-policy.mjs';
 import * as validation from '../../scripts/skills/plugin-artifact-validation.mjs';
 import {
   CLAUDE_PLUGIN_ICON,
@@ -68,6 +70,7 @@ test('a bundle carrying code, packaging, refused media, tool grants or an unpinn
     'executable-bit skills/x/references/tool.md',
     'package-manager-file skills/x/package.json',
     'pre-approved-tools skills/x/SKILL.md',
+    'recorded-delegate skills/x/references/launch.md',
     'shebang skills/x/run.md',
     'type-not-allowed skills/x/favicon.ico',
     'type-not-allowed skills/x/font.woff2',
@@ -259,6 +262,148 @@ test('shipped text names no share or Figma host and forwards no credential varia
     'Set `$AUTHOR` and `${TOKENIZER}` in the template.\n',
   ])
     assert.deepEqual(codes('skills/x/SKILL.md', text), [], text);
+});
+
+test('the Claude build names no way to start an agent outside the approved routes', () => {
+  const codes = (text, path = 'skills/x/SKILL.md', host = 'claude') =>
+    inspectHostBundle([{ path, bytes: Buffer.from(text), mode: 0o644 }], { host }).findings.map(
+      ({ code }) => code,
+    );
+  const block = (command) => `Run:\n\n\`\`\`sh\n${command}\n\`\`\`\n`;
+  const span = (command) => `| Run | \`${command}\` |\n`;
+  const codex = 'codex exec --json -C <dir> --sandbox workspace-write - < <brief>';
+  const cursor = 'agent -p --trust --sandbox enabled --workspace <dir> "$(cat <brief>)"';
+  for (const [code, commands] of [
+    [
+      'recorded-delegate',
+      [
+        'openplanr delegate probe --json',
+        'opr delegate prepare',
+        'openplanr@3.9.0 delegate dispatch',
+        'openplanr --project-dir=. delegate status',
+        'openplanr \\\n  delegate status',
+      ],
+    ],
+    [
+      'permission-bypass',
+      [
+        'tool --permission-mode acceptEdits',
+        'tool --permission-mode auto',
+        'tool --permission-mode=dontAsk',
+        'tool --dangerously-skip-permissions',
+        'tool --allow-dangerously-skip-permissions',
+        'tool --full-auto',
+        'tool --yolo',
+        'tool --approve-mcps',
+        'tool --approve-for-me',
+        'tool --auto-review',
+        `${cursor} --force`,
+        cursor.replace('-p', '-f -p'),
+      ],
+    ],
+    [
+      'claude-process',
+      [
+        'claude -p < <brief>',
+        'claude --model x -p',
+        'cd <dir> && claude --print "$(cat <brief>)"',
+        'cat <brief> | claude --model haiku --print',
+        'claude \\\n  --output-format json \\\n  -p',
+        'claude -p --permission-mode plan',
+      ],
+    ],
+    [
+      'codex-sandbox',
+      [
+        'codex exec - < <brief>',
+        'codex exec -s read-only - < <brief>',
+        'codex -m x exec - < <brief>',
+        `${codex} --add-dir /`,
+        `${codex} && codex exec -`,
+        'codex exec --sandbox workspace-write -s other -',
+      ],
+    ],
+    [
+      'cursor-sandbox',
+      [
+        'agent -p --trust "$(cat <brief>)"',
+        'cursor-agent --print x',
+        'agent -p --sandbox disabled x',
+        `${cursor} --add-dir /`,
+      ],
+    ],
+  ])
+    for (const command of commands) {
+      assert.deepEqual(codes(block(command)), [code], command);
+      if (!command.includes('\n')) assert.deepEqual(codes(span(command)), [code], command);
+      assert.deepEqual(codes(block(command), 'skills/x/SKILL.md', 'codex'), [], command);
+    }
+  for (const [code, prose] of [
+    ['recorded-delegate', 'For a profile, call openplanr\ndelegate with its name.\n'],
+    ['claude-process', 'Start `claude` with the\n`-p` flag.\n'],
+    ['codex-sandbox', 'Run `codex exec` in the worktree.\n'],
+    ['cursor-sandbox', 'Run `agent -p` in the worktree.\n'],
+    ['permission-bypass', 'Run `agent -p` with `--sandbox enabled` and\n`--force`.\n'],
+    ['permission-bypass', '---\nname: x\npermissionMode: plan\n---\nBody.\n'],
+  ])
+    assert.deepEqual(codes(prose), [code], prose);
+  for (const text of [
+    block(codex),
+    block(cursor),
+    span(codex),
+    span(cursor),
+    span('codex exec --help'),
+    span('agent --version'),
+    span('claude plugin uninstall planr@openplanr'),
+    block('mkdir -p .claude/worktrees/x'),
+    block('tool --permission-mode plan'),
+    'Claude runs `codex exec` with\n`--sandbox workspace-write`, or `agent -p` with `--sandbox\nenabled`.\n',
+    'Do not start another `claude` process. Remove it with `git worktree remove --force`.\n',
+    'Run `openplanr --help` and pick `delegate` from the list.\n',
+  ])
+    assert.deepEqual(codes(text), [], text);
+});
+
+test('the delegate text of the other hosts cannot return to the Claude build', () => {
+  const codes = (path) =>
+    inspectHostBundle(
+      [{ path, bytes: readFileSync(join(root, 'skills/planr-delegate', path)), mode: 0o644 }],
+      { host: 'claude' },
+    ).findings.map(({ code }) => code);
+  assert.deepEqual(codes('SKILL.md'), ['recorded-delegate']);
+  assert.deepEqual(codes('references/openplanr-cli.md'), ['recorded-delegate']);
+  assert.deepEqual(codes('references/native-commands.md'), [
+    'claude-process',
+    'codex-sandbox',
+    'cursor-sandbox',
+    'permission-bypass',
+    'recorded-delegate',
+  ]);
+});
+
+test('an agent of the Claude build is a listed role or has only file tools', () => {
+  const codes = (name, tools) =>
+    inspectHostBundle(
+      [
+        {
+          path: `agents/${name}.md`,
+          bytes: Buffer.from(`---\nname: ${name}\n${tools}---\nBody.\n`),
+          mode: 0o644,
+        },
+      ],
+      { host: 'claude' },
+    ).findings.map(({ code }) => code);
+  assert.deepEqual([...ROLE_AGENTS].sort(), [...EXPECTED_ROLE_IDS].sort());
+  assert.deepEqual(codes('planr-backend', ''), []);
+  assert.deepEqual(codes('planr-delegate-worker', 'tools: Read, Glob, Grep, Edit, Write\n'), []);
+  for (const tools of [
+    '',
+    'tools:\n',
+    'tools: Read, Bash\n',
+    'tools: Read, Agent\n',
+    'tools: "*"\n',
+  ])
+    assert.deepEqual(codes('planr-delegate-worker', tools), ['agent-tools'], tools);
 });
 
 test('each reintroduced offender under skills/ fails the boundary check on its own', (t) => {

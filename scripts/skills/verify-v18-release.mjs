@@ -38,10 +38,10 @@ if (
 if (
   index.canonicalSkillCount !== expectedSkillCount ||
   index.compatibilityAliasCount !== 0 ||
-  index.claudeAgentCount !== 9
+  index.claudeAgentCount !== 10
 ) {
   throw new Error(
-    `Release index does not describe the ${expectedSkillCount}-skill, nine-agent host-native catalog.`,
+    `Release index does not describe the ${expectedSkillCount}-skill, ten-agent host-native catalog.`,
   );
 }
 for (const product of index.products) {
@@ -119,5 +119,5 @@ for (const product of index.products) {
     throw new Error(`${product.productId} archive inventory differs.`);
 }
 process.stdout.write(
-  `Release content PASS: ${index.productCount} products, ${expectedSkillCount} skills, 9 Claude agents.\n`,
+  `Release content PASS: ${index.productCount} products, ${expectedSkillCount} skills, ${index.claudeAgentCount} Claude agents.\n`,
 );

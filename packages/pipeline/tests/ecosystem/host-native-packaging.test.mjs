@@ -33,11 +33,11 @@ test('host packages contain every canonical Protocol 1.8 skill without extra reg
   }
 });
 
-test('Claude package has nine native agents and pipeline-owned prompt copies never ship', () => {
+test('Claude package has ten native agents and pipeline-owned prompt copies never ship', () => {
   const agents = readdirSync(join(workspace, 'dist/plugins/claude/openplanr/agents'), {
     withFileTypes: true,
   }).filter((entry) => entry.isFile() && entry.name.endsWith('.md'));
-  assert.equal(agents.length, 9);
+  assert.equal(agents.length, 10);
   const packageManifest = json('packages/pipeline/package.json');
   for (const obsolete of ['adapters', 'commands', 'plugins', 'skills']) {
     assert.equal(

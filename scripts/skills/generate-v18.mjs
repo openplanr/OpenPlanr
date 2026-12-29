@@ -16,6 +16,7 @@ import {
 } from '../../packages/skill-runtime/src/compiler/index.mjs';
 import { linkSkillProjection } from '../../packages/skill-runtime/src/linker/index.mjs';
 import { renderOpenAiSkillMetadata } from '../../packages/skill-runtime/src/packaging/index.mjs';
+import { readClaudeSkillSource } from './claude-skill-sources.mjs';
 import { CLI_GENERATED_RESOURCES } from './cli-resources.mjs';
 import {
   CONNECTION_SKILL_IDS,
@@ -373,6 +374,13 @@ function assertCanonicalSkill(packageInfo) {
   return parsed;
 }
 
+function assertClaudeSkill(row, claude) {
+  const { fields } = parseMarkdownAsset(claude.primary.bytes, { expectedName: row.skillId });
+  if (fields.description !== row.description)
+    throw new Error(`${row.skillId} has a different description in its Claude Code text.`);
+  linkSkillProjection({ skillId: row.skillId, host: 'claude-code', ...claude });
+}
+
 if (registry.sourceFormat !== 'package-v1' || registry.protocolVersion !== '1.8.0') {
   throw new Error('The canonical registry must use Protocol 1.8 package-v1 sources.');
 }
@@ -384,6 +392,8 @@ const skillRows = [];
 for (const row of registry.skills) {
   const packageInfo = readStandardSkillPackage({ repoRoot: root, registryRow: row });
   const parsed = assertCanonicalSkill(packageInfo);
+  const claude = readClaudeSkillSource({ repoRoot: root, skillId: row.skillId });
+  if (claude) assertClaudeSkill(row, claude);
   const hostSkillName = projectedSkillName(row.skillId);
   const userOnly = row.invocation === 'user-only';
   const sourceDigest = sha256Bytes(packageInfo.markdown);
@@ -398,13 +408,19 @@ for (const row of registry.skills) {
   ]) {
     const skillRoot = `skills/${hostSkillName}`;
     const destination = `${pluginRoot}/${skillRoot}`;
-    const hostMarkdown = renderNamespacedSkill(packageInfo.markdown, row.skillId);
+    const own = host === 'claude-code' ? claude : null;
+    const hostMarkdown = renderNamespacedSkill(
+      own?.primary.bytes ?? packageInfo.markdown,
+      row.skillId,
+    );
     add(
       `${destination}/SKILL.md`,
       userOnly && host === 'claude-code'
         ? renderUserOnlySkill(hostMarkdown, row.skillId)
         : hostMarkdown,
     );
+    for (const { path, bytes } of own?.references ?? []) add(`${destination}/${path}`, bytes);
+    for (const { path, bytes } of own?.agents ?? []) add(`${pluginRoot}/${path}`, bytes);
     const localResources = suiteLocalResources(packageInfo, host);
     // The native suite declaration lists local files; its complete closure is owned by
     // the exhaustive package content inventory, rather than a standalone skill directory.

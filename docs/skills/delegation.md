@@ -61,8 +61,29 @@ runs use their original pinned helpers. Generic adapters remain experimental und
 their existing versioned protocol. Ordinary `planr-ship` and frozen public contracts
 remain unchanged; there are no public delegation CLI commands.
 
+## In the Claude Code plugin
+
+The Claude Code plugin ships its own text for `delegate`, with three choices:
+
+- **A Claude helper** inside the session. It works in a Git worktree of the project, has Read,
+  Glob, Grep, Edit and Write, and has no shell. The session runs the tests.
+- **Codex**, through `codex exec` with `--sandbox workspace-write`.
+- **Cursor**, through `agent -p` with `--sandbox enabled`.
+
+Nothing starts before the user agrees to the task, the files in scope, the base commit and the
+worktree. For Codex and Cursor the user also sees the exact command and what can run outside
+the sandbox. Before Cursor starts, the user confirms that Run Everything is off and that no rule
+allows every command.
+
+The plugin does not use saved profiles, recorded runs or local models, and it does not check
+the sign-in before a run. These stay in the `openplanr` command, which the user runs in a
+terminal: `openplanr delegate --help` lists its actions. This also holds when
+`openplanr setup --runtime claude` installed the plugin. Codex and Cursor keep the workflow
+described above.
+
 See the canonical [skill](../../skills/planr-delegate/SKILL.md),
 [onboarding](../../skills/planr-delegate/references/operator-guide.md) and
-[verification contract](../../skills/planr-delegate/references/integration-review.md).
+[verification contract](../../skills/planr-delegate/references/integration-review.md), and the
+[Claude Code text](../../skills/planr-delegate/claude-code/delegate.md).
 Live configurations are verified individually; unavailable or quota-blocked journeys
 are reported as such. Merge, publication and deployment require separate release decisions.

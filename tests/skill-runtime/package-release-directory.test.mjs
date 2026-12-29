@@ -26,7 +26,11 @@ function fixture(t) {
   mkdirSync(join(root, 'scripts/skills'), { recursive: true });
   mkdirSync(join(root, 'packages/skill-runtime/src/packaging'), { recursive: true });
   mkdirSync(join(root, 'skills'));
-  for (const script of ['package-v18-release.mjs', 'plugin-artifact-validation.mjs'])
+  for (const script of [
+    'package-v18-release.mjs',
+    'plugin-artifact-validation.mjs',
+    'agent-launch-policy.mjs',
+  ])
     copyFileSync(join(repository, 'scripts/skills', script), join(root, 'scripts/skills', script));
   writeFileSync(
     join(root, 'scripts/skills/release-custody.mjs'),

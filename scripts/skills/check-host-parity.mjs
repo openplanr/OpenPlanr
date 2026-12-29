@@ -4,6 +4,7 @@ import { existsSync, lstatSync, readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { CLAUDE_HELPER_AGENTS, readClaudeSkillSource } from './claude-skill-sources.mjs';
 import {
   HOST_PLUGIN_NAME,
   projectedSkillName,
@@ -60,7 +61,10 @@ for (const host of ['openai', 'claude']) {
     const hostSkillName = projectedSkillName(skillId);
     const skill = canonical.skills.find(({ id }) => id === skillId);
     const source = skill?.entrypoint;
-    const projected = source ? renderNamespacedSkill(read(source), skillId) : null;
+    const own = host === 'claude' ? readClaudeSkillSource({ repoRoot: root, skillId }) : null;
+    const projected = source
+      ? renderNamespacedSkill(own?.primary.bytes ?? read(source), skillId)
+      : null;
     const expected =
       projected && host === 'claude' && userOnlySkillIds.has(skillId)
         ? renderUserOnlySkill(projected, skillId)
@@ -70,6 +74,15 @@ for (const host of ['openai', 'claude']) {
         `${host}/${skillId} does not preserve its canonical namespaced skill projection.`,
       );
     }
+    for (const [path, bytes] of [
+      ...(own?.references ?? []).map((entry) => [
+        `skills/${hostSkillName}/${entry.path}`,
+        entry.bytes,
+      ]),
+      ...(own?.agents ?? []).map((entry) => [entry.path, entry.bytes]),
+    ])
+      if (read(`${pluginRoot}/${path}`) !== bytes)
+        throw new Error(`${host}/${skillId} does not preserve its own ${path}.`);
     const resourceHost = host === 'openai' ? 'codex' : 'claude-code';
     verifySuiteResources({
       repoRoot: root,
@@ -109,8 +122,16 @@ const actualAgentFiles = readdirSync(join(root, 'dist/plugins/claude/openplanr/a
   .filter((entry) => entry.isFile() && entry.name.endsWith('.md'))
   .map((entry) => entry.name)
   .sort();
-if (actualAgentFiles.length !== 9 || roles.roleIds.length !== 9) {
-  throw new Error(`Claude agent parity requires nine roles; found ${actualAgentFiles.length}.`);
+const expectedAgentFiles = [...roles.roleIds, ...CLAUDE_HELPER_AGENTS]
+  .map((id) => `${id}.md`)
+  .sort();
+if (
+  roles.roleIds.length !== 9 ||
+  JSON.stringify(actualAgentFiles) !== JSON.stringify(expectedAgentFiles)
+) {
+  throw new Error(
+    `Claude agent parity requires nine roles and the helper agents; found ${actualAgentFiles.join(', ')}.`,
+  );
 }
 
 const cursorRules = readdirSync(join(root, 'dist/plugins/cursor/openplanr/rules'), {

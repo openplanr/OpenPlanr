@@ -137,7 +137,7 @@ const index = {
   releaseVersion: workspaceVersion,
   canonicalSkillCount: registry.skills.length,
   compatibilityAliasCount: 0,
-  claudeAgentCount: 9,
+  claudeAgentCount: 10,
   productCount: products.length,
   products,
   publication: { state: 'local-only', publicActionOwner: 'maintainer-release-approval' },
@@ -183,6 +183,6 @@ if (mode === '--check') {
   // conflicts; retain that old tree explicitly before creating a fresh release candidate.
   syncSkillRelease({ root, tree, mode: 'write' });
   process.stdout.write(
-    `Packaged ${registry.skills.length} skills, three host plugins, and nine Claude agents.\n`,
+    `Packaged ${registry.skills.length} skills, three host plugins, nine Claude role agents and one helper.\n`,
   );
 }

@@ -62,8 +62,8 @@ Verify from the outside:
 Doctor must report one install mode per host and the same content identity the
 generated package carries. In the host, open the plugin's contents: the skill count
 must equal the canonical registry (see [the generated catalog](../generated/skills.md)),
-Claude Code must list nine agents and no commands, and every skill must open with its
-support files.
+Claude Code must list ten agents (nine roles and the delegate helper) and no commands, and
+every skill must open with its support files.
 
 To use the checkout against another project, keep calling the explicit binary:
 

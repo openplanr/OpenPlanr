@@ -33,7 +33,11 @@ function fixture() {
     join(repository, 'scripts/prepare-publication.mjs'),
     join(root, 'scripts/prepare-publication.mjs'),
   );
-  for (const helper of ['cli-resources.mjs', 'plugin-artifact-validation.mjs'])
+  for (const helper of [
+    'cli-resources.mjs',
+    'plugin-artifact-validation.mjs',
+    'agent-launch-policy.mjs',
+  ])
     copyFileSync(join(repository, 'scripts/skills', helper), join(root, 'scripts/skills', helper));
   writeFileSync(
     join(root, 'package.json'),

@@ -206,7 +206,8 @@ Plugin installations use `/planr:<skill>` in Claude Code and `$planr:<skill>` in
 Individual skills use their installed names; CLI-managed Cursor rules use `planr-<skill>`.
 The [skill catalog](docs/generated/skills.md) describes every skill and when to use it.
 The optional `delegate` workflow hands an explicitly requested implementation to another
-coding agent; the other workflows use the current host.
+coding agent; the other workflows use the current host. In Claude Code, `delegate` can also use
+a helper agent inside the session.
 
 The `diagram` skill creates architecture, process, sequence, data, and other diagrams.
 The CLI renders and checks their source and output files locally. The operating-review
