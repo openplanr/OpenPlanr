@@ -286,6 +286,7 @@ test('the Claude build names no way to start an agent outside the approved route
         'openplanr@3.9.0 delegate dispatch',
         'openplanr --project-dir=. delegate status',
         'openplanr --project-dir <repo> delegate dispatch',
+        'openplanr --project-dir . delegate probe --json',
         'openplanr --project-dir . --yes delegate probe --json',
         'openplanr \\\n  delegate status',
       ],
@@ -329,7 +330,7 @@ test('the Claude build names no way to start an agent outside the approved route
         'claude -p --permission-mode plan',
         'claude "-p" x',
         '/usr/local/bin/claude -p x',
-        'npx @anthropic-ai/claude-code@2.1.0 -p x',
+        'npx @anthropic-ai/claude-code@2.1.358 -p "x"',
       ],
     ],
     [
@@ -359,7 +360,7 @@ test('the Claude build names no way to start an agent outside the approved route
         'agent -p',
         'agent -p --sandbox disabled x',
         `${cursor} --sandbox disabled`,
-        '~/.local/bin/agent -p x',
+        '~/.local/bin/agent -p "x"',
         '/usr/local/bin/cursor-agent -p x',
         `${cursor} --add-dir /`,
       ],
@@ -370,6 +371,13 @@ test('the Claude build names no way to start an agent outside the approved route
       if (!command.includes('\n')) assert.deepEqual(codes(span(command)), [code], command);
       assert.deepEqual(codes(block(command), 'skills/x/SKILL.md', 'codex'), [], command);
     }
+  for (const command of [
+    'agent -pf "x"',
+    'cursor-agent -fp "x"',
+    '/usr/local/bin/cursor-agent -p --force x',
+  ])
+    for (const text of [block(command), span(command)])
+      assert.deepEqual(codes(text), ['cursor-sandbox', 'permission-bypass'], command);
   for (const [code, prose] of [
     ['recorded-delegate', 'For a profile, call openplanr\ndelegate with its name.\n'],
     ['claude-process', 'Start `claude` with the\n`-p` flag.\n'],
