@@ -153,8 +153,8 @@ Before the yes, run nothing of that agent but `--version` and `--help`. Then sho
 For Codex, add: "Its sandbox allows writes in the worktree, temporary folders and the extra
 write folders in your or the project's Codex settings. Network is off unless your or the
 project's settings turn it on. Commands that your or the project's Codex rules allow run outside
-the sandbox. This replaces the sandbox setting in your Codex configuration: if yours is stricter,
-tell me before I start."
+the sandbox. This replaces the sandbox setting in your or the project's Codex configuration: if
+one of them is stricter, tell me before I start."
 
 For Cursor, add: "Its sandbox allows writes in the worktree, the project's Git data, temporary
 folders and the extra write folders in your or the project's sandbox file; a read-only setting

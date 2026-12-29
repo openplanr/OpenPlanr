@@ -193,7 +193,7 @@ test('the Codex and Cursor questions name every right before the one yes', () =>
     "Its sandbox allows writes in the worktree, temporary folders and the extra write folders in your or the project's Codex settings.",
     "Network is off unless your or the project's settings turn it on.",
     "Commands that your or the project's Codex rules allow run outside the sandbox.",
-    'This replaces the sandbox setting in your Codex configuration: if yours is stricter, tell me before I start.',
+    "This replaces the sandbox setting in your or the project's Codex configuration: if one of them is stricter, tell me before I start.",
   ]);
   includesAll(cursor, [
     "Its sandbox allows writes in the worktree, the project's Git data, temporary folders and the extra write folders in your or the project's sandbox file; a read-only setting there is not kept.",
