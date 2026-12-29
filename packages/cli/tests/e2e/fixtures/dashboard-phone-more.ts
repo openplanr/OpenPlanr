@@ -215,5 +215,30 @@ export function registerPhoneMoreBrowserTests(openFixture: OpenFixture): void {
         await expectReleased(page);
       });
     });
+
+    for (const width of [390, 599])
+      test(`closes when the browser goes back at ${width}`, async ({ page }) => {
+        await page.setViewportSize({ width, height: 844 });
+        await openFixture(page, '#/list', { planningScenario: 'long-list' });
+        const visit = async (hash: string) => {
+          await page.evaluate((next) => {
+            window.location.hash = next;
+          }, hash);
+          await expect(more(page)).not.toHaveAttribute('open');
+        };
+        for (const [from, to] of [
+          ['#/list', '#/board'],
+          ['#/overview', '#/operate/today'],
+          ['#/detail/T-001', '#/detail/T-002'],
+        ] as const)
+          await test.step(`${to} to ${from}`, async () => {
+            await visit(from);
+            await visit(to);
+            await summary(page).tap();
+            await expect(column(page)).toHaveAttribute('inert');
+            await page.goBack();
+            await expectReleased(page);
+          });
+      });
   });
 }

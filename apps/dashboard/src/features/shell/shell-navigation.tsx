@@ -259,7 +259,7 @@ function MoreMenu({
 }>) {
   const moreId = useId();
   // biome-ignore lint/correctness/useExhaustiveDependencies: every route change closes the secondary sheet.
-  useEffect(() => setOpen(false), [route.kind]);
+  useEffect(() => setOpen(false), [route]);
   // Before paint, so the tap that closes the sheet also frees the page behind it.
   useLayoutEffect(() => {
     onOpenChange?.(open);
