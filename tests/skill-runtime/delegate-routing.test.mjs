@@ -127,7 +127,7 @@ test('the Claude delegate offers three agents and takes only a clear yes', () =>
     'If the user named an agent, do not ask.',
     'Which agent should do this: a Claude helper in this session, Codex or Cursor?',
     'Offer Codex only if `codex --version` works and Cursor only if `agent --version` works, and never install them yourself.',
-    'On every route, only a clear yes to the whole question counts.',
+    'On every route, only a clear yes to the approval question below counts.',
     'If the answer is unclear, or the user says that their own setting is stricter, start nothing: say that this route needs write access in the worktree and ask again.',
     'Saved profiles, recorded runs and local models are not part of this plugin.',
     'runs `openplanr --help` and picks `delegate` from the list',
@@ -156,6 +156,9 @@ test('the Claude helper question and its place rule are complete', () => {
     'Run `git rev-parse --show-toplevel`. If it is another folder, call `EnterWorktree`',
     'Go on only when both are the same folder.',
     'Go there with `EnterWorktree`, never with `cd`.',
+    'Start no worker before it succeeds.',
+    'Stop unless it is the base commit.',
+    "Do not make a new worktree, start or message a worker, or go on in the user's checkout.",
     'Give it no name and no `isolation`.',
     "Write the worktree's real full path into the brief, never a placeholder.",
     'Every changed path must be in scope. Run the test command yourself.',
@@ -183,13 +186,13 @@ test('the Codex and Cursor questions name every right before the one yes', () =>
     'It edits files and runs commands without asking you.',
     'It can read files outside the worktree.',
     'It runs with your normal sign-in, and may bill an API key if that is how you are signed in.',
-    'Your own hooks, plugins and MCP servers for it load and can act outside the sandbox.',
+    "Your own and the project's hooks, plugins and MCP servers for it load and can act outside the sandbox.",
   ]);
   const [codex, cursor] = ask.slice(ask.indexOf('For Codex, add:')).split('For Cursor, add:');
   includesAll(codex, [
-    'Its sandbox allows writes in the worktree, temporary folders and the extra write folders in your Codex settings.',
-    'Network is off unless your settings turn it on.',
-    'Commands that your Codex rules allow run outside the sandbox.',
+    "Its sandbox allows writes in the worktree, temporary folders and the extra write folders in your or the project's Codex settings.",
+    "Network is off unless your or the project's settings turn it on.",
+    "Commands that your or the project's Codex rules allow run outside the sandbox.",
     'This replaces the sandbox setting in your Codex configuration: if yours is stricter, tell me before I start.',
   ]);
   includesAll(cursor, [
@@ -239,7 +242,8 @@ test('the plugin README says what a delegated agent may do and what the plugin a
     'it may edit without asking and may also write outside the project',
     'They edit files and run commands without asking each time.',
     "Extra write folders in your or the project's settings for Codex or Cursor count.",
-    'Your hooks, plugins and MCP servers there load and can act outside the sandbox.',
+    "Your own and the project's hooks, plugins and MCP servers there load and can act outside the sandbox.",
+    "Commands that your or the project's Codex rules allow run outside the sandbox.",
     "Commands and file writes allowed in Cursor's or in Claude Code's settings, yours or the project's, are not held by Cursor's sandbox.",
     '`delegate` asks you to confirm that Run Everything is off and that no rule allows every command or every file',
     'Saved profiles, recorded runs and local models are not part of this plugin.',

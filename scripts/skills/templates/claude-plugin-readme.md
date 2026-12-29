@@ -60,12 +60,12 @@ The same skills ship for Codex and Cursor through the `openplanr` package.
     `agent -p --trust --sandbox enabled`, in a separate worktree. This needs their command line
     on your computer and uses your normal sign-in there. They edit files and run commands
     without asking each time.
-  - Extra write folders in your or the project's settings for Codex or Cursor count. Your hooks,
-    plugins and MCP servers there load and can act outside the sandbox. Commands that your Codex
-    rules allow run outside the sandbox. Commands and file writes allowed in Cursor's or in
-    Claude Code's settings, yours or the project's, are not held by Cursor's sandbox. Before it
-    starts Cursor, `delegate` asks you to confirm that Run Everything is off and that no rule
-    allows every command or every file.
+  - Extra write folders in your or the project's settings for Codex or Cursor count. Your own and
+    the project's hooks, plugins and MCP servers there load and can act outside the sandbox.
+    Commands that your or the project's Codex rules allow run outside the sandbox. Commands and
+    file writes allowed in Cursor's or in Claude Code's settings, yours or the project's, are not
+    held by Cursor's sandbox. Before it starts Cursor, `delegate` asks you to confirm that Run
+    Everything is off and that no rule allows every command or every file.
   - Saved profiles, recorded runs and local models are not part of this plugin. Run
     `openplanr --help` in a terminal to find them.
 - Only when you ask:

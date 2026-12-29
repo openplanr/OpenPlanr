@@ -16,9 +16,9 @@ helper in this session, Codex or Cursor?** Offer Codex only if `codex --version`
 Cursor only if `agent --version` works, and never install them yourself. Then follow that one
 section and leave the other alone.
 
-On every route, only a clear yes to the whole question counts. If the answer is unclear, or the
-user says that their own setting is stricter, start nothing: say that this route needs write
-access in the worktree and ask again.
+On every route, only a clear yes to the approval question below counts. If the answer is unclear,
+or the user says that their own setting is stricter, start nothing: say that this route needs
+write access in the worktree and ask again.
 
 Saved profiles, recorded runs and local models are not part of this plugin. For them, the user
 opens a terminal in the project, runs `openplanr --help` and picks `delegate` from the list. If
@@ -147,13 +147,14 @@ Before the yes, run nothing of that agent but `--version` and `--help`. Then sho
   worktree and its branch;
 - these sentences: "It edits files and runs commands without asking you. It can read files
   outside the worktree. It runs with your normal sign-in, and may bill an API key if that is how
-  you are signed in. Your own hooks, plugins and MCP servers for it load and can act outside the
-  sandbox."
+  you are signed in. Your own and the project's hooks, plugins and MCP servers for it load and
+  can act outside the sandbox."
 
 For Codex, add: "Its sandbox allows writes in the worktree, temporary folders and the extra
-write folders in your Codex settings. Network is off unless your settings turn it on. Commands
-that your Codex rules allow run outside the sandbox. This replaces the sandbox setting in your
-Codex configuration: if yours is stricter, tell me before I start."
+write folders in your or the project's Codex settings. Network is off unless your or the
+project's settings turn it on. Commands that your or the project's Codex rules allow run outside
+the sandbox. This replaces the sandbox setting in your Codex configuration: if yours is stricter,
+tell me before I start."
 
 For Cursor, add: "Its sandbox allows writes in the worktree, the project's Git data, temporary
 folders and the extra write folders in your or the project's sandbox file; a read-only setting
