@@ -47,12 +47,12 @@ counts the lines of a module that start with `import`:
   `vendor/` and declaration files.
 - At most 12 in the CLI entry `packages/cli/src/cli/index.ts`, the five CLI command groups, every
   dashboard `.ts` and `.tsx` file, each Operate command registrar (which declares at most 10
-  commands) and the seven bounded composition roots.
+  commands) and the five bounded composition roots.
 - A bounded composition root imports only from its facade directory, `node:` built-ins,
   `commander`, `chalk`, `./client-error.js` and `./errors.mjs`; the Operate client
   `packages/cli/src/services/operate/client.ts`, for example, goes through `./client/`.
 - The CLI entry imports commands only through `./commands/index.js`, the Operate command entry
-  point uses `./registrars/index.js`, the eleven facade directories contain no `export *`, and
+  point uses `./registrars/index.js`, the nine facade directories contain no `export *`, and
   the eight pipeline domain facades under `packages/pipeline/lib/` exist.
 
 [`scripts/check-workspace-boundaries.mjs`](../../scripts/check-workspace-boundaries.mjs)

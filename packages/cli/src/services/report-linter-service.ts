@@ -101,11 +101,6 @@ export function validateReportMarkdown(
   return { ok, findings, coaching };
 }
 
-/** Coaching stub for recurring patterns — stateless in OSS build */
-export function buildCoachingHistoryKey(_user: string, ruleId: string): string {
-  return ruleId;
-}
-
 export function lintWithProjectConfig(
   markdown: string,
   reportType: StakeholderReportType,

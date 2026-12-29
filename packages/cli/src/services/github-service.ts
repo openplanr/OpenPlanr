@@ -494,31 +494,6 @@ export async function getIssue(issueNumber: number): Promise<GitHubIssue> {
 }
 
 /**
- * List all issues with planr labels.
- */
-export async function listPlanrIssues(
-  state: 'open' | 'closed' | 'all' = 'all',
-  limit = 200,
-): Promise<GitHubIssue[]> {
-  const labels = Object.values(TYPE_LABELS).join(',');
-  return ghJSON(
-    [
-      'issue',
-      'list',
-      '--label',
-      labels,
-      '--state',
-      state,
-      '--json',
-      'number,title,state,url,labels',
-      '--limit',
-      String(limit),
-    ],
-    z.array(issueSchema),
-  );
-}
-
-/**
  * Create or get a GitHub milestone (used for epics).
  */
 export async function ensureMilestone(title: string): Promise<string> {
@@ -577,20 +552,6 @@ export function statusFromIssueState(
   if (current === undefined || current === state) return undefined;
   if (type === 'backlog') return state;
   return state === 'closed' ? 'done' : 'in-progress';
-}
-
-/**
- * Extract the openplanr artifact type from issue labels.
- */
-export function getTypeFromLabels(labels: Array<{ name: string }>): ArtifactType | null {
-  const reverseMap: Record<string, ArtifactType> = {};
-  for (const [type, label] of Object.entries(TYPE_LABELS)) {
-    reverseMap[label] = type as ArtifactType;
-  }
-  for (const label of labels) {
-    if (reverseMap[label.name]) return reverseMap[label.name];
-  }
-  return null;
 }
 
 /**

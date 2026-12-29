@@ -29,6 +29,11 @@ export const CLI_GENERATED_RESOURCES = Object.freeze([
       executable: false,
     })),
   ),
+  ...['workflow-spec', 'workflow-definition'].map((kind) => ({
+    source: `packages/protocol/schemas/v1.26.0/${kind}.schema.json`,
+    destination: `packages/cli/lib/schemas/v1.26.0/${kind}.schema.json`,
+    executable: false,
+  })),
   {
     source: 'packages/protocol/schemas/v1.18.0/runtime-lock.schema.json',
     destination: 'packages/cli/lib/runtime-lock.schema.json',
