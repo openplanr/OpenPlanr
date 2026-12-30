@@ -125,6 +125,28 @@ test('bounded Mermaid import preserves semantics and reports unsupported lines',
   assert.equal('x' in imported.document.nodes[0], false);
 });
 
+test('bounded Mermaid import strips inner brackets from stadium node labels', () => {
+  const imported = importMermaid(`flowchart LR
+    start([Start]) --> mid([Step (beta)])
+    mid --> quoted(["Done"])
+    mid --> round(Has [note])
+    mid --> rect[Box]
+    mid --> dec{Ok?}`);
+  const labels = Object.fromEntries(imported.document.nodes.map(({ id, label }) => [id, label]));
+  const kinds = Object.fromEntries(imported.document.nodes.map(({ id, kind }) => [id, kind]));
+  assert.deepEqual(labels, {
+    start: 'Start',
+    mid: 'Step (beta)',
+    quoted: 'Done',
+    round: 'Has [note]',
+    rect: 'Box',
+    dec: 'Ok?',
+  });
+  assert.equal(kinds.start, 'step');
+  assert.equal(kinds.dec, 'decision');
+  assert.equal(imported.fidelity.omitted.length, 0);
+});
+
 test('SVG checks enforce a static accessible rendering boundary', () => {
   const valid =
     '<svg role="img" viewBox="0 0 200 100" aria-labelledby="title desc"><title id="title">Flow</title><desc id="desc">A two-step flow.</desc><text font-size="14">Start</text></svg>';

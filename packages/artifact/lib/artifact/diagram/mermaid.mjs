@@ -6,7 +6,8 @@ import { createDiagramDocument } from './model.mjs';
 const MAX_MERMAID_BYTES = 65_536;
 const HEADER = /^(?:flowchart|graph)\s+(TB|TD|BT|LR|RL)\s*$/iu;
 const EDGE = /^(.*?)\s*(-->|---|-.->)\s*(?:\|([^|]+)\|\s*)?(.*?)\s*$/u;
-const NODE = /^([A-Za-z][A-Za-z0-9_-]*)(?:\s*(?:\[([^\]]+)\]|\(([^)]+)\)|\{([^}]+)\}))?\s*$/u;
+const NODE =
+  /^([A-Za-z][A-Za-z0-9_-]*)(?:\s*(?:\[([^\]]+)\]|\(\[([^\]]+)\]\)|\(([^)]+)\)|\{([^}]+)\}))?\s*$/u;
 const DIRECTIONS = Object.freeze({
   TB: 'top-down',
   TD: 'top-down',
@@ -36,8 +37,8 @@ const parseNodeExpression = (value) => {
   if (!match) return null;
   return {
     rawId: match[1],
-    label: match[2] ?? match[3] ?? match[4] ?? match[1],
-    kind: match[4] ? 'decision' : 'step',
+    label: match[2] ?? match[3] ?? match[4] ?? match[5] ?? match[1],
+    kind: match[5] ? 'decision' : 'step',
   };
 };
 
