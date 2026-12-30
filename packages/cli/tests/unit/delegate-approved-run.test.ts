@@ -206,13 +206,15 @@ describe.each<Engine>(['codex', 'cursor'])('an approved %s run', (engine) => {
       expect(stopped).toMatchObject({ ok: false, code: 'E_ADAPTER_SANDBOX' });
       expect(stopped.problem).toContain(`"${refused}"`);
       f.settings(path, ok);
-      const prepared = f.prepare();
+      const setup = nodeCheck("require('fs').mkdirSync('setup-once')");
+      const prepared = f.prepare({ preparation: [setup] });
       f.settings(path, strictSettings(engine));
       const blocked = f.follow(prepared, 'dispatch');
       expect(blocked.next).toContain(`"${refused}"`);
       expect(f.calls()).toEqual([]);
       f.settings(path, ok);
       const first = f.follow(blocked, 'dispatch');
+      expect(existsSync(join(prepared.result.preview.worktreePath, 'setup-once'))).toBe(true);
       f.settings(path, strictSettings(engine));
       const resumed = f.follow(first, 'resume');
       expect(resumed.next).toContain(`"${refused}"`);

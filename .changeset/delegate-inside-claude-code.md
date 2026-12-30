@@ -8,9 +8,9 @@ The Claude Code plugin no longer starts a second Claude Code, and it no longer u
 
 `openplanr delegate` now always runs Codex and Cursor in their sandbox, also in a terminal:
 
-- Codex runs with `--sandbox workspace-write`. It no longer keeps `danger-full-access` from your settings, and it stops if they ask for `read-only` or your own permission profile.
+- Codex runs with `--sandbox workspace-write`. It no longer keeps `danger-full-access` from your settings, and it stops if they ask for `read-only` or your own permission profile, also in a Codex profile that is not in use.
 - Cursor runs with `--sandbox enabled`. It stops if its approval mode is anything but the allowlist, such as Run Everything, or if a sandbox file is read-only.
-- A settings file that cannot be read stops both.
+- A settings file that cannot be read stops both. The message shows a refused value only if it is a known mode name.
 - Codex and Cursor runs prepared before this update cannot be started or continued. You can still review, apply and clean them up.
 
-Claude Code and custom engines run as before. `prepare` now accepts `checks` and `preparation` and then returns the approval text; the JSON `contract` is 2.
+Claude Code and custom engines run as before. The project's Git hooks no longer run while a run's worktree is made. `prepare` now accepts `checks` and `preparation` and then returns the approval text. Such a run accepts only the inputs that the text shows or `next` names. The JSON `contract` is 2.
