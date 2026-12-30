@@ -1,4 +1,4 @@
-const ARTIFACT_ID = /^(?:SPEC|FEAT|E|F|EPIC|US|T|BL|Q|QT|SPRINT|ADR)-[0-9]{3,}$/u;
+const ARTIFACT_ID = /^(?:SPEC|FEAT|E|F|EPIC|US|T|TASK|BL|Q|QT|SPRINT|ADR)-[0-9]{3,}$/u;
 const SCOPED_ID = /^SPEC-[0-9]{3,}\/(?:T|US)-[0-9]{3,}$/u;
 
 export function isCanonicalPlanningId(value: string): boolean {

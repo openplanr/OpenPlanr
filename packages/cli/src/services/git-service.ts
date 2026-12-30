@@ -155,19 +155,6 @@ export async function checkCleanTree(
 }
 
 /**
- * Restore a set of paths from HEAD — the primitive the post-flight
- * rollback invokes when graph integrity breaks after writes. Paths are
- * relative to `projectDir`. Empty list is a no-op.
- */
-export async function checkoutPaths(projectDir: string, relativePaths: string[]): Promise<void> {
-  if (relativePaths.length === 0) return;
-  await execFileAsync('git', ['checkout', '--', ...relativePaths], {
-    cwd: projectDir,
-    maxBuffer: GIT_MAX_BUFFER,
-  });
-}
-
-/**
  * The `YYYY-MM-DD` date git first added `relativePath`, or null when it has no history.
  * Null also covers a directory outside a repository, a repository without commits, and missing git.
  */

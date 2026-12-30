@@ -29,8 +29,9 @@ test('mobile navigation preserves product switching and closes its secondary she
   assert.match(navigation, /label: 'Record'/u);
   assert.match(navigation, /href="#\/operate\/today"/u);
   assert.match(shell, /operateAvailable=\{!operateOffline\}/u);
-  assert.match(navigation, /onNavigate=\{\(\) => setMoreOpen\(false\)\}/u);
-  assert.match(navigation, /useEffect\(\(\) => setMoreOpen\(false\), \[route\.kind\]\)/u);
+  assert.match(navigation, /<MoreMenu\b[^>]*\bopen=\{moreOpen\}\s+setOpen=\{setMoreOpen\}/u);
+  assert.match(navigation, /onNavigate=\{\(\) => setOpen\(false\)\}/u);
+  assert.match(navigation, /useEffect\(\(\) => setOpen\(false\), \[route\]\)/u);
 });
 
 const styles = await readFile(

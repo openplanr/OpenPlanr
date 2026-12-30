@@ -5,6 +5,7 @@ import {
   InlineAlert,
   WorkItemChip,
 } from '../../design-system/components/index.js';
+import { planningStatus } from './planning-decision.js';
 import type { PlanningModelNode } from './planning-model.js';
 import { planningDetailHref, planningDisplayId } from './planning-model.js';
 import type { StructuralDetailModel } from './planning-structural-model.js';
@@ -117,7 +118,7 @@ function StructuralTraceContent({
                 ) : (
                   <WorkItemChip type={node.type} id={planningDisplayId(node)} title={node.title} />
                 )}
-                <ArtifactStatus status={blockedBy ? 'blocked' : node.status} size="sm" />
+                <ArtifactStatus {...planningStatus(node, Boolean(blockedBy))} size="sm" />
               </li>
             );
           })}

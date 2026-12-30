@@ -45,7 +45,8 @@ export function nextStep(
   node: PlanningModelNode,
   dependencies: readonly StructuralReference[],
 ): { sentence: ReactNode; command: string | null } {
-  const type = node.type === 'spec' ? 'spec' : node.type === 'story' ? 'story' : 'task';
+  const adr = node.type === 'adr';
+  const type = adr ? 'ADR' : ['spec', 'story'].includes(node.type) ? node.type : 'task';
   const missing = dependencies.find((ref) => !ref.node);
   if (missing)
     return {
@@ -59,15 +60,18 @@ export function nextStep(
     return {
       sentence: (
         <>
-          Finish {joined(open)} first; this {type} starts when{' '}
-          {open.length === 1 ? 'it is' : 'they are'} done.
+          Finish {joined(open)} first;{' '}
+          {adr
+            ? `this ADR depends on ${open.length === 1 ? 'it' : 'them'}.`
+            : `this ${type} starts when ${open.length === 1 ? 'it is' : 'they are'} done.`}
         </>
       ),
       command: planningContinuation(open[0]),
     };
   const id = planningDisplayId(node);
-  if (node.type === 'task' || node.type === 'quick') {
-    if (CLOSED.includes(node.status)) return { sentence: `${id} is done.`, command: null };
+  if (['task', 'quick'].includes(node.type) && CLOSED.includes(node.status))
+    return { sentence: `${id} is done.`, command: null };
+  if (node.type === 'task')
     return {
       sentence:
         node.status === 'in-progress'
@@ -75,8 +79,13 @@ export function nextStep(
           : `Nothing blocks ${id}. Ship it next.`,
       command: planningContinuation(node),
     };
-  }
-  return { sentence: `Read where ${id} stands.`, command: planningContinuation(node) };
+  const command = planningContinuation(node);
+  return {
+    sentence: command
+      ? `Read where ${id} stands.`
+      : `Read ${id} here. There is no command to run for it.`,
+    command,
+  };
 }
 
 export function DetailNextStep({

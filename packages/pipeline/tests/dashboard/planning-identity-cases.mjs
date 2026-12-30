@@ -54,6 +54,25 @@ export const identityCases = [
     },
   ],
   [
+    'reads a legacy ADR status from the first paragraph of its Status section',
+    (graph) => {
+      const read = (id) => graph.nodes.find((entry) => entry.id === id);
+      assert.equal(
+        read('ADR-029').frontmatter.status,
+        'Accepted; superseded in part by ADR-024 (noted 2026-10-05)',
+      );
+      assert.equal(read('ADR-029').status, 'outstanding');
+      assert.equal(Object.hasOwn(read('ADR-031').frontmatter, 'status'), false);
+    },
+  ],
+  [
+    'reads the frontmatter status of an ADR whose text records another one',
+    (graph) => {
+      const node = graph.nodes.find((entry) => entry.id === 'ADR-030');
+      assert.equal(node.frontmatter.status, 'proposed');
+    },
+  ],
+  [
     'tolerates a UTF-8 byte order mark before ADR frontmatter',
     (graph) => {
       const node = graph.nodes.find((entry) => entry.id === 'ADR-027');
@@ -64,7 +83,7 @@ export const identityCases = [
   [
     'excludes README and other documentation from canonical discovery',
     (graph) => {
-      assert.equal(graph.nodes.length, 24);
+      assert.equal(graph.nodes.length, 27);
       assert.ok(!graph.nodes.some((node) => /README|notes|guide/.test(node.id)));
     },
   ],

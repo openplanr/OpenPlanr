@@ -7,7 +7,7 @@
  */
 
 import { existsSync, lstatSync, readFileSync } from 'node:fs';
-import { type FileHandle, mkdir, open, readFile, rm, unlink } from 'node:fs/promises';
+import { type FileHandle, mkdir, open, readFile, unlink } from 'node:fs/promises';
 import path from 'node:path';
 import {
   CLI_NODE_REMEDIATION,
@@ -1525,14 +1525,6 @@ export async function removeRuntime(
   return { ok: true, removed, retainedShared };
 }
 
-export async function managedRuntimesForProject(projectDir: string): Promise<RuntimeId[]> {
-  const state = await loadState();
-  const key = projectKey(projectDir);
-  const project = state.projects[key];
-  if (project) assertRequestedProjectBinding(projectDir, key, project);
-  return [...(project?.runtimes ?? [])];
-}
-
 /** Coding agents OpenPlanr manages at user scope, then those this project manages at project scope. */
 export async function installedRuntimeScopes(
   projectDir: string,
@@ -1623,10 +1615,6 @@ export async function cleanupHomeProjectInstall(): Promise<{ ok: true; removed: 
   if (project.runtimes.length === 0 && project.ownedFiles.length === 0) delete state.projects[key];
   await atomicWrite(statePath(), runtimeStateBytes(state));
   return { ok: true, removed };
-}
-
-export async function clearRuntimeStateForTests(root: string): Promise<void> {
-  await rm(root, { recursive: true, force: true });
 }
 
 export function bundledHostRoot(host: 'openai' | 'claude' | 'cursor'): string {

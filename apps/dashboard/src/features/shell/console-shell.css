@@ -404,6 +404,12 @@
     padding-bottom: calc(var(--pc-mobile-nav-height) + env(safe-area-inset-bottom, 0px));
   }
 
+  /* Keeps every floating layer of the page below the open More sheet, whatever its own z-index. */
+  .pc-shell__column[inert] {
+    position: relative;
+    z-index: 0;
+  }
+
   .pc-shell__scroll {
     padding-right: 16px;
     padding-left: 16px;

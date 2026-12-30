@@ -7,6 +7,7 @@ import {
   PriorityChip,
   WorkItemChip,
 } from '../../design-system/components/index.js';
+import { planningStatus } from './planning-decision.js';
 import {
   type PlanningModelEdge,
   type PlanningModelNode,
@@ -69,7 +70,7 @@ export const STATUS_COLUMN: Column = Object.freeze({
   key: 'status',
   label: 'Status',
   width: 132,
-  render: (node: PlanningModelNode) => <ArtifactStatus status={node.status} size="sm" />,
+  render: (node: PlanningModelNode) => <ArtifactStatus {...planningStatus(node)} size="sm" />,
 });
 
 export const SPRINT_COLUMN: Column = Object.freeze({
@@ -156,7 +157,7 @@ export const LIST_COLUMNS: readonly Column[] = [
     ...STATUS_COLUMN,
     width: 132,
     sortable: true,
-    render: (node) => <ArtifactStatus status={node.status} variant="legend" />,
+    render: (node) => <ArtifactStatus {...planningStatus(node)} variant="legend" />,
   },
   {
     key: 'priority',

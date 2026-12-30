@@ -6,6 +6,7 @@ import {
   type InspectorNodeSnapshot,
   selectInspector,
 } from '../shell/inspector-selection.js';
+import { planningShownStatus } from './planning-decision.js';
 import { type PlanningModelNode, planningDetailHref } from './planning-model.js';
 
 export { useInspectorStore } from '../shell/inspector-selection.js';
@@ -27,6 +28,7 @@ export function planningInspectorSnapshot(node: PlanningModelNode): InspectorNod
     type: node.type,
     title: node.title,
     status: node.status,
+    ...planningShownStatus(node),
     sprintId:
       frontmatterString(node.frontmatter, 'sprintId') ??
       frontmatterString(node.frontmatter, 'sprint'),

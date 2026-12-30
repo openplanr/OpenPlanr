@@ -2,6 +2,7 @@ import { type CSSProperties, memo, useId } from 'react';
 import { artifactTagType } from '../../design-system/components/artifact-recipes.js';
 import { ArtifactStatus, InlineAlert, PcIcon } from '../../design-system/components/index.js';
 import { useDetailSelectable } from './DetailSelection.js';
+import { planningStatus } from './planning-decision.js';
 import { type DetailTraceStep, detailTraceSteps } from './planning-detail-trace.js';
 import { type PlanningModelNode, planningDetailHref, planningDisplayId } from './planning-model.js';
 import type { StructuralDetailModel } from './planning-structural-model.js';
@@ -26,11 +27,7 @@ function StepBody({ step }: { step: DetailTraceStep }) {
     <>
       <span className="pc-detail__step-head">
         <span className="pc-detail__step-role">{step.role}</span>
-        <ArtifactStatus
-          status={step.blocked ? 'blocked' : step.node.status}
-          variant="legend"
-          size="sm"
-        />
+        <ArtifactStatus {...planningStatus(step.node, step.blocked)} variant="legend" size="sm" />
       </span>
       <span className="pc-detail__step-name">
         <span
@@ -65,6 +62,15 @@ function StepLink({
 function DetailTraceContent({ model }: Readonly<{ model: StructuralDetailModel }>) {
   const headingId = useId();
   const steps = detailTraceSteps(model);
+  // Most ADRs have no lineage, and a trace of the item alone repeats the header.
+  const [first] = steps;
+  if (
+    steps.length === 1 &&
+    first.kind === 'node' &&
+    first.node.type === 'adr' &&
+    !model.warnings.length
+  )
+    return null;
   const columns = Math.min(COLUMNS, Math.max(1, steps.length));
   return (
     <section className="pc-card pc-detail__trace-card" aria-labelledby={headingId}>

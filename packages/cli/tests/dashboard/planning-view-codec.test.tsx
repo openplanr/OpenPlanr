@@ -79,6 +79,7 @@ afterEach(() => {
 
 it('round-trips authored quick-task identities', () => {
   expect(parsePlanningSubject(serializePlanningSubject('QT-006'))).toBe('QT-006');
+  expect(parsePlanningSubject(serializePlanningSubject('TASK-001'))).toBe('TASK-001');
 });
 
 describe('Home aliases and preserved routes', () => {

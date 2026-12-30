@@ -171,5 +171,3 @@ export const configSchema = z.looseObject({
   upgrade: upgradeConfigSchema.optional(),
   findings: findingsConfigSchema.optional(),
 });
-
-export type ValidatedConfig = z.infer<typeof configSchema>;

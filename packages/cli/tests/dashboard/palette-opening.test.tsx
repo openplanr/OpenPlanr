@@ -192,7 +192,7 @@ describe('palette keyboard copy', () => {
         onClose={() => undefined}
         onCopy={onCopy}
         sources={sources}
-        initialQuery="Callable"
+        initialQuery="Unified"
       />,
     );
     const input = screen.getByRole<HTMLInputElement>('searchbox');
@@ -202,10 +202,8 @@ describe('palette keyboard copy', () => {
     input.setSelectionRange(input.value.length, input.value.length);
     expect(fireEvent.keyDown(input, { key: 'c', ctrlKey: true })).toBe(false);
     await act(async () => undefined);
-    expect(onCopy).toHaveBeenCalledExactlyOnceWith('openplanr status SPEC-020/US-013 --md');
-    expect(screen.getByRole('status').textContent).toBe(
-      '✓ Copiedopenplanr status SPEC-020/US-013 --md',
-    );
+    expect(onCopy).toHaveBeenCalledExactlyOnceWith('openplanr spec show SPEC-020');
+    expect(screen.getByRole('status').textContent).toBe('✓ Copiedopenplanr spec show SPEC-020');
   });
 });
 
@@ -218,12 +216,12 @@ describe('palette keyboard copy with a selection elsewhere', () => {
         onClose={() => undefined}
         onCopy={onCopy}
         sources={sources}
-        initialQuery="Callable"
+        initialQuery="Unified"
       />,
     );
     const input = screen.getByRole<HTMLInputElement>('searchbox');
     const preview = screen.getByRole('complementary', { name: 'Search result preview' });
-    const title = within(preview).getByRole('heading', { name: 'Callable search' });
+    const title = within(preview).getByRole('heading', { name: 'Unified dashboard' });
     const selection = document.getSelection();
     if (!selection) throw new Error('jsdom returned no document selection');
     const range = document.createRange();
@@ -239,7 +237,7 @@ describe('palette keyboard copy with a selection elsewhere', () => {
     selection.removeAllRanges();
     expect(fireEvent.keyDown(input, { key: 'c', ctrlKey: true })).toBe(false);
     await act(async () => undefined);
-    expect(onCopy).toHaveBeenCalledExactlyOnceWith('openplanr status SPEC-020/US-013 --md');
+    expect(onCopy).toHaveBeenCalledExactlyOnceWith('openplanr spec show SPEC-020');
   });
 });
 
@@ -423,7 +421,7 @@ describe('palette copy status on a phone', () => {
           throw new Error('Clipboard refused');
         }}
         sources={sources}
-        initialQuery="Callable"
+        initialQuery="Unified"
       />,
     );
     const input = screen.getByRole<HTMLInputElement>('searchbox');

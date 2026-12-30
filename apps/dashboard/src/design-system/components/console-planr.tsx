@@ -467,6 +467,8 @@ export type GraphNode = Readonly<{
   label: string;
   blocked?: boolean;
   status?: string;
+  /** Status to show in place of `status`, such as the decision of an ADR. */
+  shownStatus?: Readonly<{ status: string; label: string }>;
   dimmed?: boolean;
 }>;
 export type GraphEdge = Readonly<{
@@ -793,7 +795,7 @@ function graphArtifactType(type: string): ArtifactType | undefined {
 
 /** Status for assistive technology; the visible status glyph is decorative. */
 export function graphNodeDescription(node: GraphNode): string | undefined {
-  if (node.status) return ARTIFACT_LABEL[node.status] ?? node.status;
+  if (node.status) return node.shownStatus?.label ?? ARTIFACT_LABEL[node.status] ?? node.status;
   return node.blocked ? 'Blocked' : undefined;
 }
 
@@ -813,7 +815,7 @@ export function GraphNodeContent({ node }: Readonly<{ node: GraphNode }>) {
         {node.status || node.blocked ? (
           <span aria-hidden="true">
             <ArtifactStatus
-              status={node.status ?? 'blocked'}
+              status={node.shownStatus?.status ?? node.status ?? 'blocked'}
               size="sm"
               showLabel={false}
               surface="card"

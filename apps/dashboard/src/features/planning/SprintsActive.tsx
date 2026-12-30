@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { ArtifactTag, artifactTagType } from '../../design-system/components/artifact-recipes.js';
 import { ArtifactStatus, PriorityChip, Tabs } from '../../design-system/components/index.js';
 import { NodeLink } from './HomeParts.js';
+import { planningStatus } from './planning-decision.js';
 import { useLiveListOrder } from './planning-inspector.js';
 import { useListLayout } from './planning-list-window.js';
 import { planningDetailHref, planningDisplayId } from './planning-model.js';
@@ -85,7 +86,7 @@ export function SprintItemRow({
           {node.title}
         </span>
         <span className="pc-sprints__item-status">
-          <ArtifactStatus status={node.status} variant="legend" />
+          <ArtifactStatus {...planningStatus(node)} variant="legend" />
         </span>
         <span className="pc-sprints__item-priority">
           <PriorityChip
