@@ -166,6 +166,7 @@ describe.each<Engine>(['codex', 'cursor'])('an approved %s run', (engine) => {
         .replaceAll(f.base, '<base>')
         .replace(f.git('rev-parse', 'HEAD').slice(0, 10), '<commit>');
       expect(`${shown}\n`).toBe(readFileSync(join(SAMPLES, `${engine}.txt`), 'utf8'));
+      expect(existsSync(join(f.home, '.config/openplanr/delegate/profiles'))).toBe(false);
 
       const first = f.follow(prepared, 'dispatch');
       const [run] = f.calls();
