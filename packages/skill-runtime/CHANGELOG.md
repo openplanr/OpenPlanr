@@ -1,5 +1,12 @@
 # @openplanr/skill-runtime
 
+## 0.3.5
+
+### Patch Changes
+
+- Updated dependencies [78605db]
+  - @openplanr/protocol@0.20.0
+
 ## 0.3.4
 
 ### Patch Changes

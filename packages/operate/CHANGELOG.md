@@ -1,5 +1,12 @@
 # @openplanr/operate
 
+## 0.1.27
+
+### Patch Changes
+
+- Updated dependencies [78605db]
+  - @openplanr/protocol@0.20.0
+
 ## 0.1.26
 
 ### Patch Changes
