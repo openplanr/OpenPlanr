@@ -19,7 +19,7 @@ export function liveExecutionTiming(record, now = Date.now()) {
   };
 }
 
-function taskLabel(selector) {
+export function taskLabel(selector) {
   return selector === undefined
     ? 'Task unavailable'
     : selector
@@ -33,6 +33,128 @@ function visiblePaths(paths = []) {
   return remaining
     ? `${selected.join(', ')} (+${remaining} more; inspect changedPaths)`
     : selected.join(', ');
+}
+
+function shellWord(value) {
+  return /^[\w@%+=:,./-]+$/u.test(value) ? value : `'${value.replaceAll("'", `'\\''`)}'`;
+}
+
+function commandText({ executable, args, cwd = '.', env = [] }) {
+  const command = [executable, ...args].map(shellWord).join(' ');
+  return `${command}${cwd === '.' ? '' : ` (in ${cwd})`}${env.length ? ` (gets ${env.join(', ')} from your environment)` : ''}`;
+}
+
+const commandList = (commands) => commands.map(commandText).join('; ') || 'none';
+
+const SIGN_IN = Object.freeze({
+  account: 'your account. Usage counts there.',
+  'api-key': 'API key. This run is billed to it.',
+  'signed-out': 'signed out. Sign in before you say yes.',
+  'not-required': 'not needed for this destination.',
+});
+
+const ENGINE_APPROVAL = Object.freeze({
+  codex: {
+    name: 'Codex',
+    provider: 'OpenAI',
+    limits: [
+      "Its sandbox allows writes in the worktree, the --add-dir folder, temporary folders and the extra write folders in your or the project's Codex settings.",
+      "This replaces the sandbox setting in your or the project's Codex configuration. Neither asks for a stricter one. Settings managed by an organization were not checked.",
+      "Network is off unless your or the project's settings turn it on.",
+      "Commands that your or the project's Codex rules allow run outside the sandbox.",
+    ],
+    read: "Codex's help, its sign-in state and your and the project's Codex settings",
+  },
+  cursor: {
+    name: 'Cursor',
+    provider: 'Cursor',
+    limits: [
+      "Its sandbox allows writes in the worktree, the project's Git data, the --add-dir folder, temporary folders and the extra write folders in your or the project's sandbox file.",
+      "This replaces the sandbox setting in your or the project's Cursor configuration. Run Everything is off and neither sandbox file is read-only. Team settings were not checked.",
+      'Network is off for its commands, except where Cursor or the settings allow it.',
+      "Commands and file writes allowed in Cursor's or in Claude Code's settings, yours or the project's, are not held by the sandbox. Your yes confirms that no rule there allows every command or every file.",
+      '--trust accepts the worktree as a trusted folder.',
+    ],
+    read: "Cursor's help, its sign-in state, and your and the project's approval and sandbox settings",
+  },
+});
+
+/** The question a caller shows unchanged before a Codex or Cursor run starts. */
+export function approvalText(run) {
+  const { name, provider, limits, read } = ENGINE_APPROVAL[run.engine];
+  const { custody, checks, preparation, destination } = run;
+  const tests = checks.length > 0;
+  const setup = preparation.length > 0;
+  return [
+    `${name} will do this task. It has not started.`,
+    '',
+    `Task: ${run.request}`,
+    `May change: ${run.scopePaths.join(', ')}. If any other file changes, nothing is applied.`,
+    `Setup, before ${name} starts: ${commandList(preparation)}`,
+    tests ? `Tests, after it ends: ${commandList(checks)}` : 'Tests: none',
+    ...(setup || tests
+      ? [
+          `Setup and tests run in the worktree as ordinary commands, outside ${name}'s sandbox. They can have side effects.`,
+        ]
+      : []),
+    `Base commit: ${custody.initialHead.slice(0, 10)}. Uncommitted files copied and committed there without your Git hooks: ${custody.selectedPaths.join(', ') || 'none'}`,
+    `Files given to read: ${run.files.join(', ') || 'none'}`,
+    `Worktree: ${custody.worktreePath}, branch ${custody.branch}`,
+    `Model: ${run.model ?? `your ${name} default`}. Goes to: ${destination.class === 'native-managed' ? `${provider}, or wherever your ${name} settings send it` : destination.origin}.`,
+    `Sign-in: ${SIGN_IN[run.signIn] ?? 'not recognized. This run may count on your account or be billed to an API key.'}`,
+    'Command, run in the worktree with the task as input:',
+    `  ${commandText(run.commandLine)}`,
+    '',
+    'It edits files and runs commands without asking you, and can read files outside the worktree.',
+    ...limits,
+    run.extensions,
+    'The worktree keeps its edits apart from your checkout. It is not a sandbox.',
+    '',
+    `Until now, only ${read} were read, and the worktree was prepared.`,
+    `After your yes: ${setup ? 'setup runs, ' : ''}${name} works${tests ? ', its diff is reviewed and the tests run' : ' and its diff is reviewed'}. If all is well, the changes are applied to your checkout without a commit${tests ? ' and the tests run again there' : ''}. You are asked before the worktree and its branch are removed.`,
+    'A correction continues the same session with the same sandbox and scope, without a new question.',
+  ].join('\n');
+}
+
+const step = (action, input) =>
+  `run \`openplanr delegate ${action} --input <file> --json\` with ${JSON.stringify(input)}`;
+
+const correction = (runId) =>
+  `For a correction, ${step('resume', { runId, correction: '<what to change>', reviewOnCompletion: true })}.`;
+
+const rejection = (runId) =>
+  `To reject the work, ${step('close', { runId, disposition: 'abandoned' })}.`;
+
+function closedNext(record) {
+  const { runId } = record;
+  if (record.cleanup?.status === 'removed')
+    return 'The worktree and its branch are removed. Nothing is left to do for this run.';
+  const integrated = record.disposition === 'integrated';
+  const tests = record.checks.length
+    ? `Run the approved tests again in ${record.repositoryRoot} and report each exit code: ${commandList(record.checks)}. `
+    : '';
+  return `${integrated ? `The changes are in the checkout, without a commit. ${tests}` : 'Nothing was applied. '}Ask whether to remove the worktree ${record.worktreePath} and its branch. After a yes, ${step('cleanup', { runId, disposition: integrated ? 'accepted' : 'abandoned' })}.`;
+}
+
+/** The exact next command of a run prepared with its tests; null when the general advice applies. */
+export function approvedRunNext(record, { review, problem = record.diagnostic?.message } = {}) {
+  const { runId } = record;
+  if (['applying', 'interrupted'].includes(record.integration?.status)) return null;
+  if (record.status === 'closed') return closedNext(record);
+  if (record.status === 'prepared') {
+    const start = step('dispatch', { runId, reviewOnCompletion: true });
+    return problem
+      ? `The agent has not started. ${problem} Once that is solved, ${start}. ${rejection(runId)}`
+      : `Show ${record.sandbox ? 'presentation.approval word for word' : 'the preview'} and ask. After a yes, ${start}. After a no, ${step('abandon', { runId })}; it removes the worktree.`;
+  }
+  if (!['completed', 'blocked'].includes(record.status)) return null;
+  if (review?.ready) {
+    const { cwd, base, tip } = review.diff;
+    return `Read the whole diff: \`git -C ${shellWord(cwd)} diff --no-ext-diff --no-textconv ${base} ${tip}\`. To accept it, ${step('integrate apply', { runId, reviewedTip: tip })}; it runs the approved tests and applies nothing if one fails. ${correction(runId)} ${rejection(runId)}`;
+  }
+  if (record.status === 'completed' && !review && !problem)
+    return `The agent has finished. To review its diff, ${step('integrate review', { runId })}.`;
+  return `Nothing was applied. ${problem ?? 'Show the reported violations.'} ${record.backendSessionId ? `${correction(runId)} ` : ''}A wider scope needs a new prepare and a new yes. ${rejection(runId)}`;
 }
 
 export function preparationPresentation(preview) {

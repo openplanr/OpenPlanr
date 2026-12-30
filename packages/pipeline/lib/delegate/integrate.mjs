@@ -7,7 +7,7 @@ import { integrateBranchDelta, recoverBranchApply, reviewBranchDelta } from './h
 import { verifiedHelper } from './helper-snapshot.mjs';
 import { resolveSelectedChecks } from './integration-checks.mjs';
 import { covers, git, IntegrationError } from './integration-files.mjs';
-import { implementationReport, reviewPresentation } from './presentation.mjs';
+import { approvedRunNext, implementationReport, reviewPresentation } from './presentation.mjs';
 import { cleanupAcceptedWorktree, recoverOwnedProcesses } from './run-lifecycle.mjs';
 import { readDelegateCustody, validateDelegateCapsule } from './run-preflight.mjs';
 import {
@@ -234,8 +234,18 @@ async function integrationCommandLocked(action, input, record) {
         ? { diff: { cwd: custody.worktreePath, base: observed.base, tip: observed.tip } }
         : {}),
     };
-    return { ...review, presentation: reviewPresentation(review) };
+    return {
+      ...review,
+      presentation: reviewPresentation(review),
+      ...(record.checks ? { nextAction: approvedRunNext(record, { review }) } : {}),
+    };
   }
+  if (record.checks && input.reviewedTip === undefined)
+    throw new IntegrationError(
+      'E_INTEGRATION_REVIEW_REQUIRED',
+      'Pass reviewedTip: the tip of the diff that was read and accepted.',
+    );
+  input = { ...input, checks: input.checks ?? record.checks };
   if (!record.reviewedPatch?.digest)
     throw new IntegrationError(
       'E_INTEGRATION_REVIEW_REQUIRED',
@@ -374,6 +384,11 @@ async function integrationCommandLocked(action, input, record) {
         message: 'Integration succeeded; owned worktree cleanup needs attention.',
       });
   }
+  if (record.checks)
+    output.nextAction =
+      approvedRunNext(await readRunRecord(record.runId, { directory: input.runDirectory }), {
+        problem: output.nextAction,
+      }) ?? output.nextAction;
   return {
     ...output,
     nativeWarnings: record.nativeWarnings ?? [],

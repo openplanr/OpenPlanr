@@ -11,7 +11,7 @@ import {
 } from '../../scripts/skills/skill-cli.mjs';
 
 test('the minimum is the newest contract version any runtime command needs', () => {
-  assert.equal(SKILL_CLI_MINIMUM, '3.7.0');
+  assert.equal(SKILL_CLI_MINIMUM, '3.9.0');
   assert.deepEqual(SKILL_CLI_CONTRACTS['sync tracker'], { contract: 1, since: '3.7.0' });
   assert.deepEqual(
     readSkillCliContracts({

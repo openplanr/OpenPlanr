@@ -15,6 +15,7 @@ import {
 } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { delimiter, dirname, isAbsolute, join } from 'node:path';
+import { capsuleDirectory } from './adapters/capsule.mjs';
 import { claudeAdapter } from './adapters/claude.mjs';
 import { codexAdapter } from './adapters/codex.mjs';
 import { cursorAdapter } from './adapters/cursor.mjs';
@@ -652,6 +653,18 @@ export async function prepareProfile(choice, options = {}) {
     destination: found.destination,
     capabilities: found.capabilities,
     adapter,
+    ...(raw.commandArguments
+      ? {
+          commandLine: async ({ cwd, capsulePath }) => ({
+            executable: profile.executable,
+            args: raw.commandArguments({
+              profile,
+              cwd,
+              directory: await capsuleDirectory(capsulePath),
+            }),
+          }),
+        }
+      : {}),
     ...(found.executionPolicy ? { executionPolicy: found.executionPolicy } : {}),
     ...(found.routing ? { routing: found.routing } : {}),
     ...(found.identity ? { identity: found.identity } : {}),

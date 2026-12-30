@@ -6,6 +6,8 @@ import { invokeProcess } from './adapters/generic.mjs';
 import { buildContextCapsule, previewContextCapsule, writeContextCapsule } from './context.mjs';
 import { createWorktreeCustody } from './custody.mjs';
 import { snapshotHelper } from './helper-snapshot.mjs';
+import { resolveSelectedChecks } from './integration-checks.mjs';
+import { approvalText, taskLabel } from './presentation.mjs';
 import { prepareProfile, saveEngineChoice } from './profiles.mjs';
 import {
   blocked,
@@ -152,6 +154,8 @@ export async function prepareDelegateRun({
   model,
   configDir,
   retainWorktree = false,
+  checks,
+  preparation,
   profileDirectory,
   runDirectory = defaultRunDirectory(),
   worktreeParent,
@@ -171,6 +175,14 @@ export async function prepareDelegateRun({
       null,
       host,
     );
+  if (preparation !== undefined && checks === undefined)
+    throw new DelegateRunError('E_DELEGATE_INPUT', 'Setup in `preparation` needs `checks` too.');
+  // Checks at preparation put the whole run up for one approval, so they are fixed here.
+  const approved = checks === undefined ? null : { checks, preparation: preparation ?? [] };
+  const commands = {
+    checks: await resolveSelectedChecks(root, approved?.checks),
+    preparation: await resolveSelectedChecks(root, approved?.preparation),
+  };
   const requestedDirectory = resolve(runDirectory);
   await mkdir(requestedDirectory, { recursive: true, mode: 0o700 });
   const privateDirectory = await realpath(requestedDirectory);
@@ -210,7 +222,9 @@ export async function prepareDelegateRun({
     {
       runId,
       nativeSelection: prepared.profile.kind !== 'generic' ? prepared.profile : null,
-      retainWorktree,
+      retainWorktree: retainWorktree || Boolean(approved),
+      ...approved,
+      ...(prepared.commandLine ? { sandbox: prepared.executionPolicy.permissions } : {}),
       status: 'preparing',
       createdAt: new Date(preparationStartedAt).toISOString(),
       mode: capsule.mode,
@@ -337,12 +351,13 @@ export async function prepareDelegateRun({
         'Worktree dependency path is not a private real directory.',
         runId,
       );
-    await saveEngineChoice(worktreeProfile.profile.kind, {
-      directory: profileDirectory,
-      ...(typeof profile === 'string' ? { profile } : {}),
-      model: worktreeProfile.profile.argv[1],
-      configDir: worktreeProfile.profile.configDir,
-    });
+    if (!approved)
+      await saveEngineChoice(worktreeProfile.profile.kind, {
+        directory: profileDirectory,
+        ...(typeof profile === 'string' ? { profile } : {}),
+        model: worktreeProfile.profile.argv[1],
+        configDir: worktreeProfile.profile.configDir,
+      });
     const ready = await updateRunRecord(
       runId,
       {
@@ -380,7 +395,26 @@ export async function prepareDelegateRun({
       preparationTiming: ready.preparationTiming,
       helper,
     };
-    return { runId, preview, record: ready };
+    const approval =
+      approved && worktreeProfile.commandLine
+        ? approvalText({
+            ...commands,
+            engine: identity.backend,
+            request: capsule.request ?? taskLabel(capsule.selector),
+            scopePaths: integrationScopePaths ?? [],
+            files: capsule.inventory.map(({ path }) => path),
+            custody,
+            model: worktreeProfile.profile.argv[1],
+            destination: identity.destination,
+            signIn: worktreeProfile.identity?.state,
+            commandLine: await worktreeProfile.commandLine({
+              cwd: custody.worktreePath,
+              capsulePath,
+            }),
+            extensions: worktreeProfile.executionPolicy.extensions,
+          })
+        : null;
+    return { runId, preview, record: ready, approval };
   } catch (error) {
     const destinationChanged = ['E_DESTINATION_CHANGED', 'E_DELEGATE_DESTINATION_CHANGED'].includes(
       error?.code,

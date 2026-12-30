@@ -46,7 +46,7 @@ describe('openplanr delegate', () => {
       expect(envelope).toMatchObject({
         ok: true,
         action: 'probe',
-        contract: 1,
+        contract: 2,
         result: { localExecutable: true, profiles: [] },
       });
       expect(envelope).not.toHaveProperty('contractVersion');

@@ -8,6 +8,7 @@ import { safeAdapterDetails } from './adapters/native.mjs';
 import { verifiedHelper } from './helper-snapshot.mjs';
 import { delegateIntegrationCommand } from './integrate.mjs';
 import {
+  approvedRunNext,
   handoffPresentation,
   implementationReport,
   preparationPresentation,
@@ -317,7 +318,11 @@ async function prepareCommand(input) {
   return {
     runId: prepared.runId,
     preview: prepared.preview,
-    presentation: preparationPresentation(prepared.preview),
+    presentation: {
+      ...preparationPresentation(prepared.preview),
+      ...(prepared.approval ? { approval: prepared.approval } : {}),
+    },
+    ...(prepared.record.checks ? { nextAction: approvedRunNext(prepared.record) } : {}),
   };
 }
 
@@ -345,6 +350,21 @@ async function closeCommand(input) {
   };
 }
 
+// Runs the setup that was approved with the run; a failure is the result, and no agent starts.
+async function approvedSetup({ runId, runDirectory }) {
+  const { preparation } = await readRunRecord(runId, { directory: runDirectory });
+  if (!preparation?.length) return null;
+  const setup = await prepareOwnedWorktree({ runId, runDirectory, commands: preparation });
+  if (setup.status === 'passed') return null;
+  const failed = setup.checks.find(({ status }) => status !== 'passed');
+  return {
+    runId,
+    status: 'blocked',
+    setup,
+    problem: `Setup failed: ${failed.command} (exit ${failed.exitCode ?? 'unknown'}).`,
+  };
+}
+
 async function executionCommand(action, input) {
   if (input.reviewOnCompletion !== undefined && typeof input.reviewOnCompletion !== 'boolean') {
     throw new DelegateRunError(
@@ -353,6 +373,8 @@ async function executionCommand(action, input) {
       input.runId,
     );
   }
+  const setup = action === 'dispatch' ? await approvedSetup(input) : null;
+  if (setup) return setup;
   const outcome =
     action === 'dispatch' ? await dispatchDelegateRun(input) : await resumeDelegateRun(input);
   if (input.reviewOnCompletion && outcome.result?.status === 'completed') {
@@ -429,6 +451,7 @@ export async function delegateRunnerCommand(action, input = {}) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) {
     throw new DelegateRunError('E_DELEGATE_INPUT', 'Command input must be one JSON object.');
   }
+  let record;
   if (
     [
       'dispatch',
@@ -443,7 +466,19 @@ export async function delegateRunnerCommand(action, input = {}) {
     ].includes(action) &&
     input.runId
   ) {
-    const record = await readRunRecord(input.runId, { directory: input.runDirectory });
+    record = await readRunRecord(input.runId, { directory: input.runDirectory });
+    // The pinned copy of an older run would start the agent without its sandbox.
+    if (
+      ['dispatch', 'resume'].includes(action) &&
+      ['codex', 'cursor'].includes(record.backend) &&
+      !record.sandbox
+    )
+      throw new DelegateRunError(
+        'E_DELEGATE_SANDBOX',
+        'This run was prepared before Codex and Cursor always ran in their sandbox, so it cannot start or continue.',
+        input.runId,
+        { nextAction: 'Review or close this run, or prepare a new one.' },
+      );
     const pinned = await verifiedHelper(record);
     if (pinned && resolve(fileURLToPath(import.meta.url)) !== pinned.runnerPath) {
       const module = await import(pathToFileURL(pinned.runnerPath).href);
@@ -458,7 +493,11 @@ export async function delegateRunnerCommand(action, input = {}) {
       null,
       { actions: Object.keys(COMMANDS) },
     );
-  return handler(input);
+  const result = await handler(input);
+  if (!record?.checks) return result;
+  const current = await readRunRecord(input.runId, { directory: input.runDirectory });
+  const nextAction = approvedRunNext(current, { review: result.review, problem: result.problem });
+  return nextAction ? { ...result, nextAction } : result;
 }
 
 function publicRecordView(record) {

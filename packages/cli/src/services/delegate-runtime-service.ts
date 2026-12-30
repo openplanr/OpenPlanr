@@ -3,7 +3,7 @@ import { pathToFileURL } from 'node:url';
 import { resolvePipelinePackage } from './pipeline-package-service.js';
 
 /** The `openplanr delegate` JSON contract; `scripts/skills/skill-cli-contracts.json` records its first CLI version. */
-export const DELEGATE_CONTRACT = 1;
+export const DELEGATE_CONTRACT = 2;
 
 export const DELEGATE_RUN_ACTIONS = [
   'probe',
@@ -191,7 +191,7 @@ function defaultNext(action: DelegateAction, result: Record<string, unknown>): s
 export function delegateNext(action: DelegateAction, result: Record<string, unknown>): string {
   const presentation = isRecord(result.presentation) ? result.presentation : {};
   const readiness = isRecord(result.readiness) ? result.readiness : {};
-  if (action === 'prepare') return defaultNext(action, result);
+  if (action === 'prepare') return stringField(result, 'nextAction') ?? defaultNext(action, result);
   return (
     stringField(result, 'nextAction') ??
     stringField(presentation, 'nextAction') ??
