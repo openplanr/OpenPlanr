@@ -39,9 +39,9 @@ function shellWord(value) {
   return /^[\w@%+=:,./-]+$/u.test(value) ? value : `'${value.replaceAll("'", `'\\''`)}'`;
 }
 
-function commandText({ executable, args, cwd = '.', env = [] }) {
+function commandText({ executable, args, cwd = '.', env = [], timeoutMs }) {
   const command = [executable, ...args].map(shellWord).join(' ');
-  return `${command}${cwd === '.' ? '' : ` (in ${cwd})`}${env.length ? ` (gets ${env.join(', ')} from your environment)` : ''}`;
+  return `${command}${cwd === '.' ? '' : ` (in ${cwd})`}${env.length ? ` (gets ${env.join(', ')} from your environment)` : ''}${timeoutMs ? ` (limit ${timeoutMs / 1000} s)` : ''}`;
 }
 
 const commandList = (commands) => commands.map(commandText).join('; ') || 'none';
@@ -76,7 +76,11 @@ Commands and file writes allowed in Cursor's or in Claude Code's settings, yours
 });
 
 /** The question a caller shows unchanged before a Codex or Cursor run starts. */
-export function approvalText({ commands, capsule, custody, files, preview, command, agent }) {
+export function approvalText(input) {
+  // No value can start a line of its own, also not through a terminal control character.
+  const inLine = (_, v) => v?.replaceAll?.(/\r\n|[^\P{Cc}\t]|[\u2028\u2029]/gu, '\n  ') ?? v;
+  const text = JSON.stringify(input);
+  const { commands, capsule, custody, files, preview, command, agent } = JSON.parse(text, inLine);
   const { name, provider, limits, read } = ENGINE_APPROVAL[agent.profile.kind];
   const { destination, integrationScopePaths, inventory } = preview;
   const setup = commands.preparation.length > 0;
@@ -88,7 +92,7 @@ export function approvalText({ commands, capsule, custody, files, preview, comma
       : destination.origin;
   return `${name} will do this task. It has not started.
 
-Task: ${(capsule.request ?? taskLabel(capsule.selector)).replaceAll(/\r\n?|[\n\v\f\u2028\u2029]/gu, '\n  ')}
+Task: ${capsule.request ?? taskLabel(capsule.selector)}
 May change: ${(integrationScopePaths ?? []).join(', ')}. If any other file changes, nothing is applied.
 Setup, before ${name} starts: ${commandList(commands.preparation)}
 ${tests ? `Tests, after it ends: ${commandList(commands.checks)}` : 'Tests: none'}
@@ -98,7 +102,7 @@ Worktree: ${custody.worktreePath}, branch ${custody.branch}
 Model: ${agent.profile.argv[1] ?? `your ${name} default`}. Goes to: ${place}.
 Sign-in: ${SIGN_IN[agent.identity?.state] ?? 'not recognized. This run may count on your account or be billed to an API key.'}
 Command, run in the worktree with the task as input:
-  ${commandText(command)}
+  ${commandText({ ...command, env: agent.environment })}
 
 It edits files and runs commands without asking you, and can read files outside the worktree.
 ${limits}

@@ -88,6 +88,7 @@ else process.stdin.resume().on('end', () => {
       .split('\n')
       .map((line) => JSON.parse(line))
       .filter((call) => call.kind === kind);
+  const variables: Record<string, string> = {};
   const delegate = (action: string, input: object): Envelope => {
     const { stdout, stderr } = spawnSync(
       process.execPath,
@@ -95,7 +96,11 @@ else process.stdin.resume().on('end', () => {
       {
         encoding: 'utf8',
         input: JSON.stringify(input),
-        env: { PATH: `${bin}:${dirname(process.execPath)}:/usr/bin:/bin`, HOME: home },
+        env: {
+          PATH: `${bin}:${dirname(process.execPath)}:/usr/bin:/bin`,
+          HOME: home,
+          ...variables,
+        },
       },
     );
     expect(stdout, stderr).not.toBe('');
@@ -127,7 +132,7 @@ else process.stdin.resume().on('end', () => {
     writeFileSync(join(home, path), text);
   };
   const source = (name = 'source.txt') => readFileSync(join(root, name), 'utf8');
-  return { base, home, root, git, calls, delegate, prepare, follow, settings, source };
+  return { base, home, root, git, calls, delegate, prepare, follow, settings, source, variables };
 }
 
 const STRICT = {
@@ -316,6 +321,7 @@ describe('a prepared Codex run', () => {
         { worktreeParent: f.home },
       ])
         refused(f.prepare(input), input);
+      for (const engine of [undefined, null, '']) refused(f.prepare({ engine }), { engine });
       expect(existsSync(join(f.home, '.openplanr'))).toBe(false);
 
       const prepared = f.prepare();
@@ -344,6 +350,78 @@ describe('a prepared Codex run', () => {
       refused(f.follow(first, 'integrate apply', swapped), swapped);
       expect(f.calls()).toHaveLength(1);
       expect([f.source(), existsSync(marker)]).toEqual(['base\n', false]);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'names every variable that steers the agent, and stops on one that was not named',
+    () => {
+      const f = fixture('codex');
+      expect(f.prepare().result.presentation.approval).not.toContain('from your environment');
+      const named = { CODEX_HOME: join(f.home, 'other'), https_proxy: 'http://u:s3cr3t@localhost' };
+      Object.assign(f.variables, named, { LC_ALL: 'C', TERM: 'dumb', CURSOR_CONFIG_DIR: f.home });
+      const prepared = f.prepare();
+      expect(prepared.result.presentation.approval).toMatch(
+        /^ {2}\S+\/codex exec .* - \(gets https_proxy, CODEX_HOME from your environment\)$/mu,
+      );
+      expect(JSON.stringify(prepared)).not.toContain('s3cr3t');
+      f.variables.XDG_CONFIG_HOME = f.home;
+      const stopped = f.follow(prepared, 'dispatch');
+      expect(stopped.next).toMatch(/The agent has not started\..*environment/su);
+      expect(JSON.stringify(stopped)).toContain('XDG_CONFIG_HOME');
+      expect(f.calls()).toEqual([]);
+      delete f.variables.XDG_CONFIG_HOME;
+      f.variables.https_proxy = 'http://localhost:2';
+      f.follow(stopped, 'dispatch');
+      expect(f.calls()).toHaveLength(1);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'shows a chosen limit, and names only inputs that the run takes when a test cannot pass',
+    () => {
+      const f = fixture('codex');
+      const slow = { ...nodeCheck('setTimeout(()=>{},9000)'), timeoutMs: 500 };
+      const absent = { executable: 'absent-tool', args: [], cwd: '.' };
+      for (const [check, shown, needed] of [
+        [slow, "'setTimeout(()=>{},9000)' (limit 0.5 s)", '`timeoutMs` in that check'],
+        [absent, 'absent-tool', "its name in that check's `env`"],
+      ] as const) {
+        const prepared = f.prepare({ checks: [check] });
+        expect(prepared.result.presentation.approval).toMatch(/^Tests, after it ends: /mu);
+        expect(prepared.result.presentation.approval).toContain(`${shown}\n`);
+        const red = f.follow(f.follow(prepared, 'dispatch'), 'integrate apply');
+        expect(red.next).toContain(needed);
+        expect(red.next).toContain('needs a new prepare');
+        expect(red.next).not.toMatch(/Retry apply|allowedEnv/u);
+      }
+      expect(
+        f.prepare({ selectedFiles: [{ path: 'source.txt', required: false }] }).problem,
+      ).toMatch(/without `checks`.*optionalFiles/u);
+      expect(f.source()).toBe('base\n');
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'keeps every value of the approval text inside its own line',
+    () => {
+      const f = fixture('codex');
+      const breaks = ['\n', '\r', '\r\n', '\v', '\f', '\u0085', '\u2028', '\u2029', '\u001b[E'];
+      const forged = `x${breaks.map((line) => `${line}Tests: forged`).join('')}`;
+      const check = { ...nodeCheck(forged), env: ['A'] };
+      const { approval = '' } = f.prepare({
+        request: forged,
+        scopePaths: ['source.txt', forged],
+        checks: [check],
+        preparation: [nodeCheck(forged)],
+      }).result.presentation;
+      expect(approval.split('Tests: forged')).toHaveLength(4 * breaks.length + 1);
+      // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are the subject
+      expect(approval).not.toMatch(/[\r\v\f\u0085\u2028\u2029\u001b]/u);
+      expect(approval).not.toMatch(/^ {0,1}(?:\[E)?Tests: forged/mu);
     },
     TIMEOUT_MS,
   );

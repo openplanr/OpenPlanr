@@ -902,8 +902,8 @@ export async function integrateBranchDelta({
         : failureCode === 'E_INTEGRATION_PROCESS'
           ? 'Recover the recorded owned parent command before checks, continuation or cleanup.'
           : failureCode === 'E_INTEGRATION_CHECK_TIMEOUT'
-            ? 'Retry apply with a measured timeoutMs.'
-            : `Send the findings to the same delegate session for correction; the worktree remains available.${missingToolchain([...results, ...verification.preparation, ...(error.details?.results ?? [])]) ? ` ${CHECK_ENVIRONMENT_RECOVERY}` : ''}`,
+            ? `${run.checks ? 'A test ran over its limit. A longer limit needs a new prepare with `timeoutMs` in that check' : 'Retry apply with a measured timeoutMs'}.`
+            : `Send the findings to the same delegate session for correction; the worktree remains available.${missingToolchain([...results, ...verification.preparation, ...(error.details?.results ?? [])]) ? ` ${run.checks ? "A test that misses a variable (such as JAVA_HOME) needs a new prepare with its name in that check's `env`." : CHECK_ENVIRONMENT_RECOVERY}` : ''}`,
     };
   } finally {
     process.removeListener('SIGINT', interrupt);

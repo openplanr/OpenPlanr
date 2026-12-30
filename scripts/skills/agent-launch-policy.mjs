@@ -22,12 +22,12 @@ const BANS = [
   [
     'permission-bypass',
     'The Claude plugin names no flag or mode that skips approvals or widens access.',
-    /--permission-mode(?![=\s]+["'`]?plan\b)|\b(?:acceptEdits|bypassPermissions|danger-full-access)\b|--(?:[\w-]*dangerously|full-auto\b|yolo\b|approve-(?:for-me|mcps)\b|auto-review\b|allowed-?tools\b)|\s(?:-a|--ask-for-approval)[=\s]+["']?never\b|\b(?:cursor-)?agent\b[^\n`]*\s(?:--force|-f)\b|^\s*permissionMode\s*:/imu,
+    /--permission-mode(?![=\s]+["'`]?plan\b)|\b(?:acceptEdits|bypassPermissions|danger-full-access)\b|--(?:[\w-]*dangerously|full-auto\b|yolo\b|approve-(?:for-me|mcps)\b|auto-review\b|allowed-?tools\b)|\s(?:-a|--ask-for-approval)[=\s]+["']?never\b|\b(?:cursor-)?agent(?:(?:[ \t]|\\\n)+(?:-\S+(?:[ \t]+\w\S*)?|"[^"\n]*"|'[^'\n]*'))*(?:[ \t]|\\\n)+(?:--force|-f)\b|^\s*permissionMode\s*:/imu,
   ],
   [
     'claude-process',
     'The Claude plugin starts no second claude process.',
-    /\bclaude\b[^\n`]*\s(?:-p|--print)\b|\bengine["'`]?\s*[:=]\s*["'`]?claude\b/u,
+    /\bclaude\b(?:\\\n|[^\n`])*\s(?:-p|--print)\b|\bengine["'`]?\s*[:=]\s*["'`]?claude\b/u,
   ],
   [
     'direct-launch',

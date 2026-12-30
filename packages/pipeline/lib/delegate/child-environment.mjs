@@ -112,6 +112,10 @@ export function agentEnvironment(profile, source = process.env) {
   return output;
 }
 
+/** The names in an agent's environment that decide what it loads or where its traffic goes. */
+export const steeringNames = (agent, plain = baseEnvironment(agent)) =>
+  Object.keys(agent).filter((name) => !(name in plain) || /proxy$|_CERT|XDG_CONFIG/iu.test(name));
+
 /** The environment for one parent-selected check: base plus the names the check lists in `env`. */
 export function checkEnvironment(check, source = process.env) {
   const output = baseEnvironment(source);

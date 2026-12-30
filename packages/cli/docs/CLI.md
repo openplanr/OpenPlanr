@@ -1064,9 +1064,11 @@ commands) to `prepare` to put the whole run up for one approval. For Codex and C
 `result.presentation.approval` then holds the text to show before `dispatch`. `dispatch`
 runs the setup first, `integrate apply` needs `reviewedTip` and runs the stored tests,
 `next` gives the exact command and input for each choice, the worktree stays until
-`cleanup`, and the saved engine choice does not change. Such a run accepts only the inputs
-that decide what the approval text shows and those that `next` names. Every other input, and
-`prepare-worktree`, fails with `E_DELEGATE_INPUT`.
+`cleanup`, and the saved engine choice is neither used nor changed. Such a run needs `engine`
+and accepts only the inputs that decide what the approval text shows and those that `next`
+names. Every other input, and `prepare-worktree`, fails with `E_DELEGATE_INPUT`. The text
+names each variable of yours that steers the agent, such as `CODEX_HOME` or `HTTPS_PROXY`; a
+start or correction with another one stops. A longer test limit needs a new `prepare`.
 
 Codex always runs with `--sandbox workspace-write` and Cursor with `--sandbox enabled`.
 `E_ADAPTER_SANDBOX` names a setting that may be stricter, switches Cursor's sandbox off or

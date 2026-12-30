@@ -26,7 +26,7 @@ import {
   validateDestination,
 } from './adapters/generic.mjs';
 import { inspectLocalBackend, profileReadiness } from './backend-diagnostics.mjs';
-import { agentEnvironment, ENV_NAME } from './child-environment.mjs';
+import { agentEnvironment, ENV_NAME, steeringNames } from './child-environment.mjs';
 
 export { inspectLocalBackend, profileReadiness } from './backend-diagnostics.mjs';
 
@@ -650,6 +650,7 @@ export async function prepareProfile(choice, options = {}) {
   });
   return {
     profile,
+    environment: steeringNames(effectiveEnv),
     destination: found.destination,
     capabilities: found.capabilities,
     adapter,

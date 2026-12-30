@@ -224,7 +224,7 @@ export async function prepareDelegateRun({
       runId,
       nativeSelection: prepared.profile.kind !== 'generic' ? prepared.profile : null,
       retainWorktree: retainWorktree || Boolean(approved),
-      ...approved,
+      ...(approved && { ...approved, environment: prepared.environment }),
       ...(prepared.commandLine ? { sandbox: prepared.executionPolicy.permissions } : {}),
       status: 'preparing',
       createdAt: new Date(preparationStartedAt).toISOString(),

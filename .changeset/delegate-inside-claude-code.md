@@ -13,4 +13,4 @@ The Claude Code plugin no longer starts a second Claude Code, and it no longer u
 - A settings file that cannot be read stops both. The message shows a refused value only if it is a known mode name.
 - Codex and Cursor runs prepared before this update cannot be started or continued. You can still review, apply and clean them up.
 
-Claude Code and custom engines run as before. The project's Git hooks no longer run while a run's worktree is made. `prepare` now accepts `checks` and `preparation` and then returns the approval text. Such a run accepts only the inputs that the text shows or `next` names. The JSON `contract` is 2.
+Claude Code and custom engines run as before. The project's Git hooks no longer run while a run's worktree is made. `prepare` now accepts `checks` and `preparation` and then returns the approval text. Such a run needs `engine` and accepts only the inputs that the text shows or `next` names. The JSON `contract` is 2.

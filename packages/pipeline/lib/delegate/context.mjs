@@ -365,7 +365,7 @@ export async function buildContextCapsule({
     if (!requestedFile(raw).required)
       throw new CapsuleError(
         'E_CAPSULE_REQUIRED',
-        'Selected source files are required; use optionalFiles only for genuinely optional context.',
+        'Selected source files are required. Only a run without `checks` takes genuinely optional context, in optionalFiles.',
       );
   }
   const requiredSelections = new Set(

@@ -56,6 +56,8 @@ const APPROVED_INPUTS = Object.freeze({
 /** Refuses every input that could change what the user approves, or approved, without saying so. */
 export function requireApprovedInputs(action, input) {
   const allowed = APPROVED_INPUTS[action];
+  if (action === 'prepare' && !input.engine)
+    throw new DelegateRunError('E_DELEGATE_INPUT', 'A run prepared with `checks` needs `engine`.');
   // The CLI adds its own AbortSignal; JSON input cannot carry one.
   const { signal, ...named } = input;
   if (signal !== undefined && !(signal instanceof AbortSignal)) named.signal = signal;
@@ -192,6 +194,7 @@ export function profileIdentity(prepared) {
 export function profileMatches(record, prepared) {
   const identity = profileIdentity(prepared);
   return (
+    prepared.environment.every((name) => record.environment?.includes(name) ?? true) &&
     identity.name === record.profileName &&
     identity.backend === record.backend &&
     identity.enrollmentId === record.profileEnrollmentId &&

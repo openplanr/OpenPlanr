@@ -290,6 +290,7 @@ function profileChanges(record, prepared) {
     ['profile', record.profileName, current.name],
     ['engine', record.backend, current.kind],
     ['destination', record.destination, prepared.destination],
+    ['environment', record.environment ?? prepared.environment, prepared.environment],
     ...(previous
       ? [
           ['model', previous.argv?.[1] ?? null, current.argv?.[1] ?? null],

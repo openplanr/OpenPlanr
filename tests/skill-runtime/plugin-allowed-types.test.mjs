@@ -280,6 +280,9 @@ test('the Claude build names no way to start an agent outside the approved route
     ['direct-launch', 'codex \\\n  exec --json -'],
     ['permission-bypass', 'agent --force "x"'],
     ['permission-bypass', 'cursor-agent -f "x"'],
+    ['permission-bypass', 'agent \\\n  --force x'],
+    ['permission-bypass', 'agent --model x --trust "do it" --force'],
+    ['claude-process', 'claude \\\n  -p x'],
     ['saved-profile', 'openplanr delegate probe --json'],
   ]) {
     assert.deepEqual(codes(`Run:\n\n${text}\n`), [code], text);
@@ -289,6 +292,9 @@ test('the Claude build names no way to start an agent outside the approved route
     'Run `openplanr delegate dispatch --input <file> --json`.\n',
     'No second `claude` process replaces it. The agent makes a folder with `mkdir -p x`.\n',
     'Pass `engine` (`codex` or `cursor`).\n',
+    'The agent never runs git push --force.\n',
+    'If the agent left a lock, remove it with rm -f lock.\n',
+    'The user agent string, tail -f log.\n',
   ])
     assert.deepEqual(codes(text), [], text);
 });
