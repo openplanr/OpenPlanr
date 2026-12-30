@@ -9,6 +9,7 @@ import {
   serializePlanningViewHref,
   validatePlanningView,
 } from '../../lib/routing/planning-view-codec.js';
+import { planningShownStatus } from '../planning/planning-decision.js';
 import type {
   PlanningModelGraph,
   PlanningModelNode,
@@ -38,6 +39,8 @@ export type DashboardSearchPlanningHit = Readonly<{
   source: 'planning';
   kind: string;
   status?: string;
+  /** Status to show in place of `status`, such as the decision of an ADR. */
+  shownStatus?: Readonly<{ status: string; label: string }>;
 }>;
 
 export type DashboardSearchCommand = Readonly<{
@@ -102,6 +105,18 @@ export function searchHitDisplayId(
   const canonicalId = planningDisplayId(hit.id.slice('planning:'.length));
   const canonicalShortId = canonicalId.split('-').slice(0, 2).join('-');
   return isCanonicalPlanningId(canonicalShortId) ? canonicalShortId : displayId;
+}
+
+function planningHit(node: PlanningModelNode): DashboardSearchPlanningHit {
+  return Object.freeze({
+    id: `planning:${node.id}`,
+    title: node.title,
+    href: planningDetailHref(node),
+    source: 'planning',
+    kind: node.type,
+    status: node.status,
+    ...planningShownStatus(node),
+  });
 }
 
 export function verifiedSearchCommand(
@@ -296,16 +311,7 @@ export function queryDashboardSearchIndex(
   for (const node of nodes) {
     // A graph identity can be inspected even when the public route grammar cannot represent it.
     if (planningRouteSubjectId(node) === null) continue;
-    hits.push(
-      Object.freeze({
-        id: `planning:${node.id}`,
-        title: node.title,
-        href: planningDetailHref(node),
-        source: 'planning',
-        kind: node.type,
-        status: node.status,
-      }),
-    );
+    hits.push(planningHit(node));
   }
   hits.push(...matchingRouteHits(index, query, nodes.length > 0));
   for (const operate of index.operateHits) {
@@ -373,16 +379,7 @@ export function openingDashboardSearchHits(
   for (const id of recentIds) {
     const node = byId.get(id);
     if (!node || planningRouteSubjectId(node) === null) continue;
-    recent.push(
-      Object.freeze({
-        id: `planning:${node.id}`,
-        title: node.title,
-        href: planningDetailHref(node),
-        source: 'planning',
-        kind: node.type,
-        status: node.status,
-      }),
-    );
+    recent.push(planningHit(node));
   }
   const goTo = GO_TO_KINDS.map((kind) => index.routes.find((route) => route.kind === kind))
     .map((route) =>

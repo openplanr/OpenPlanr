@@ -265,6 +265,12 @@
   display: block;
 }
 
+/* Above the rows' own positioned checkboxes and group headers, which come later in the page. */
+.pc-list .pc-table thead {
+  position: relative;
+  z-index: 2;
+}
+
 .pc-list .pc-table :is(th, td) {
   min-width: 0;
   max-width: none;
@@ -294,9 +300,22 @@
 
 .pc-list .pc-table thead > tr:first-child {
   position: relative;
-  z-index: 1;
   height: 40px;
   background: var(--op-bg);
+}
+
+/* Hides the rows that pass between the floating controls and the pinned header. */
+.pc-list .pc-table thead > tr:first-child::before {
+  content: "";
+  position: absolute;
+  inset: auto 0 100%;
+  height: var(--pc-chrome-inset, 0);
+  background: var(--op-bg);
+}
+
+/* The browser reveals a focused row below the pinned header, not under it. */
+.pc-list[data-list-layout="desktop"] tbody :is([data-keyboard-item], button, input, a) {
+  scroll-margin-block-start: 40px;
 }
 
 .pc-list .pc-table th,
@@ -389,6 +408,7 @@
 .pc-list .pc-table td[data-column="status"] .pc-artifact__label {
   font: 400 13px / 17px var(--op-font-ui);
   color: var(--op-muted);
+  white-space: normal;
 }
 
 .pc-list .pc-table td[data-column="priority"] .pc-priority {
@@ -470,6 +490,11 @@
 .op-planning.pc-list .pc-table[data-compact] .pc-artifact-tag {
   padding-inline: 0;
   background: transparent !important;
+}
+
+/* Two lines of a long decision fit the 32px row. */
+.pc-list .pc-table[data-compact] td[data-column="status"] .pc-artifact__label {
+  line-height: 14px;
 }
 
 .pc-list .pc-table[data-compact] .pc-list__title {
@@ -918,6 +943,7 @@ a.pc-list__group-id:hover {
 
 .pc-list[data-list-layout="phone"] .pc-table td[data-column="status"] {
   grid-area: status;
+  max-width: none !important;
 }
 
 .pc-list[data-list-layout="phone"] .pc-table td[data-column="updated"] {
@@ -950,6 +976,7 @@ a.pc-list__group-id:hover {
 .pc-list[data-list-layout="phone"] .pc-table td[data-column="status"] .pc-artifact__label {
   font-size: 12px;
   line-height: 16px;
+  white-space: nowrap;
 }
 
 .pc-list__group-header[data-narrow]:not([hidden]) {

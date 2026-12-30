@@ -43,9 +43,9 @@ const identity: DashboardQueryIdentity = {
   viewHash: null,
 };
 const EXPECTED_MANIFEST_HASHES = {
-  representative: 'sha256:0377e8ffa9d3d14750e3c48d2b9c37fd198af08e8c3f936c909117156a5145fa',
+  representative: 'sha256:a98cf3074365dd8c55754b2b7b97830ea1db37ba2baf1d7856d25c1ee05d8e4a',
   artboard: 'sha256:372ce8bf83b4a52d91cf1cd247d08df0815c6d2791cd415c709366cf8f5a5233',
-  scaling: 'sha256:b53f65fc2a1307cdbb7ebfa3261749735717ee0c028fdf4cb9e206481b8083aa',
+  scaling: 'sha256:059137a597540e23465e3afb4e744c04580a55fffbe204cc4a95c504f172656a',
 };
 
 describe('deterministic premium dashboard fixtures', () => {

@@ -118,7 +118,7 @@ describe('Console command catalogue', () => {
     });
     expect(planningContinuation(task)).toBe(`/planr:ship ${task.id}`);
     expect(planningContinuation({ ...task, id: 'SPEC-910', type: 'spec' })).toBe(
-      'openplanr status SPEC-910 --md',
+      'openplanr spec show SPEC-910',
     );
     expect(templates.some(({ command }) => /openplanr task (?:show|update)/u.test(command))).toBe(
       false,

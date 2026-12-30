@@ -1068,7 +1068,21 @@ export function selectPlanningAttention(graph: PlanningModelGraph, nowUTC: strin
   return deriveAttention(graph, nowUTC);
 }
 
+const SHOWN_BY_CLI: readonly PlanningArtifactType[] = [
+  'epic',
+  'feature',
+  'story',
+  'spec',
+  'backlog',
+  'quick',
+  'sprint',
+];
+
+/** Command that ships a task or prints any other item; null where none returns the item. */
 export function planningContinuation(node: PlanningModelNode): string | null {
   if (!isCanonicalPlanningId(node.id)) return null;
-  return node.type === 'task' ? `/planr:ship ${node.id}` : `openplanr status ${node.id} --md`;
+  if (node.type === 'task') return `/planr:ship ${node.id}`;
+  // `story show` does not find a story inside a spec.
+  if (!SHOWN_BY_CLI.includes(node.type) || node.id.includes('/')) return null;
+  return `openplanr ${node.type} show ${node.id}`;
 }

@@ -132,6 +132,13 @@ function listScrollElements(root: RefObject<HTMLDivElement | null>) {
   return list && scroller ? { list, scroller } : null;
 }
 
+/** Height the shell's floating controls take from the top of the page; 0 without them. */
+function chromeInset({ list, scroller }: { list: HTMLElement; scroller: HTMLElement }): number {
+  if (scroller === list) return 0;
+  // Computed as "auto", which is no inset, when the shell reserves nothing.
+  return Number.parseFloat(getComputedStyle(scroller).scrollPaddingTop) || 0;
+}
+
 export function useListScrollAnchor(
   root: RefObject<HTMLDivElement | null>,
   presentationKey: string,
@@ -148,6 +155,7 @@ export function useListScrollAnchor(
     const elements = listScrollElements(root);
     if (!elements || !revision) return;
     const { list, scroller } = elements;
+    const inset = chromeInset(elements);
     const rows = Array.from(list.querySelectorAll<HTMLElement>('[data-keyboard-item]'));
     let frame: number | null = null;
     const record = () => {
@@ -168,7 +176,7 @@ export function useListScrollAnchor(
       };
       while (low < high) {
         const middle = (low + high) >>> 1;
-        if (rect(middle).bottom > top + 36) high = middle;
+        if (rect(middle).bottom > top + inset + 36) high = middle;
         else low = middle + 1;
       }
       const row = rows[low];
@@ -312,7 +320,7 @@ export function useListRowViewport({
   scope: string;
   layout?: ListLayout;
 }) {
-  const [viewport, setViewport] = useState({ scope, top: 0, height: 560, origin: 0 });
+  const [viewport, setViewport] = useState({ scope, top: 0, height: 560, origin: 0, inset: 0 });
   const previousScope = useRef(scope);
   const [target, setTarget] = useState<number | null>(null);
   const pitch = LIST_PITCH[layout];
@@ -336,7 +344,8 @@ export function useListRowViewport({
       );
       if (index < 0) continue;
       const offset = group.body + index * rowHeight;
-      if (offset < top + pitch.head) top = Math.max(0, offset - pitch.head);
+      const covered = viewport.inset + pitch.head;
+      if (offset < top + covered) top = Math.max(-viewport.origin, offset - covered);
       else if (offset + rowHeight > top + viewport.height)
         top = offset + rowHeight - viewport.height;
       break;
@@ -352,6 +361,7 @@ export function useListRowViewport({
     previousScope.current = scope;
     const read = () => {
       const headerInset = header?.querySelector('tr')?.offsetTop ?? 0;
+      const inset = chromeInset(elements);
       const origin =
         scroller === list
           ? 0
@@ -363,6 +373,7 @@ export function useListRowViewport({
         top: scroller.scrollTop - origin,
         height: scroller.clientHeight || 560,
         origin,
+        inset,
       };
       const headerOffset =
         scroller === list || !table
@@ -370,7 +381,8 @@ export function useListRowViewport({
           : Math.max(
               0,
               Math.min(
-                scroller.getBoundingClientRect().top -
+                scroller.getBoundingClientRect().top +
+                  inset -
                   table.getBoundingClientRect().top -
                   headerInset,
                 table.offsetHeight - 36 - headerInset,
@@ -384,7 +396,8 @@ export function useListRowViewport({
         current.scope === next.scope &&
         current.top === next.top &&
         current.height === next.height &&
-        current.origin === next.origin
+        current.origin === next.origin &&
+        current.inset === next.inset
           ? current
           : next,
       );

@@ -208,11 +208,20 @@ function paletteChord(stroke: KeyStroke): boolean {
   );
 }
 
+/** The open More sheet while it suspends the page behind it. */
+function suspendingSheet(context: KeyboardContext): Element | null {
+  return context.root.closest('[inert]')
+    ? context.root.ownerDocument.querySelector('.pc-mobile-more[open]')
+    : null;
+}
+
 function targetOwnsKeys(stroke: KeyStroke, layer: HTMLElement | undefined): boolean {
   if (layer || typing(stroke.target)) return true;
   return (
-    Boolean(stroke.target?.closest('details[open], [role="menu"], [role="menuitem"]')) &&
-    stroke.event.key !== 'Escape'
+    Boolean(
+      stroke.target?.closest('details[open], [role="menu"], [role="menuitem"]') ??
+        suspendingSheet(stroke.context),
+    ) && stroke.event.key !== 'Escape'
   );
 }
 
@@ -305,7 +314,7 @@ function copyFocused(stroke: KeyStroke): void {
 function closeTopLayer(stroke: KeyStroke, state: CoordinatorState): void {
   const { target, event, context } = stroke;
   if (target?.closest('[role="menu"], [role="tooltip"], [data-state="open"]')) return;
-  const details = target?.closest('details[open]');
+  const details = target?.closest('details[open]') ?? suspendingSheet(context);
   if (details) {
     consume(event);
     details.removeAttribute('open');

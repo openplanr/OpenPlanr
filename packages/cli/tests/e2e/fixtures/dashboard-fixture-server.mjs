@@ -15,6 +15,7 @@ import {
   DASHBOARD_FIXTURE_REVIEW_ID,
 } from './dashboard-api-fixture.mjs';
 import { deliveryPlanningGraph } from './dashboard-delivery-graph.js';
+import { longListPlanningGraph } from './dashboard-long-list-graph.js';
 import { sprintPlanningGraph } from './dashboard-sprint-graph.js';
 import {
   premiumRequestState,
@@ -185,7 +186,9 @@ function planningForRequest(request) {
       ? deliveryPlanningGraph
       : scenario === 'sprint' || scenario === 'sprint-bare'
         ? sprintPlanningGraph(scenario === 'sprint-bare')
-        : null;
+        : scenario === 'long-list'
+          ? longListPlanningGraph
+          : null;
   if (!graph) return fixture.planning;
   return {
     ...fixture.planning,

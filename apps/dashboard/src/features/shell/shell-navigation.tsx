@@ -1,6 +1,8 @@
 import {
   createContext,
+  type Dispatch,
   type ReactNode,
+  type SetStateAction,
   useContext,
   useEffect,
   useId,
@@ -173,11 +175,16 @@ export function MobileNavigation({
   product,
   route,
   operateAvailable,
+  onMoreOpenChange,
 }: Readonly<{
   product: DashboardProduct;
   route: ParsedDashboardRoute;
   operateAvailable: boolean;
+  onMoreOpenChange?: (open: boolean) => void;
 }>) {
+  const [moreOpen, setMoreOpen] = useState(false);
+  // A tap on the page already open changes no route, so it closes the sheet itself.
+  const closeMore = () => setMoreOpen(false);
   const primary: readonly RailItem[] = [
     { kind: 'planning.overview', icon: 'house' },
     { kind: 'planning.list', icon: 'list' },
@@ -201,13 +208,15 @@ export function MobileNavigation({
   return (
     <nav className="pc-mobile-nav" aria-label={`Mobile ${productLabel} navigation`}>
       {primary.map((item) => (
-        <MobileRailLink key={item.kind} item={item} route={route} />
+        <MobileRailLink key={item.kind} item={item} route={route} onNavigate={closeMore} />
       ))}
+      {/* biome-ignore lint/a11y/useValidAnchor: a link to a page, which also closes the sheet above it. */}
       <a
         className="pc-mobile-nav__item"
         href="#/operate/today"
         aria-current={product === 'operate' ? 'page' : undefined}
         data-unavailable={!operateAvailable || undefined}
+        onClick={closeMore}
         title={
           !operateAvailable
             ? 'Local reviews available; actions require a command gateway'
@@ -222,6 +231,9 @@ export function MobileNavigation({
         route={route}
         sections={secondary}
         summaryClassName="pc-mobile-nav__item"
+        open={moreOpen}
+        setOpen={setMoreOpen}
+        onOpenChange={onMoreOpenChange}
       />
     </nav>
   );
@@ -233,26 +245,43 @@ function MoreMenu({
   route,
   sections,
   summaryClassName,
+  open,
+  setOpen,
+  onOpenChange,
 }: Readonly<{
   productLabel: string;
   route: ParsedDashboardRoute;
   sections: readonly RailSection[];
   summaryClassName: string;
+  open: boolean;
+  setOpen: Dispatch<SetStateAction<boolean>>;
+  onOpenChange?: (open: boolean) => void;
 }>) {
-  const [moreOpen, setMoreOpen] = useState(false);
   const moreId = useId();
   // biome-ignore lint/correctness/useExhaustiveDependencies: every route change closes the secondary sheet.
-  useEffect(() => setMoreOpen(false), [route.kind]);
+  useEffect(() => setOpen(false), [route]);
+  // Before paint, so the tap that closes the sheet also frees the page behind it.
+  useLayoutEffect(() => {
+    onOpenChange?.(open);
+    // An unmounted sheet is closed too, so a resize to a wider layout releases the page.
+    return () => onOpenChange?.(false);
+  }, [open, onOpenChange]);
   return (
     <details
       className="pc-mobile-more"
-      open={moreOpen}
-      onToggle={(event) => setMoreOpen(event.currentTarget.open)}
+      open={open}
+      onToggle={(event) => setOpen(event.currentTarget.open)}
     >
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: summary is a native disclosure button. */}
       <summary
         className={summaryClassName}
         aria-label={`More ${productLabel} destinations`}
         aria-controls={moreId}
+        onClick={(event) => {
+          // The native toggle event arrives a task later.
+          event.preventDefault();
+          setOpen((current) => !current);
+        }}
       >
         <PcIcon name="layers" size={16} />
         <span>More</span>
@@ -271,7 +300,7 @@ function MoreMenu({
                 key={item.kind}
                 item={item}
                 route={route}
-                onNavigate={() => setMoreOpen(false)}
+                onNavigate={() => setOpen(false)}
               />
             ))}
           </section>
@@ -793,7 +822,7 @@ export function InspectorContent({
         <div className="pc-shell-inspector__content" aria-live="polite">
           <div className="pc-shell-inspector__head">
             <WorkItemChip type={selection.type} id={selection.id} />
-            <ArtifactStatus status={selection.status} size="sm" />
+            <ArtifactStatus status={selection.status} {...selection.shownStatus} size="sm" />
           </div>
           <h2 className="pc-shell-inspector__title">{selection.title}</h2>
           <div className="pc-shell-inspector__metadata">

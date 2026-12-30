@@ -12,6 +12,8 @@ export type InspectorNodeSnapshot = Readonly<{
   type: string;
   title: string;
   status: string;
+  /** Status to show in place of `status`, such as the decision of an ADR. */
+  shownStatus?: Readonly<{ status: string; label: string }>;
   sprintId: string | null;
   updated: string | null;
   dependsOn: readonly string[];

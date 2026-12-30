@@ -55,6 +55,7 @@ export function SelectionBar({
           'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"], [role="combobox"]',
         ) ||
         document.querySelector('dialog[open], [aria-modal="true"]') ||
+        root.current?.closest('[inert]') ||
         root.current?.querySelector('button:disabled') ||
         disabled
       )

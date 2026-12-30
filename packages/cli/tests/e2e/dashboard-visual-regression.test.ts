@@ -55,9 +55,12 @@ import {
 } from '../../../../apps/dashboard/tests/helpers/redesign-parity-rows.mjs';
 import { installDashboardLayoutShifts } from '../dashboard/fixtures/dashboard-layout-shifts.js';
 import { ARTBOARD_FIXTURE_CLOCK } from '../dashboard/fixtures/premium-artboard-fixture.js';
+import { registerDecisionStatusBrowserTests } from './fixtures/dashboard-decision-status.js';
 import { registerFocusClearanceBrowserTests } from './fixtures/dashboard-focus-clearance.js';
 import { registerGraphCanvasBrowserTests } from './fixtures/dashboard-graph-canvas.js';
+import { registerListHeaderBrowserTests } from './fixtures/dashboard-list-header.js';
 import { registerDashboardPerformanceTraceTests } from './fixtures/dashboard-performance-trace.js';
+import { registerPhoneMoreBrowserTests } from './fixtures/dashboard-phone-more.js';
 import {
   DASHBOARD_FIXTURE_CYCLE_ID,
   DASHBOARD_FIXTURE_REVIEW_ID,
@@ -69,9 +72,12 @@ import { SPRINT_SCENARIO_NOW } from './fixtures/dashboard-sprint-graph.js';
 import { registerVerifiedDetailTest } from './fixtures/dashboard-verified-detail.js';
 
 registerVerifiedDetailTest();
+registerDecisionStatusBrowserTests();
 registerDashboardPerformanceTraceTests();
 registerGraphCanvasBrowserTests((page, route, options) => openFixture(page, route, options));
 registerFocusClearanceBrowserTests((page, route, options) => openFixture(page, route, options));
+registerListHeaderBrowserTests((page, route, options) => openFixture(page, route, options));
+registerPhoneMoreBrowserTests((page, route, options) => openFixture(page, route, options));
 
 // The desktop parity canvases predate the floating chrome and drew a 64 px rail beside the
 // content, so their measurements use a viewport narrower by that rail.
@@ -1815,7 +1821,10 @@ test.describe('dashboard real-browser quality', () => {
       for (const banned of ['Unknown', 'Not recorded', 'None declared', 'Phase 2'])
         expect(text, `S-21 ${banned}`).not.toContain(banned);
       expect(text, 'S-21 none').not.toMatch(/\bnone\b/u);
-      const first = list.locator('tbody tr[data-keyboard-item]').first();
+      // An ADR has no command, so selecting one opens no bar.
+      const first = list
+        .locator('tbody tr[data-keyboard-item]:not([data-keyboard-item^="ADR-"])')
+        .first();
       await first.locator('.pc-list__check').click();
       const bar = page.locator('.pc-selection-bar');
       await expect(bar).toBeVisible();
@@ -3795,7 +3804,7 @@ test.describe('dashboard real-browser quality', () => {
     await result.focus();
     const preview = palette.getByRole('complementary', { name: 'Search result preview' });
     await expect(preview).toHaveAttribute('data-preview-id', 'SPEC-014');
-    await expect(preview).toContainText('openplanr status SPEC-014 --md');
+    await expect(preview).toContainText('openplanr spec show SPEC-014');
     await expect(page).toHaveURL(/#\/list$/u);
     await page.keyboard.press('Control+Enter');
     await expect(palette).not.toBeVisible();

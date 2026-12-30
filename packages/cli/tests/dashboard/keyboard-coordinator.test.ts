@@ -191,6 +191,30 @@ describe('dashboard keyboard coordinator', () => {
     expect(context.openHelp).toHaveBeenCalledTimes(1);
   });
 
+  it('leaves a page behind the open More sheet alone, and Escape closes the sheet', () => {
+    const { root, context, clicks } = fixture(
+      `${list}<section class="pc-selection-bar"><button class="pc-selection-bar__copy">Copy</button></section>`,
+    );
+    const column = document.createElement('div');
+    column.setAttribute('inert', '');
+    root.replaceWith(column);
+    column.append(root);
+    column.insertAdjacentHTML(
+      'afterend',
+      '<details class="pc-mobile-more" open><summary>More</summary><a href="#/board">Board</a></details>',
+    );
+    const more = document.querySelector('details') as HTMLDetailsElement;
+    for (const value of ['c', 'j', '/', '?', ' ']) key(document.body, value);
+    expect(clicks).not.toHaveBeenCalled();
+    expect(context.copy).not.toHaveBeenCalled();
+    expect(context.openHelp).not.toHaveBeenCalled();
+    expect(context.togglePalette).not.toHaveBeenCalled();
+    key(document.body, 'Escape');
+    expect(more.open).toBe(false);
+    expect(document.activeElement).toBe(more.querySelector('summary'));
+    expect(context.closeInspector).not.toHaveBeenCalled();
+  });
+
   it('allows Cmd/Ctrl-K to close the palette when it is the top modal', () => {
     const { context } = fixture('<dialog class="pc-palette" open></dialog>', { paletteOpen: true });
     key(document.body, 'k', { metaKey: true });

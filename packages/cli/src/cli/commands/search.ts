@@ -3,6 +3,7 @@ import type { Command } from 'commander';
 import type { ArtifactType } from '../../models/types.js';
 import { listArtifacts, readArtifactRaw } from '../../services/artifact-service.js';
 import { loadConfig } from '../../services/config-service.js';
+import { readAdrMetadata } from '../../services/graph-service.js';
 import { display, logger } from '../../utils/logger.js';
 import { parseMarkdown } from '../../utils/markdown.js';
 
@@ -62,6 +63,15 @@ function extractSnippet(content: string, query: string): string {
   return '';
 }
 
+/** An ADR status is prose, so the filter matches the decision it starts with. */
+function adrMatchesStatus(filename: string, raw: string, wanted: string): boolean {
+  const status = String(readAdrMetadata(filename, raw).status ?? '')
+    .replace(/[*`]/gu, '')
+    .trim()
+    .toLowerCase();
+  return status.startsWith(wanted) && !/^[\w-]/u.test(status.slice(wanted.length));
+}
+
 async function searchArtifacts(
   projectDir: string,
   config: import('../../models/types.js').OpenPlanrConfig,
@@ -80,7 +90,9 @@ async function searchArtifacts(
       if (!raw) continue;
 
       // Status filter
-      if (opts.status) {
+      if (opts.status && type === 'adr') {
+        if (!adrMatchesStatus(artifact.filename, raw, opts.status.toLowerCase())) continue;
+      } else if (opts.status) {
         const { data } = parseMarkdown(raw);
         if (data.status && (data.status as string).toLowerCase() !== opts.status.toLowerCase()) {
           continue;

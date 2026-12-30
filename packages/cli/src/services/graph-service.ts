@@ -222,6 +222,17 @@ export function classifyGraphStatus(rawStatus: unknown): GraphStatus {
   return 'outstanding';
 }
 
+/** First paragraph under "## Status", the third place an ADR may record its decision. */
+function adrStatusSection(body: string): string {
+  const lines = body.split(/\r?\n/u).map((line) => line.trim());
+  const heading = lines.findIndex((line) => /^##[ \t]+Status$/iu.test(line));
+  if (heading < 0) return '';
+  const start = lines.findIndex((line, index) => index > heading && line !== '');
+  if (start < 0) return '';
+  const length = lines.slice(start).findIndex((line) => line === '' || /^#{1,6}[ \t]/u.test(line));
+  return lines.slice(start, length < 0 ? undefined : start + length).join(' ');
+}
+
 function legacyAdrMetadata(filename: string, body: string): Record<string, string> {
   const id = /^(ADR-\d+)(?:-|\.md$)/u.exec(filename)?.[1];
   if (!id) return {};
@@ -235,7 +246,19 @@ function legacyAdrMetadata(filename: string, body: string): Record<string, strin
     const value = new RegExp(`^-[ \\t]+${label}:[ \\t]*(.*)$`, 'mu').exec(body)?.[1].trim();
     if (value) metadata[field] = value;
   }
+  const section = metadata.status ? '' : adrStatusSection(body);
+  if (section) metadata.status = section;
   return metadata;
+}
+
+/** Metadata of an ADR file: its frontmatter, else what its Markdown records. */
+export function readAdrMetadata(filename: string, raw: string): Record<string, unknown> {
+  const normalized = raw.replace(/^\uFEFF/u, '');
+  const parsed = parseMarkdown(normalized);
+  // Empty frontmatter still owns metadata, so detect the consumed fence rather than its keys.
+  return parsed.content === normalized
+    ? legacyAdrMetadata(filename, parsed.content)
+    : { ...parsed.data };
 }
 
 function buildNode(
@@ -251,18 +274,17 @@ function buildNode(
     return null;
   }
 
-  const normalized = raw.replace(/^\uFEFF/u, '');
-  const parsed = parseMarkdown(normalized);
-  const frontmatter = { ...(parsed.data || {}) } as ArtifactFrontmatter;
+  const parsed = parseMarkdown(raw.replace(/^\uFEFF/u, ''));
   const relativeDir = path
     .relative(planrDir, path.dirname(absPath))
     .split(path.sep)
     .join('/')
     .replace(/^\//, '');
-  // Empty frontmatter still owns metadata, so detect the consumed fence rather than its keys.
-  if (parsed.content === normalized && relativeDir.split('/')[0] === 'adrs') {
-    Object.assign(frontmatter, legacyAdrMetadata(path.basename(absPath), parsed.content));
-  }
+  const frontmatter = (
+    relativeDir.split('/')[0] === 'adrs'
+      ? readAdrMetadata(path.basename(absPath), raw)
+      : { ...(parsed.data || {}) }
+  ) as ArtifactFrontmatter;
 
   const localId =
     frontmatter.id != null && String(frontmatter.id).trim() !== ''
