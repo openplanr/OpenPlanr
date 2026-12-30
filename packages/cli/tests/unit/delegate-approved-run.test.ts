@@ -68,9 +68,11 @@ function fixture(engine: Engine) {
 const fs = require('node:fs'), path = require('node:path');
 const args = process.argv.slice(2), codex = ${engine === 'codex'};
 const help = args.includes('--help'), status = args.includes('status');
+const marker = path.join(process.env.HOME, 'says.json');
+const says = fs.existsSync(marker) ? JSON.parse(fs.readFileSync(marker, 'utf8')) : {};
 fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({ kind: help ? 'help' : status ? 'status' : 'run', args, setup: fs.existsSync('setup-ran') }) + '\\n');
-if (help) console.log('--json resume --add-dir --sandbox --print --output-format stream-json --resume --workspace');
-else if (status) console.log(codex ? 'Logged in using an API key - sk-hidden' : JSON.stringify({ isAuthenticated: true, hasAccessToken: true, email: 'hidden@example.test' }));
+if (help) console.log(says.help ?? '--json resume --add-dir --sandbox --print --output-format stream-json --resume --workspace');
+else if (status) console.log(codex ? 'Logged in using an API key - sk-hidden' : JSON.stringify({ isAuthenticated: !says.signedOut, hasAccessToken: true, email: 'hidden@example.test' }));
 else process.stdin.resume().on('end', () => {
   const again = args.includes('resume') || args.includes('--resume');
   const wide = fs.existsSync(path.join(process.env.HOME, 'leave-scope'));
@@ -78,6 +80,9 @@ else process.stdin.resume().on('end', () => {
   const events = codex
     ? [{ type: 'thread.started', thread_id: 's1' }, { type: 'item.completed', item: { type: 'agent_message', text: 'Done.' } }, { type: 'turn.completed' }]
     : [{ type: 'system', subtype: 'init', session_id: 's1' }, { type: 'assistant', session_id: 's1', message: { content: [{ type: 'text', text: 'Done.' }] } }, { type: 'result', subtype: 'success', is_error: false, session_id: 's1', result: 'Done.' }];
+  if (says.error) events.splice(-1, 1, codex
+    ? { type: 'turn.failed', error: { message: says.error } }
+    : { type: 'result', subtype: 'error', is_error: true, session_id: 's1', result: says.error });
   for (const event of events) console.log(JSON.stringify(event));
 });
 `,
@@ -219,6 +224,7 @@ describe.each<Engine>(['codex', 'cursor'])('an approved %s run', (engine) => {
       const stopped = f.prepare();
       expect(stopped).toMatchObject({ ok: false, code: 'E_ADAPTER_SANDBOX' });
       expect(stopped.problem).toContain(`"${refused}"`);
+      expect(stopped.problem).toMatch(/Only the user may change it or choose another agent\.$/u);
       f.settings(path, ok);
       const setup = nodeCheck("require('fs').mkdirSync('setup-once')");
       const prepared = f.prepare({ preparation: [setup] });
@@ -234,6 +240,45 @@ describe.each<Engine>(['codex', 'cursor'])('an approved %s run', (engine) => {
       expect(resumed.next).toContain(`"${refused}"`);
       expect(f.calls()).toHaveLength(1);
       expect(JSON.stringify([stopped, blocked, resumed])).not.toContain('hidden-model');
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'leaves installing, updating, signing in and settings to the user',
+    () => {
+      const f = fixture(engine);
+      const says = (words: object) => f.settings('says.json', JSON.stringify(words));
+      expect(f.prepare({ engine: engine === 'codex' ? 'cursor' : 'codex' }).problem).toMatch(
+        /is not installed\. Ask the user to install it or to choose another agent\.$/u,
+      );
+      says({ help: '--print' });
+      expect(f.prepare().problem).toMatch(/Ask the user to update it\.$/u);
+      if (engine === 'cursor') {
+        says({ signedOut: true });
+        expect(f.prepare().problem).toMatch(/signed out\. Ask the user to run `agent login`/u);
+      }
+      says({});
+      writeFileSync(join(f.root, 'package.json'), '{}');
+      f.git('add', 'package.json');
+      f.git('commit', '-qm', 'manifest');
+      const prepared = f.prepare();
+      expect(JSON.stringify(prepared.result.preview)).toMatch(
+        /If tests require dependencies, `preparation` has to install them after the user approves it;/u,
+      );
+      const refusals = [
+        ['permission denied', 'Tell the user and stop: only the user may change a setting.'],
+        ['not logged in', 'Ask the user to check the displayed destination and to sign in'],
+        ['bad chat template', 'Ask the user to fix the backend configuration'],
+        ['model not loaded', 'Ask the user to make it available'],
+      ];
+      let last = prepared;
+      for (const [error, sentence] of refusals) {
+        says({ error });
+        last = f.follow(last, last === prepared ? 'dispatch' : 'resume');
+        expect(last.next).toContain(sentence);
+      }
+      expect(f.source()).toBe('base\n');
     },
     TIMEOUT_MS,
   );
@@ -388,6 +433,27 @@ describe('a prepared Codex run', () => {
       expect(f.prepare().result.presentation.approval).toContain(
         "\nYour or the project's Cursor sandbox file asks for no sandbox, and this command turns it on. ",
       );
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'asks the user to check a destination that changed after the approval',
+    () => {
+      const f = fixture('codex');
+      const destination = (origin: string) =>
+        f.settings(
+          '.codex/config.toml',
+          `model_provider = "team"\n[model_providers.team]\nbase_url = "${origin}/v1"\n`,
+        );
+      destination('https://one.example.test');
+      const prepared = f.prepare();
+      destination('https://two.example.test');
+      const moved = f.follow(prepared, 'dispatch');
+      expect(moved.next).toContain('Ask the user to check the routing, then prepare a new preview');
+      f.settings('.codex/config.toml', '');
+      expect(f.follow(moved, 'dispatch').next).toContain('Ask the user to check the configuration');
+      expect(f.calls()).toEqual([]);
     },
     TIMEOUT_MS,
   );

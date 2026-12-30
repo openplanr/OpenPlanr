@@ -161,6 +161,18 @@ describe('delegate runtime envelope', () => {
     });
   });
 
+  it.each([
+    ['E_DESTINATION_CHANGED', 'Ask the user to check the new destination'],
+    ['E_DESTINATION_UNKNOWN', 'Ask the user to check the named configuration source'],
+  ])('leaves the settings behind %s to the user', async (code, sentence) => {
+    const runtime = {
+      ...failing(new Error('blocked')),
+      failure: () => ({ code, message: 'Routing.' }),
+    };
+    const envelope = await runDelegateAction('prepare', {}, { runtime });
+    expect(envelope).toMatchObject({ ok: false, recovery: expect.stringContaining(sentence) });
+  });
+
   it('names the recovery for a missing run store', async () => {
     const runtime = {
       ...failing(new Error('blocked')),

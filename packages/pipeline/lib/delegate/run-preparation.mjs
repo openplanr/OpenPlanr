@@ -36,7 +36,7 @@ async function optionalFile(path) {
   }
 }
 
-async function inspectWorktreeDependencies(worktreePath) {
+async function inspectWorktreeDependencies(worktreePath, approved) {
   const manifest = await optionalFile(join(worktreePath, 'package.json'));
   if (!manifest?.isFile()) return { state: 'not-applicable' };
   const lock = [];
@@ -56,7 +56,9 @@ async function inspectWorktreeDependencies(worktreePath) {
       ? modules.isDirectory() && !modules.isSymbolicLink()
         ? undefined
         : 'Inspect and remove the unsafe worktree dependency path before dispatch; do not link the source checkout node_modules.'
-      : 'If tests require dependencies, install them inside the detached worktree with its lockfile before dispatch; do not link the source checkout node_modules.',
+      : approved
+        ? 'If tests require dependencies, `preparation` has to install them after the user approves it; do not link the source checkout node_modules.'
+        : 'If tests require dependencies, install them inside the detached worktree with its lockfile before dispatch; do not link the source checkout node_modules.',
   };
 }
 
@@ -330,7 +332,7 @@ export async function prepareDelegateRun({
     ) {
       throw new DelegateRunError(
         'E_DELEGATE_DESTINATION_CHANGED',
-        'Native routing differs in the owned worktree. Inspect its configuration and prepare a new preview.',
+        'Native routing differs in the owned worktree. Ask the user to check its configuration, then prepare a new preview.',
         runId,
       );
     }
@@ -345,7 +347,7 @@ export async function prepareDelegateRun({
       },
       { directory: privateDirectory },
     );
-    const worktreeDependencies = await inspectWorktreeDependencies(custody.worktreePath);
+    const worktreeDependencies = await inspectWorktreeDependencies(custody.worktreePath, approved);
     if (worktreeDependencies.state === 'unsafe-link-or-path')
       throw new DelegateRunError(
         'E_DELEGATE_DEPENDENCIES',

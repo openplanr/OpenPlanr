@@ -49,7 +49,7 @@ export async function readNativeConfig(path) {
   }
 }
 
-const UNSTARTED = 'Nothing was started. Change it yourself or choose another agent.';
+const UNSTARTED = 'Nothing was started. Only the user may change it or choose another agent.';
 
 /** Reads a file that can decide a sandbox. A missing file is null; any other failure stops the run. */
 export async function readSandboxSettings(label, path, parse = (text) => text) {

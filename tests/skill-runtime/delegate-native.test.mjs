@@ -638,7 +638,8 @@ test('native permission denial remains actionable and continues the same session
   assert.equal(status.diagnostic.code, 'E_ADAPTER_PERMISSION');
   await assert.rejects(delegateIntegrationCommand('review', input), {
     code: 'E_INTEGRATION_RUN',
-    message: /resume with this runId and an answer or correction/,
+    message:
+      /show the user the cause that status names; once it is solved, run resume with this runId and an answer or correction/,
   });
   await f.setMode('');
   const resumed = await resumeDelegateRun({

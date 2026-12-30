@@ -141,6 +141,42 @@ test('the Claude delegate text stays short, takes the CLI route and never launch
   assert.doesNotMatch(skill, /settings\.json|config\.toml|cli-config|login status|agent status/u);
 });
 
+test('sentences for failures that are hard to provoke leave the setting or the install to the user', () => {
+  const engine = 'packages/pipeline/lib/delegate';
+  for (const [path, sentences] of [
+    [
+      `${engine}/run-execution.mjs`,
+      [
+        'Ask the user to restore normal host process inspection',
+        'could not be confirmed. Ask the user to check the displayed sources',
+        'could not be verified. Ask the user to check the displayed sources',
+      ],
+    ],
+    [
+      `${engine}/profiles.mjs`,
+      ['differs from observed native routing. Ask the user to check the configuration'],
+    ],
+    [`${engine}/run-preparation.mjs`, ['Ask the user to check its configuration']],
+    [`${engine}/context.mjs`, ['only the user may put it in the native configuration']],
+    [
+      `${engine}/adapters/claude.mjs`,
+      [
+        'Ask the user to check the native configuration',
+        'ask the user to reconcile the conflicting sources',
+        'exact resume. Ask the user to update it.',
+      ],
+    ],
+    [
+      'packages/cli/src/services/delegate-runtime-service.ts',
+      [
+        'Ask the user to reinstall openplanr without --omit=optional.',
+        'Ask the user to reinstall openplanr so',
+      ],
+    ],
+  ])
+    for (const sentence of sentences) assert.ok(read(path).includes(sentence), sentence);
+});
+
 test('neither Ship nor delegate ships a runner script; delegate runs through the CLI', () => {
   const ship = JSON.parse(read('skills/planr-ship/openplanr.skill.json'));
   const delegate = JSON.parse(read('skills/planr-delegate/openplanr.skill.json'));

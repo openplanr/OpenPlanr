@@ -216,7 +216,7 @@ export const codexAdapter = Object.freeze({
     if (!['--json', 'resume', '--add-dir', '--sandbox'].every((flag) => output.includes(flag)))
       throw new AdapterError(
         'E_ADAPTER_INCOMPATIBLE',
-        'Codex CLI lacks native events, worktree access, its sandbox or exact resume. Update it.',
+        'Codex CLI lacks native events, worktree access, its sandbox or exact resume. Ask the user to update it.',
       );
     await requireCodexSandbox(profile, env, cwd);
     const destination = await resolveCodexDestination(profile, env);

@@ -85,7 +85,7 @@ export function assertCredentialFreeText(
   if (findings.length)
     throw new CapsuleError(
       code,
-      `${label} contains credential material; use native configuration or credential environment references instead.`,
+      `${label} contains credential material. Leave it out; only the user may put it in the native configuration or in an environment variable.`,
       { findings, contentDigest },
     );
   return value;

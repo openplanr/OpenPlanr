@@ -79,7 +79,7 @@ const RUN_RECOVERY = {
   question:
     'The delegate is waiting for an answer: run resume with this runId and an answer, then review once it completes.',
   blocked:
-    'The delegate stopped for attention: inspect status, resolve the cause, run resume with this runId and an answer or correction, then review once it completes.',
+    'The delegate stopped for attention: show the user the cause that status names; once it is solved, run resume with this runId and an answer or correction, then review once it completes.',
   running: ACTIVE_RECOVERY,
   resuming: ACTIVE_RECOVERY,
   prepared: 'The run has not been dispatched: dispatch it, then review once it completes.',

@@ -240,7 +240,7 @@ export const cursorAdapter = Object.freeze({
     )
       throw new AdapterError(
         'E_ADAPTER_INCOMPATIBLE',
-        'Cursor CLI lacks structured print, exact resume, capsule access or its sandbox; update the native agent CLI.',
+        'Cursor CLI lacks structured print, exact resume, capsule access or its sandbox. Ask the user to update it.',
       );
     const none = await requireCursorSandbox(env, cwd);
     const output = await invokeProcess(profile.executable, ['status', '--format', 'json'], {
@@ -251,7 +251,7 @@ export const cursorAdapter = Object.freeze({
     if (auth.isAuthenticated !== true)
       throw new AdapterError(
         'E_ADAPTER_AUTHENTICATION',
-        'Run agent login in your normal terminal, then preview the same Cursor profile again.',
+        'Cursor is signed out. Ask the user to run `agent login` in a terminal, then try again.',
       );
     return {
       capabilities: NATIVE_CAPABILITIES,

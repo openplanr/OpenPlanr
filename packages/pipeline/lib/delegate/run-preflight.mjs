@@ -191,7 +191,7 @@ export async function eligible(record, { runDirectory, profileDirectory, env, si
     if (error?.code === 'E_DESTINATION_CHANGED') {
       throw new DelegateRunError(
         'E_DELEGATE_DESTINATION_CHANGED',
-        'Effective destination changed; inspect routing and prepare a new preview. The prepared run and any recorded session remain retained.',
+        'Effective destination changed. Ask the user to check the routing, then prepare a new preview. The prepared run and any recorded session remain retained.',
         record.runId,
         details,
       );

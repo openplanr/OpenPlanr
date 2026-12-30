@@ -178,8 +178,8 @@ function assertDestination(profile, found) {
       ? 'E_DESTINATION_UNKNOWN'
       : 'E_DESTINATION_CHANGED',
     found.destination.class === 'native-managed'
-      ? 'The declared destination cannot be confirmed from native routing. Inspect configuration before dispatch.'
-      : 'The declared destination differs from observed native routing. Inspect configuration before dispatch.',
+      ? 'The declared destination cannot be confirmed from native routing. Ask the user to check the configuration before dispatch.'
+      : 'The declared destination differs from observed native routing. Ask the user to check the configuration before dispatch.',
     {
       declaredDestination: declared,
       effectiveDestination: found.destination,
@@ -569,7 +569,7 @@ export async function prepareProfile(choice, options = {}) {
       throw new AdapterError(
         available.length ? 'E_ENGINE_AMBIGUOUS' : 'E_ENGINE_UNAVAILABLE',
         selected
-          ? 'The selected native CLI is unavailable. Install or select it explicitly.'
+          ? 'The selected agent is not installed. Ask the user to install it or to choose another agent.'
           : 'Select one installed native engine.',
         { engines: available.map((item) => item.kind) },
       );
