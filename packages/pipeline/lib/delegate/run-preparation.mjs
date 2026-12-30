@@ -7,7 +7,7 @@ import { buildContextCapsule, previewContextCapsule, writeContextCapsule } from 
 import { createWorktreeCustody } from './custody.mjs';
 import { snapshotHelper } from './helper-snapshot.mjs';
 import { resolveSelectedChecks } from './integration-checks.mjs';
-import { approvalText, taskLabel } from './presentation.mjs';
+import { approvalText } from './presentation.mjs';
 import { prepareProfile, saveEngineChoice } from './profiles.mjs';
 import {
   blocked,
@@ -395,25 +395,11 @@ export async function prepareDelegateRun({
       preparationTiming: ready.preparationTiming,
       helper,
     };
-    const approval =
-      approved && worktreeProfile.commandLine
-        ? approvalText({
-            ...commands,
-            engine: identity.backend,
-            request: capsule.request ?? taskLabel(capsule.selector),
-            scopePaths: integrationScopePaths ?? [],
-            files: capsule.inventory.map(({ path }) => path),
-            custody,
-            model: worktreeProfile.profile.argv[1],
-            destination: identity.destination,
-            signIn: worktreeProfile.identity?.state,
-            commandLine: await worktreeProfile.commandLine({
-              cwd: custody.worktreePath,
-              capsulePath,
-            }),
-            extensions: worktreeProfile.executionPolicy.extensions,
-          })
-        : null;
+    const command =
+      approved && (await worktreeProfile.commandLine?.(custody.worktreePath, capsulePath));
+    const approval = command
+      ? approvalText({ commands, capsule, custody, preview, command, agent: worktreeProfile })
+      : null;
     return { runId, preview, record: ready, approval };
   } catch (error) {
     const destinationChanged = ['E_DESTINATION_CHANGED', 'E_DELEGATE_DESTINATION_CHANGED'].includes(

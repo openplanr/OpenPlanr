@@ -7,10 +7,10 @@ custody, recorded checks and exact-session resume. Never install it, run it thro
 
 ## Probe
 
-Run `openplanr --version`. Use this path only at version 3.7.0 or later.
+Run `openplanr --version`. Use this path only at version 3.9.0 or later.
 An older version, `unknown command 'delegate'` or `E_DELEGATE_RUNTIME_MISSING` means the
 recorded route is unavailable. For a selected profile or required recorded run,
-stop and tell the user that `npm install -g openplanr@3.7.0` (without
+stop and tell the user that `npm install -g openplanr@3.9.0` (without
 `--omit=optional`) enables this path.
 
 ## Commands
@@ -68,7 +68,7 @@ a credential, by preparing again with `credentialResolutions` (`id`, `contentDig
 
 ## Results
 
-Read `ok` first; every result has `contract`, `1` for this skill. `ok: true` carries `result` and `next`, the step to take. `ok: false`
+Read `ok` first; every result has `contract`, `2` for this skill. `ok: true` carries `result` and `next`, the step to take. `ok: false`
 (exit code 1) carries `code`, `problem` and `recovery`, plus `runId` and `details` when
 they apply.
 

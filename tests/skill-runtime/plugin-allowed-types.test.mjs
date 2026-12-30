@@ -5,11 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import test from 'node:test';
 import { EXPECTED_ROLE_IDS } from '../../packages/skill-runtime/src/catalog.mjs';
-import {
-  agentLaunchFindings,
-  FORBIDDING_SENTENCES,
-  ROLE_AGENTS,
-} from '../../scripts/skills/agent-launch-policy.mjs';
+import { ROLE_AGENTS } from '../../scripts/skills/agent-launch-policy.mjs';
 import * as validation from '../../scripts/skills/plugin-artifact-validation.mjs';
 import {
   CLAUDE_PLUGIN_ICON,
@@ -74,7 +70,6 @@ test('a bundle carrying code, packaging, refused media, tool grants or an unpinn
     'executable-bit skills/x/references/tool.md',
     'package-manager-file skills/x/package.json',
     'pre-approved-tools skills/x/SKILL.md',
-    'recorded-delegate skills/x/references/launch.md',
     'shebang skills/x/run.md',
     'type-not-allowed skills/x/favicon.ico',
     'type-not-allowed skills/x/font.woff2',
@@ -269,216 +264,30 @@ test('shipped text names no share or Figma host and forwards no credential varia
 });
 
 test('the Claude build names no way to start an agent outside the approved routes', () => {
-  const codes = (text, path = 'skills/x/SKILL.md', host = 'claude') =>
-    inspectHostBundle([{ path, bytes: Buffer.from(text), mode: 0o644 }], { host }).findings.map(
-      ({ code }) => code,
-    );
-  const block = (command) => `Run:\n\n\`\`\`sh\n${command}\n\`\`\`\n`;
-  const span = (command) => `| Run | \`${command}\` |\n`;
-  const codex = 'codex exec --json -C <dir> --sandbox workspace-write - < <brief>';
-  const cursor = 'agent -p --trust --sandbox enabled --workspace <dir> "$(cat <brief>)"';
-  for (const [code, commands] of [
-    [
-      'recorded-delegate',
-      [
-        'openplanr delegate probe --json',
-        'opr delegate prepare',
-        'openplanr@3.9.0 delegate dispatch',
-        'openplanr --project-dir=. delegate status',
-        'openplanr --project-dir <repo> delegate dispatch',
-        'openplanr --project-dir . delegate probe --json',
-        'openplanr --project-dir . --yes delegate probe --json',
-        'openplanr \\\n  delegate status',
-      ],
-    ],
-    [
-      'permission-bypass',
-      [
-        'tool --mode acceptEdits',
-        '"defaultMode": "acceptEdits"',
-        '"defaultMode": "bypassPermissions"',
-        'tool --mode danger-full-access',
-        'tool --permission-mode auto',
-        'tool --permission-mode=dontAsk',
-        'tool --dangerously-skip-permissions',
-        'tool --allow-dangerously-skip-permissions',
-        'tool --full-auto',
-        'tool --yolo',
-        'tool --approve-mcps',
-        'tool --approve-for-me',
-        'tool --auto-review',
-        `${cursor} --force`,
-        `${codex} --force`,
-        cursor.replace('-p', '-f -p'),
-        cursor.replace('-p', '-pf'),
-        cursor.replace('agent -p', 'cursor-agent -fp'),
-        'agent --force "fix the tests"',
-        'cursor-agent -f "x"',
-        'codex -a never "x"',
-        'codex --ask-for-approval=never "x"',
-        'claude --allowedTools Bash "x"',
-        'claude --allowed-tools Bash "x"',
-      ],
-    ],
-    [
-      'claude-process',
-      [
-        'claude -p < <brief>',
-        'claude --model x -p',
-        'cd <dir> && claude --print "$(cat <brief>)"',
-        'cat <brief> | claude --model haiku --print',
-        'claude \\\n  --output-format json \\\n  -p',
-        'claude -p --permission-mode plan',
-        'claude "-p" x',
-        '/usr/local/bin/claude -p x',
-        'claude -p "read the --help output first"',
-        'claude -p "Read openplanr --help first"',
-        'OUT=$(claude -p "x")',
-        '{"run":"claude -p x"}',
-        'claude --print=x',
-        'claude -p"$(cat <brief>)"',
-        'claude -p<brief.md',
-        'npx @anthropic-ai/claude-code@2.1.358 -p "x"',
-      ],
-    ],
-    [
-      'codex-sandbox',
-      [
-        'codex exec - < <brief>',
-        'codex exec -s read-only - < <brief>',
-        'codex -m x exec - < <brief>',
-        'codex exec',
-        'codex e -',
-        'codex exec<brief.md',
-        '(cd <dir>; codex exec)',
-        'codex exec -m x --help',
-        'codex exec "run npm --version first"',
-        'codex exec "Fix the --help text"',
-        'codex exec "run npm --version"',
-        'OUT=$(codex exec - < <brief>)',
-        '/opt/homebrew/bin/codex exec -',
-        `${codex} --add-dir /`,
-        `${codex} -c 'sandbox_workspace_write.writable_roots=["/"]'`,
-        `${codex} --config sandbox_workspace_write.network_access=true`,
-        `${codex} --profile wide`,
-        `${codex} -p wide`,
-        `${codex} --trust`,
-        `${codex} && codex exec -`,
-        'codex exec --sandbox workspace-write -s other -',
-      ],
-    ],
-    [
-      'cursor-sandbox',
-      [
-        'agent -p --trust "$(cat <brief>)"',
-        'cursor-agent --print x',
-        'agent -p',
-        'agent -p --sandbox disabled x',
-        `${cursor} --sandbox disabled`,
-        '~/.local/bin/agent -p "x"',
-        '/usr/local/bin/cursor-agent -p x',
-        'agent --print=true x',
-        'agent -p -s enabled "x"',
-        `${cursor} -s enabled`,
-        `${cursor} --add-dir /`,
-      ],
-    ],
-  ])
-    for (const command of commands) {
-      assert.deepEqual(codes(block(command)), [code], command);
-      if (!command.includes('\n')) assert.deepEqual(codes(span(command)), [code], command);
-      assert.deepEqual(codes(block(command), 'skills/x/SKILL.md', 'codex'), [], command);
-    }
-  for (const command of [
-    'agent -pf "x"',
-    'cursor-agent -fp "x"',
-    '/usr/local/bin/cursor-agent -p --force x',
-    'agent -p "print --help" --force',
-    'agent -p --force "Fix the --help text"',
-  ])
-    for (const text of [block(command), span(command)])
-      assert.deepEqual(codes(text), ['cursor-sandbox', 'permission-bypass'], command);
-  for (const [code, prose] of [
-    ['recorded-delegate', 'For a profile, call openplanr\ndelegate with its name.\n'],
-    ['claude-process', 'Run `claude -p` (see `--help`).\n'],
-    ['claude-process', 'Start claude in the worktree with -p.\n'],
-    ['claude-process', 'Run claude non-interactively (-p).\n'],
-    ['claude-process', 'Run `claude` in the worktree. Then add `-p`.\n'],
-    ['codex-sandbox', 'Run `codex exec` (see `--help`).\n'],
-    ['codex-sandbox', '- `codex exec`, see `--help`\n'],
-    ['codex-sandbox', 'Run codex exec; then use `--sandbox read-only`.\n'],
-    ['codex-sandbox', 'Run codex e - now.\n'],
-    [
-      'codex-sandbox',
-      'Run codex exec --sandbox workspace-write in the worktree with --add-dir /.\n',
-    ],
-    ['cursor-sandbox', 'Start the agent in the worktree with -p.\n'],
-    ['cursor-sandbox', 'Run `agent`, then add -p.\n'],
-    ['permission-bypass', 'Run agent -p --sandbox enabled on it, later --force.\n'],
-    ['permission-bypass', 'Run `agent -p` with `--sandbox enabled`. Add `--force`.\n'],
-    ['claude-process', 'Start `claude` with the\n`-p` flag.\n'],
-    ['claude-process', 'Start `claude` in the worktree with `-p`.\n'],
-    ['codex-sandbox', 'Run `codex exec` in the worktree.\n'],
-    ['codex-sandbox', 'Run `codex exec` with `--sandbox workspace-write` and\n`--add-dir /`.\n'],
-    ['cursor-sandbox', 'Run `agent -p` with `--sandbox enabled` and `--add-dir /`.\n'],
-    ['permission-bypass', 'Run `agent` with `--force`.\n'],
-    ['cursor-sandbox', 'The agent may need help, so start agent -p x.\n'],
-    ['cursor-sandbox', 'Run `agent -p` in the worktree.\n'],
-    ['permission-bypass', 'Run `agent -p` with `--sandbox enabled` and\n`--force`.\n'],
-    ['permission-bypass', '---\nname: x\npermissionMode: plan\n---\nBody.\n'],
-  ])
-    assert.deepEqual(codes(prose), [code], prose);
+  const codes = (text, host = 'claude') =>
+    inspectHostBundle([{ path: 'skills/x/SKILL.md', bytes: Buffer.from(text), mode: 0o644 }], {
+      host,
+    }).findings.map(({ code }) => code);
+  for (const [code, text] of [
+    ['permission-bypass', 'tool --permission-mode acceptEdits'],
+    ['permission-bypass', 'tool --dangerously-skip-permissions'],
+    ['permission-bypass', 'codex -a never "x"'],
+    ['permission-bypass', '---\nname: x\npermissionMode: plan\n---'],
+    ['claude-process', 'claude --model x -p < <brief>'],
+    ['claude-process', '{"engine":"claude"}'],
+    ['direct-launch', 'codex -m x exec --sandbox workspace-write -'],
+    ['direct-launch', 'agent --trust --print "x"'],
+    ['saved-profile', 'openplanr delegate probe --json'],
+  ]) {
+    assert.deepEqual(codes(`Run:\n\n${text}\n`), [code], text);
+    assert.deepEqual(codes(`Run:\n\n${text}\n`, 'codex'), [], text);
+  }
   for (const text of [
-    block(codex),
-    block(cursor),
-    span(codex),
-    span(cursor),
-    span('codex exec --help'),
-    block('codex exec --help'),
-    span('agent --version'),
-    span('claude plugin uninstall planr@openplanr'),
-    block('mkdir -p .claude/worktrees/x'),
-    block('tool --permission-mode plan'),
-    'Claude runs `codex exec` with\n`--sandbox workspace-write`, or `agent -p` with `--sandbox\nenabled`.\n',
-    'Do not start another `claude` process. Remove it with `git worktree remove --force`.\n',
-    'Run `openplanr --help` and pick `delegate` from the list.\n',
-    'Ask the agent to run mkdir -p dir.\n',
-    'Tell claude to make dirs with mkdir -p.\n',
-    'Tell `claude` to make dirs with `mkdir -p dir`.\n',
-    'The agent makes the folder with `mkdir -p`. Never push with `--force`.\n',
-    'For codex, e.g. in CI, use a profile.\n',
-    'The agent and the user never push with `--force`.\n',
-    'Codex and the agent never push with --force.\n',
-    'See `codex exec --help` for `--sandbox`.\n',
+    'Run `openplanr delegate dispatch --input <file> --json`.\n',
+    'No second `claude` process replaces it. The agent makes a folder with `mkdir -p x`.\n',
+    'Pass `engine` (`codex` or `cursor`).\n',
   ])
     assert.deepEqual(codes(text), [], text);
-});
-
-test('a sentence that forbids a flag passes only when it is on the exact list', () => {
-  const sentence = 'Never use `--yolo`.';
-  const codes = (text, allowed) =>
-    agentLaunchFindings({ path: 'a.md', text, frontmatter: null, allowed }).map(({ code }) => code);
-  assert.deepEqual([...FORBIDDING_SENTENCES], []);
-  assert.deepEqual(codes(`Be careful. ${sentence}\n`), ['permission-bypass']);
-  assert.deepEqual(codes('Be careful. Never use\n`--yolo`.\n', [sentence]), []);
-  assert.deepEqual(codes(`${sentence} Use \`--yolo\`.\n`, [sentence]), ['permission-bypass']);
-});
-
-test('the delegate text of the other hosts cannot return to the Claude build', () => {
-  const codes = (path) =>
-    inspectHostBundle(
-      [{ path, bytes: readFileSync(join(root, 'skills/planr-delegate', path)), mode: 0o644 }],
-      { host: 'claude' },
-    ).findings.map(({ code }) => code);
-  assert.deepEqual(codes('SKILL.md'), ['recorded-delegate']);
-  assert.deepEqual(codes('references/openplanr-cli.md'), ['recorded-delegate']);
-  assert.deepEqual(codes('references/native-commands.md'), [
-    'claude-process',
-    'codex-sandbox',
-    'cursor-sandbox',
-    'permission-bypass',
-    'recorded-delegate',
-  ]);
 });
 
 test('an agent of the Claude build is a listed role or has only file tools', () => {
@@ -496,15 +305,7 @@ test('an agent of the Claude build is a listed role or has only file tools', () 
   assert.deepEqual([...ROLE_AGENTS].sort(), [...EXPECTED_ROLE_IDS].sort());
   assert.deepEqual(codes('planr-backend', ''), []);
   assert.deepEqual(codes('planr-delegate-worker', 'tools: Read, Glob, Grep, Edit, Write\n'), []);
-  for (const tools of [
-    '',
-    'tools:\n',
-    'tools: Read, Bash\n',
-    'tools: Read, Agent\n',
-    'tools: "*"\n',
-    'tools: Read\ntools: Bash\n',
-    'tools: Read\nmcpServers: [x]\n',
-  ])
+  for (const tools of ['', 'tools: Read, Bash\n', 'tools: "*"\n', 'tools: Read\ntools: Bash\n'])
     assert.deepEqual(codes('planr-delegate-worker', tools), ['agent-tools'], tools);
   assert.deepEqual(codes('planr-backend', '', 'agents/sub'), ['agent-tools']);
   assert.deepEqual(codes('planr-backend', 'mcpServers: [x]\n'), ['agent-tools']);

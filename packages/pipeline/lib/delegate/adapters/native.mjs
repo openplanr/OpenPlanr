@@ -22,7 +22,7 @@ export const NATIVE_EXECUTION_POLICY = Object.freeze({
 });
 export function sandboxedExecutionPolicy(sandbox) {
   return Object.freeze({
-    configuration: 'trusted-native',
+    ...NATIVE_EXECUTION_POLICY,
     permissions: `${sandbox}; edits and commands run without asking`,
     extensions:
       "Your own and the project's hooks, plugins and MCP servers for it load, may contact other services and can act outside the sandbox.",

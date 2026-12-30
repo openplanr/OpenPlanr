@@ -655,14 +655,11 @@ export async function prepareProfile(choice, options = {}) {
     adapter,
     ...(raw.commandArguments
       ? {
-          commandLine: async ({ cwd, capsulePath }) => ({
-            executable: profile.executable,
-            args: raw.commandArguments({
-              profile,
-              cwd,
-              directory: await capsuleDirectory(capsulePath),
-            }),
-          }),
+          commandLine: async (cwd, capsulePath) => {
+            const directory = await capsuleDirectory(capsulePath);
+            const args = raw.commandArguments({ profile, cwd, directory });
+            return { executable: profile.executable, args };
+          },
         }
       : {}),
     ...(found.executionPolicy ? { executionPolicy: found.executionPolicy } : {}),

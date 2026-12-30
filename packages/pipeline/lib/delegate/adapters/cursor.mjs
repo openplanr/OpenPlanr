@@ -21,22 +21,18 @@ export async function requireCursorSandbox(env, cwd) {
   const home = join(env.HOME ?? '', '.cursor');
   const config =
     env.CURSOR_CONFIG_DIR || (env.XDG_CONFIG_HOME ? join(env.XDG_CONFIG_HOME, 'cursor') : home);
+  const project = cwd && join(cwd, '.cursor', 'sandbox.json');
+  const sandboxTypes = ['workspace_readwrite', 'insecure_none'];
   const parse = (text) => {
     const value = JSON.parse(text);
-    if (!value || typeof value !== 'object' || Array.isArray(value))
-      throw new Error('not an object');
+    if (value?.constructor !== Object) throw new Error('not an object');
     return value;
   };
-  const sandboxTypes = ['workspace_readwrite', 'insecure_none'];
-  const files = [
+  for (const [label, path, name, accepted] of [
     ['Your Cursor configuration', join(config, 'cli-config.json'), 'approvalMode', ['allowlist']],
     ['Your Cursor sandbox file', join(home, 'sandbox.json'), 'type', sandboxTypes],
-  ];
-  if (cwd) {
-    const path = join(cwd, '.cursor', 'sandbox.json');
-    files.push(["The project's Cursor sandbox file", path, 'type', sandboxTypes]);
-  }
-  for (const [label, path, name, accepted] of files) {
+    ["The project's Cursor sandbox file", project, 'type', sandboxTypes],
+  ].filter(([, path]) => path)) {
     const value = (await readSandboxSettings(label, path, parse))?.[name];
     if (value !== undefined && !accepted.includes(value))
       refuseSandboxSetting(label, name, value, `"${accepted[0]}"`);
@@ -230,15 +226,10 @@ export const cursorAdapter = Object.freeze({
     };
     const help = await invokeProcess(profile.executable, ['--help'], options);
     if (
-      ![
-        '--print',
-        '--output-format',
-        'stream-json',
-        '--resume',
-        '--workspace',
-        '--add-dir',
-        '--sandbox',
-      ].every((flag) => help.includes(flag))
+      !help.includes('--sandbox') ||
+      !['--print', '--output-format', 'stream-json', '--resume', '--workspace', '--add-dir'].every(
+        (flag) => help.includes(flag),
+      )
     )
       throw new AdapterError(
         'E_ADAPTER_INCOMPATIBLE',

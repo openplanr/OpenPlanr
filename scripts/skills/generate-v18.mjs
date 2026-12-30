@@ -419,7 +419,6 @@ for (const row of registry.skills) {
         ? renderUserOnlySkill(hostMarkdown, row.skillId)
         : hostMarkdown,
     );
-    for (const { path, bytes } of own?.references ?? []) add(`${destination}/${path}`, bytes);
     for (const { path, bytes } of own?.agents ?? []) add(`${pluginRoot}/${path}`, bytes);
     const localResources = suiteLocalResources(packageInfo, host);
     // The native suite declaration lists local files; its complete closure is owned by

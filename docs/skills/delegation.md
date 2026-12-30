@@ -6,6 +6,10 @@ sandboxing, configuration, build/test and correction. OpenPlanr supplies complet
 context, tracks the exact run/session, independently reviews and verifies the candidate,
 and safely integrates accepted changes into the user's checkout.
 
+Codex always runs with `--sandbox workspace-write` and Cursor with `--sandbox enabled`. A setting
+of the user or the project that may be stricter, Cursor's Run Everything, or a settings file that
+cannot be read stops the run before it starts or continues.
+
 Use normal signed-in CLI authentication. Fresh native runs need no named enrollment
 or renewal. Choose an engine explicitly, reuse a saved choice or use the sole available
 CLI. Optional profiles pin a model or alternate existing configuration. Hosted and
@@ -67,19 +71,17 @@ The Claude Code plugin ships its own text for `delegate`, with three choices:
 
 - **A Claude helper** inside the session. It works in a Git worktree of the project, has Read,
   Glob, Grep, Edit and Write, and has no shell. The session runs the tests.
-- **Codex**, through `codex exec` with `--sandbox workspace-write`.
-- **Cursor**, through `agent -p` with `--sandbox enabled`.
+- **Codex** or **Cursor**, through the `openplanr delegate` commands described above, always with
+  an explicit engine.
 
-Nothing starts before the user agrees to the task, the files in scope, the base commit and the
-worktree. For Codex and Cursor the user also sees the exact command and what can run outside
-the sandbox. Before Cursor starts, the user confirms that Run Everything is off and that no rule
-allows every command or every file.
+No agent starts before the user agrees. For Codex and Cursor, `prepare` reads their help, sign-in
+state and settings, makes the worktree and returns the approval text: the task, the files in
+scope, setup and test commands, the base commit, the exact command and what can run outside the
+sandbox. Such a run keeps its worktree until the user agrees to remove it.
 
-The plugin does not use saved profiles, recorded runs or local models, and it does not check
-the sign-in before a run. These stay in the `openplanr` command, which the user runs in a
-terminal: `openplanr delegate --help` lists its actions. This also holds when
-`openplanr setup --runtime claude` installed the plugin. Codex and Cursor keep the workflow
-described above.
+Without the `openplanr` package, or with a version below the one the skill names, Codex and Cursor
+are not available there and the helper still is. The plugin does not use saved profiles or local
+models; run `openplanr delegate` in a terminal for those.
 
 See the canonical [skill](../../skills/planr-delegate/SKILL.md),
 [onboarding](../../skills/planr-delegate/references/operator-guide.md) and

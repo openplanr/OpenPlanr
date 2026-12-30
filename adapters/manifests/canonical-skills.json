@@ -725,7 +725,7 @@
             "cursor"
           ],
           "executable": false,
-          "digest": "sha256:71a49a5f86526124fd901c74677b0c0f5526fbaf92b6ff1c67a16b1d9002027f"
+          "digest": "sha256:5abd23a92bf9142d4d0b4ee3b165a22d1374b70ccda0ce1b7a0c0aa65aa3bc67"
         },
         {
           "path": "references/operator-guide.md",
@@ -736,7 +736,7 @@
             "cursor"
           ],
           "executable": false,
-          "digest": "sha256:52bcd96b681968b1dc790c06b40ab0b134e22b4aac6e7cddacd9a3eef255e5f7"
+          "digest": "sha256:9400a011cbdc5a8484cef655770bdbecd0884f6504dc76fa3dc79edf05ddde13"
         },
         {
           "path": "references/run-handoff.md",

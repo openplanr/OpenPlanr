@@ -200,6 +200,7 @@ describe('delegate runtime envelope', () => {
     expect(delegateNext('status', { nextAction: 'Answer the question and resume.' })).toBe(
       'Answer the question and resume.',
     );
+    expect(delegateNext('prepare', { nextAction: 'Show it.' })).toBe('Show it.');
     expect(delegateNext('prepare', { runId: 'run-1' })).toContain(
       'openplanr delegate dispatch --run run-1 --json',
     );

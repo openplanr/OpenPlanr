@@ -418,6 +418,174 @@ test('Codex settings stricter than workspace-write, or not readable, stop the ru
   await refused(/^The project's Codex configuration sets sandbox_mode/u);
 });
 
+const checkFor = (text) => ({
+  executable: process.execPath,
+  args: ['-e', `if(require('fs').readFileSync('source.txt','utf8')!=='${text}\\n')process.exit(3)`],
+  cwd: '.',
+});
+
+const userHome = process.env.HOME;
+const setup = [{ executable: 'mkdir', args: ['cache'], cwd: '.' }];
+/** A run prepared with its tests, driven only by the commands that `nextAction` prints. */
+async function approvedRun(t, kind, extra) {
+  const f = await fixture(t, kind);
+  process.env.HOME = f.base;
+  t.after(() => {
+    process.env.HOME = userHome;
+  });
+  const run = (action, input) =>
+    action.startsWith('integrate ')
+      ? delegateIntegrationCommand(action.slice('integrate '.length), input)
+      : delegateRunnerCommand(action, { ...input, env: f.env });
+  const prepare = () =>
+    run('prepare', {
+      repositoryRoot: f.root,
+      engine: kind,
+      request: 'Change source.txt.',
+      selectedFiles: ['source.txt', 'ignored.md'],
+      scopePaths: ['source.txt'],
+      checks: [checkFor('corrected')],
+      ...extra,
+    });
+  const follow = ({ nextAction }, action, change) => {
+    const [, input] = nextAction.split(
+      `\`openplanr delegate ${action} --input <file> --json\` with `,
+    );
+    assert.ok(input, `${action} in: ${nextAction}`);
+    return run(action, { ...JSON.parse(input.slice(0, input.indexOf('}') + 1)), ...change });
+  };
+  const calls = async ({ preview }) => {
+    const path = join(preview.worktreePath, 'invocations.jsonl');
+    const text = await readFile(path, 'utf8').catch((error) => {
+      if (error.code === 'ENOENT') return '';
+      throw error;
+    });
+    return text.split('\n').filter(Boolean).map(JSON.parse);
+  };
+  const removed = ({ preview }) =>
+    assert.rejects(stat(preview.worktreePath), { code: 'ENOENT' }, 'the worktree is still there');
+  const strict =
+    kind === 'codex'
+      ? ['.codex', 'config.toml', 'model = "hidden"\nsandbox_mode = "read-only"\n', 'read-only']
+      : [
+          '.cursor',
+          'cli-config.json',
+          '{"a":"hidden","approvalMode":"auto-review"}',
+          'auto-review',
+        ];
+  const settings = async (stricter) => {
+    await mkdir(join(f.base, strict[0]), { recursive: true });
+    await writeFile(join(f.base, strict[0], strict[1]), stricter ? strict[2] : '');
+    if (!stricter) await rm(join(f.base, strict[0], strict[1]));
+    return `"${strict[3]}"`;
+  };
+  return { ...f, run, prepare, follow, calls, removed, settings };
+}
+
+for (const kind of ['codex', 'cursor']) {
+  test(`${kind}: an approved run starts after the yes, applies a green diff and asks before cleanup`, async (t) => {
+    const f = await approvedRun(t, kind, { preparation: setup });
+    await writeFile(join(f.root, 'preserved.txt'), 'my own edit\n');
+    const prepared = await f.prepare();
+    const { approval } = prepared.presentation;
+    assert.deepEqual(await f.calls(prepared), []);
+    await assert.rejects(stat(join(prepared.preview.worktreePath, 'cache')), { code: 'ENOENT' });
+    await assert.rejects(stat(join(f.base, '.config')), { code: 'ENOENT' }, 'saved a default');
+    for (const part of [
+      'It has not started.',
+      'Task: Change source.txt.',
+      'May change: source.txt.',
+      'starts: mkdir cache\nTests, after it ends: ',
+      `Worktree: ${prepared.preview.worktreePath}, branch planr-delegate/${prepared.runId}`,
+      'hooks, plugins and MCP servers',
+    ])
+      assert.ok(approval.includes(part), part);
+    assert.ok(!approval.includes('account-is-not-evidence'));
+
+    const first = await f.follow(prepared, 'dispatch');
+    const [started] = await f.calls(prepared);
+    assert.ok(
+      approval.includes(` ${started.args.join(' ')}\n`),
+      'the shown command is the real one',
+    );
+    await stat(join(prepared.preview.worktreePath, 'cache'));
+    const [, diff] = /`git (-C [^`]+)`/u.exec(first.nextAction);
+    assert.match(execFileSync('git', diff.split(' '), { encoding: 'utf8' }), /^\+implemented$/mu);
+    await assert.rejects(f.run('integrate apply', { runId: prepared.runId }), {
+      code: 'E_INTEGRATION_REVIEW_REQUIRED',
+    });
+    const red = await f.follow(first, 'integrate apply');
+    assert.equal(red.status, 'blocked');
+    assert.equal(await readFile(join(f.root, 'source.txt'), 'utf8'), 'base\n');
+
+    const second = await f.follow(red, 'resume', { correction: 'Write corrected.' });
+    const applied = await f.follow(second, 'integrate apply');
+    assert.equal(applied.status, 'completed');
+    assert.equal(await readFile(join(f.root, 'source.txt'), 'utf8'), 'corrected\n');
+    assert.equal(await readFile(join(f.root, 'preserved.txt'), 'utf8'), 'my own edit\n');
+    assert.match(applied.nextAction, /Run the approved tests again in .*Ask whether to remove/su);
+    await stat(prepared.preview.worktreePath);
+    await f.follow(applied, 'cleanup');
+    await f.removed(prepared);
+  });
+
+  test(`${kind}: a stricter setting stops prepare, dispatch and resume and names only its value`, async (t) => {
+    const f = await approvedRun(t, kind, { preparation: setup });
+    const value = await f.settings(true);
+    const names = (text) => text.includes(value) && !text.includes('hidden');
+    await assert.rejects(f.prepare(), ({ code, message }) => {
+      return code === 'E_ADAPTER_SANDBOX' && names(message);
+    });
+    await f.settings(false);
+    const prepared = await f.prepare();
+    await f.settings(true);
+    const stopped = await f.follow(prepared, 'dispatch');
+    assert.ok(names(stopped.nextAction), stopped.nextAction);
+    assert.deepEqual(await f.calls(prepared), []);
+    await f.settings(false);
+    const first = await f.follow(stopped, 'dispatch');
+    await f.settings(true);
+    assert.ok(names((await f.follow(first, 'resume')).nextAction));
+    assert.equal((await f.calls(prepared)).length, 1);
+  });
+
+  test(`${kind}: a run prepared without the sandbox cannot start or continue`, async (t) => {
+    const f = await approvedRun(t, kind);
+    const prepared = await f.prepare();
+    await updateRunRecord(prepared.runId, { sandbox: undefined });
+    for (const action of ['dispatch', 'resume'])
+      await assert.rejects(f.run(action, prepared), { code: 'E_DELEGATE_SANDBOX' });
+    assert.deepEqual(await f.calls(prepared), []);
+    assert.equal((await f.run('status', prepared)).status, 'prepared');
+  });
+}
+
+test('approval needs chosen tests, and a no removes the worktree', async (t) => {
+  const unchosen = await approvedRun(t, 'codex', { checks: undefined });
+  assert.ok(!('approval' in (await unchosen.prepare()).presentation));
+  const f = await approvedRun(t, 'codex', { checks: [] });
+  const prepared = await f.prepare();
+  assert.match(prepared.presentation.approval, /^Tests: none$/mu);
+  await f.follow(prepared, 'abandon');
+  await f.removed(prepared);
+});
+
+test('a change outside the scope or a failed setup applies nothing and stays until cleanup', async (t) => {
+  const wide = await approvedRun(t, 'codex', { scopePaths: ['other.txt'] });
+  const reviewed = await wide.follow(await wide.prepare(), 'dispatch');
+  assert.ok(!reviewed.nextAction.includes('integrate apply'));
+  assert.equal(await readFile(join(wide.root, 'source.txt'), 'utf8'), 'base\n');
+  const f = await approvedRun(t, 'codex', { preparation: [checkFor('never')] });
+  const prepared = await f.prepare();
+  const failed = await f.follow(prepared, 'dispatch');
+  assert.match(failed.nextAction, /The agent has not started\. Setup failed: .*\(exit 3\)/u);
+  assert.deepEqual(await f.calls(prepared), []);
+  const closed = await f.follow(failed, 'close');
+  await stat(prepared.preview.worktreePath);
+  await f.follow(closed, 'cleanup');
+  await f.removed(prepared);
+});
+
 test('selection handles ambiguity, explicit model/configuration and saved native engine without enrollment', async (t) => {
   const f = await fixture(t);
   await symlink(f.executable, join(f.bin, 'claude'));

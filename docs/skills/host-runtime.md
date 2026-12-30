@@ -119,8 +119,8 @@ coherent task; only then does the router select `planr-delegate`. OpenPlanr prep
 a readable context capsule and an owned worktree. The native Claude Code, Codex or
 Cursor CLI owns its tools, permissions, authentication and configuration.
 
-The Claude Code plugin differs: it offers a helper agent inside the session, Codex or
-Cursor, and uses no saved profiles or recorded runs. See
+The Claude Code plugin differs: it offers a helper agent inside the session, or Codex or
+Cursor through `openplanr delegate`, and uses no saved profiles. See
 [delegation in the Claude Code plugin](delegation.md#in-the-claude-code-plugin).
 
 Fresh native runs use normal signed-in authentication and need no profile

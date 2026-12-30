@@ -74,13 +74,7 @@ for (const host of ['openai', 'claude']) {
         `${host}/${skillId} does not preserve its canonical namespaced skill projection.`,
       );
     }
-    for (const [path, bytes] of [
-      ...(own?.references ?? []).map((entry) => [
-        `skills/${hostSkillName}/${entry.path}`,
-        entry.bytes,
-      ]),
-      ...(own?.agents ?? []).map((entry) => [entry.path, entry.bytes]),
-    ])
+    for (const { path, bytes } of own?.agents ?? [])
       if (read(`${pluginRoot}/${path}`) !== bytes)
         throw new Error(`${host}/${skillId} does not preserve its own ${path}.`);
     const resourceHost = host === 'openai' ? 'codex' : 'claude-code';

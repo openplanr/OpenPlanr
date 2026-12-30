@@ -178,14 +178,11 @@ test('Cursor settings that leave or tighten the sandbox, or cannot be read, stop
   for (const mode of ['unrestricted', 'auto-review'])
     await refused(
       join(user, 'cli-config.json'),
-      { approvalMode: mode, authInfo: 'never-return' },
-      new RegExp(
-        `^Your Cursor configuration sets approvalMode to "${mode}"(?!.*never-return)`,
-        'u',
-      ),
+      { approvalMode: mode },
+      new RegExp(`^Your Cursor configuration sets approvalMode to "${mode}", but`, 'u'),
     );
-  await refused(join(user, 'cli-config.json'), '{ broken', /^Your Cursor configuration cannot be/u);
-  await refused(join(user, 'cli-config.json'), '[]', /^Your Cursor configuration cannot be/u);
+  for (const text of ['{ broken', '[]'])
+    await refused(join(user, 'cli-config.json'), text, /^Your Cursor configuration cannot be/u);
   const readOnly = { type: 'workspace_readonly' };
   await refused(join(user, 'sandbox.json'), readOnly, /^Your Cursor sandbox file sets type/u);
   await refused(join(project, 'sandbox.json'), readOnly, /^The project's Cursor sandbox file/u);

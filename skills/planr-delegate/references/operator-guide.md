@@ -122,16 +122,20 @@ a GGUF filename or display label is not automatically its request ID. Apply an
 explicit model override only to this run through the existing native options;
 rewrite or enroll a saved profile only when the user requests it.
 
-When the CLI's own settings choose no permission mode, dispatch and resume start
-Claude Code with `--permission-mode acceptEdits` and Codex with `--sandbox
-workspace-write`, so a stock install can edit files in its worktree. In
-`acceptEdits`, Claude also runs `mkdir`, `touch`, `rm`, `rmdir`, `mv`, `cp` and `sed`
-without asking, for paths in the worktree and the added context directory. A
-permission or sandbox mode the user configured for that engine, including a project
-one, always wins; the CLI detects it from the engine's settings and rechecks it on each
-`resume`. System or device-managed policies are not detected. Cursor runs with
-`--trust`. Other shell commands still follow the CLI's allowlist and approval
-settings, and no bypass flag is passed.
+Codex always runs with `--sandbox workspace-write` and Cursor with `--sandbox enabled
+--trust`, on dispatch and on each resume, whatever the user's or the project's settings
+say. The CLI reads those settings before every start. It stops, names the refused value
+and starts nothing when one may be stricter (a read-only sandbox, an own Codex permission
+profile), when Cursor's approval mode is not its allowlist, or when a file cannot be read.
+A Codex or Cursor run prepared before this rule cannot start or continue.
+
+When Claude Code's own settings choose no permission mode, it starts with
+`--permission-mode acceptEdits`, so a stock install can edit files in its worktree. It
+then also runs `mkdir`, `touch`, `rm`, `rmdir`, `mv`, `cp` and `sed` without asking, for
+paths in the worktree and the added context directory. A mode the user or the project
+configured for Claude Code wins and is read again on each `resume`. System or
+device-managed policies are not detected for any engine. Other shell commands still
+follow each CLI's allowlist and approval settings, and no bypass flag is passed.
 
 If the CLI still denies an action, delegation
 reports attention rather than widening access. Resolve access in that CLI’s own configuration or explicitly authorized exact-session invocation, then continue the recorded session. Model summaries are never sufficient evidence of implementation.

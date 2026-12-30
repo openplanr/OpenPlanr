@@ -73,7 +73,7 @@ export async function resolveCodexDestination(profile, env) {
   return knownDestination(endpoint);
 }
 
-// Sandbox settings outside an inactive [profiles.<name>] table; quoted text and comments are skipped.
+// Every sandbox setting outside an inactive [profiles.<name>] table and outside a comment.
 function sandboxSettings(config) {
   const active = /^\s*profile\s*=\s*["']([^"']+)["']/mu.exec(config.split(/^\s*\[/mu)[0])?.[1];
   const settings = [];
@@ -100,9 +100,10 @@ const SANDBOX_VALUES = Object.freeze({
 /** Refuses a user or project setting that may be stricter than the sandbox every run starts with. */
 export async function requireCodexSandbox(profile, env, cwd) {
   const home = profile.configDir || env.CODEX_HOME || join(env.HOME ?? '', '.codex');
-  const files = [['Your Codex configuration', join(home, 'config.toml')]];
-  if (cwd) files.push(["The project's Codex configuration", join(cwd, '.codex', 'config.toml')]);
-  for (const [label, path] of files) {
+  for (const [label, path] of [
+    ['Your Codex configuration', join(home, 'config.toml')],
+    ["The project's Codex configuration", cwd && join(cwd, '.codex', 'config.toml')],
+  ].filter(([, path]) => path)) {
     const config = await readSandboxSettings(label, path);
     for (const [name, value] of sandboxSettings(config ?? ''))
       if (!SANDBOX_VALUES[name].includes(value))

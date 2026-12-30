@@ -1,32 +1,21 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-
-const FOLDER = 'claude-code';
-const SOURCES = Object.freeze({
-  'planr-delegate': Object.freeze({
-    entry: 'delegate.md',
-    references: Object.freeze(['native-commands.md']),
-    agents: Object.freeze(['planr-delegate-worker.md']),
-  }),
-});
+import { SKILL_CLI_CONTRACTS } from './skill-cli.mjs';
 
 /** Helper agents of the Claude build that are not workflow roles. */
-export const CLAUDE_HELPER_AGENTS = Object.freeze(
-  Object.values(SOURCES).flatMap(({ agents }) => agents.map((name) => name.slice(0, -3))),
-);
+export const CLAUDE_HELPER_AGENTS = Object.freeze(['planr-delegate-worker']);
 
 /** The Claude Code text of a skill that has its own, or null when the shared text ships there. */
 export function readClaudeSkillSource({ repoRoot, skillId }) {
-  const source = Object.hasOwn(SOURCES, skillId) ? SOURCES[skillId] : null;
-  if (!source) return null;
+  if (skillId !== 'planr-delegate') return null;
   const load = (name, path) => {
-    const absolute = resolve(repoRoot, 'skills', skillId, FOLDER, name);
-    if (!existsSync(absolute)) throw new Error(`${skillId} is missing ${FOLDER}/${name}.`);
-    return { path, bytes: readFileSync(absolute, 'utf8').replace(/\r\n/gu, '\n') };
+    const text = readFileSync(resolve(repoRoot, 'skills', skillId, 'claude-code', name), 'utf8');
+    const minimum = SKILL_CLI_CONTRACTS.delegate.since;
+    const bytes = text.replace(/\r\n/gu, '\n').replaceAll('{{SKILL_CLI_MINIMUM}}', minimum);
+    return { path, bytes };
   };
   return {
-    primary: load(source.entry, 'SKILL.md'),
-    references: source.references.map((name) => load(name, `references/${name}`)),
-    agents: source.agents.map((name) => load(name, `agents/${name}`)),
+    primary: load('delegate.md', 'SKILL.md'),
+    agents: CLAUDE_HELPER_AGENTS.map((name) => load(`${name}.md`, `agents/${name}.md`)),
   };
 }
