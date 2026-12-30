@@ -582,6 +582,14 @@
       "classification": "deterministic-preserved"
     },
     {
+      "path": "ids",
+      "classification": "deterministic-preserved"
+    },
+    {
+      "path": "ids migrate",
+      "classification": "deterministic-preserved"
+    },
+    {
       "path": "quick",
       "classification": "deterministic-preserved"
     },

@@ -1,4 +1,4 @@
-import { spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import {
   chmodSync,
   existsSync,
@@ -265,4 +265,22 @@ describe('inline upgrade offer through a real preAction subprocess', () => {
     expect(lines).toHaveLength(1);
     expect(() => JSON.parse(lines[0])).not.toThrow();
   }, 120_000);
+});
+
+it('keeps an interactive ID migration preview free of upgrade effects', () => {
+  execFileSync('git', ['init', '-q'], { cwd: projectRoot });
+  const home = join(root, 'preview-home');
+  const log = join(root, 'preview.log');
+  const result = run(['ids', 'migrate', '--type', 'backlog', '--to', 'compact', '--dry-run'], {
+    OPENPLANR_HOME: home,
+    OPENPLANR_UPGRADE_OFFER_CHOICE: 'upgrade-now',
+    OPENPLANR_NPM_BIN: fakeNpm,
+    OPENPLANR_NPM_LOG: log,
+    OPENPLANR_FAKE_NPM_ROOT: dirname(repoRoot),
+  });
+  expect(result.status, result.stderr || result.stdout).toBe(0);
+  expect(existsSync(log)).toBe(false);
+  expect(existsSync(join(home, '.planr', 'runtime', 'upgrade-state.json'))).toBe(false);
+  expect(JSON.parse(String(result.stdout))).toMatchObject({ to: 'compact', markers: 0 });
+  expect(existsSync(join(projectRoot, '.planr', 'backlog'))).toBe(false);
 });

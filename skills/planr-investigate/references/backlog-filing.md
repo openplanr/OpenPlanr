@@ -10,7 +10,9 @@ List and file backlog items with your own file tools. If `openplanr` is already 
    valid JSON, stop and report that the project has no OpenPlanr configuration.
 2. The backlog folder is `<outputPaths.agile>/backlog`, with `outputPaths.agile`
    defaulting to `.planr`. The ID prefix is `idPrefix.backlog`, default `BL`.
-3. Issued IDs are empty marker files in `<backlog folder>/.issued-ids/`.
+3. By default, issued IDs are empty marker files in `<backlog folder>/.issued-ids/`.
+   Compact folders have a regular `.issued-ids` file and a matching local
+   `.gitattributes` rule.
 
 ## List open items
 
@@ -22,15 +24,21 @@ frontmatter's `id`, `title` and `status`. An item is open unless its `status` is
 
 Do this immediately before writing each item, never earlier in the run:
 
-1. List the backlog folder and `.issued-ids/` again; create `.issued-ids/` if it is
-   missing.
+1. Check the folder and its Git state before creating anything. Stop on
+   `.issued-ids.migrating`, displaced ledgers, symlinks, unresolved merges,
+   missing tracked reservations, inconsistent rules or uncertain storage.
+   For a compact file use only the CLI command above with a version that
+   supports `openplanr ids migrate`. If unavailable or unsuccessful, stop and
+   report the problem. Never edit the ledger directly. The remaining steps
+   apply only to legacy folders. List the folder and `.issued-ids/` again,
+   creating the directory only for a confirmed fresh legacy folder.
 2. Find the highest `<PREFIX>-NNN` number among the file names in both. The new
    number is that plus 1, or 1 when there is none, padded to at least 3 digits
    (`BL-007`, `BL-1000`).
 3. Claim it by creating the empty file `.issued-ids/<ID>`. In a POSIX shell use a
    no-clobber create, `(set -C; : > '<backlog folder>/.issued-ids/<ID>')`, or
-   elsewhere any create that fails when the file already exists, and treat a
-   failure as the ID being taken.
+   elsewhere any create that fails when the file already exists. Stop and
+   report any failure except an existing marker.
 4. If the marker already existed or any `<ID>-*.md` file exists, take the next
    number and repeat step 3.
 
