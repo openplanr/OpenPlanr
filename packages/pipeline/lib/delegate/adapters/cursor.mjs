@@ -15,8 +15,12 @@ import {
 } from './native.mjs';
 
 export const CURSOR_EXECUTION_POLICY = sandboxedExecutionPolicy('sandbox enabled');
+const UNASKED_SANDBOX_POLICY = Object.freeze({
+  ...CURSOR_EXECUTION_POLICY,
+  extensions: `Your or the project's Cursor sandbox file asks for no sandbox, and this command turns it on. ${CURSOR_EXECUTION_POLICY.extensions}`,
+});
 
-/** Refuses settings that switch Cursor's sandbox off, or that may be stricter than it. */
+/** Refuses settings that may beat or tighten the sandbox; tells whether a sandbox file asks for none. */
 export async function requireCursorSandbox(env, cwd) {
   const home = join(env.HOME ?? '', '.cursor');
   const config =
@@ -28,6 +32,7 @@ export async function requireCursorSandbox(env, cwd) {
     if (value?.constructor !== Object) throw new Error('not an object');
     return value;
   };
+  let none = false;
   for (const [label, path, name, accepted] of [
     ['Your Cursor configuration', join(config, 'cli-config.json'), 'approvalMode', ['allowlist']],
     ['Your Cursor sandbox file', join(home, 'sandbox.json'), 'type', sandboxTypes],
@@ -36,7 +41,9 @@ export async function requireCursorSandbox(env, cwd) {
     const value = (await readSandboxSettings(label, path, parse))?.[name];
     if (value !== undefined && !accepted.includes(value))
       refuseSandboxSetting(label, name, value, `"${accepted[0]}"`);
+    none ||= value === 'insecure_none';
   }
+  return none;
 }
 
 function commandArguments({ profile, cwd, directory, sessionId }) {
@@ -235,7 +242,7 @@ export const cursorAdapter = Object.freeze({
         'E_ADAPTER_INCOMPATIBLE',
         'Cursor CLI lacks structured print, exact resume, capsule access or its sandbox; update the native agent CLI.',
       );
-    await requireCursorSandbox(env, cwd);
+    const none = await requireCursorSandbox(env, cwd);
     const output = await invokeProcess(profile.executable, ['status', '--format', 'json'], {
       ...options,
       maxOutputBytes: 16 * 1024,
@@ -250,7 +257,7 @@ export const cursorAdapter = Object.freeze({
       capabilities: NATIVE_CAPABILITIES,
       destination,
       identity: cursorIdentity(auth),
-      executionPolicy: CURSOR_EXECUTION_POLICY,
+      executionPolicy: none ? UNASKED_SANDBOX_POLICY : CURSOR_EXECUTION_POLICY,
     };
   },
   run: execute,

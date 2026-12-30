@@ -10,11 +10,12 @@ Hand one implementation task at a time to the agent the user chooses. If the use
 **Which agent should do this: a Claude helper in this session, Codex or Cursor?** Then follow that
 section. Ordinary implementation stays with `planr-ship`.
 
-Start nothing before a clear yes to that section's question. The agent's report is a claim: check the
-diff, the scope and the tests yourself. If a changed file is out of scope or a test is red, apply
-nothing. Once the agent has started, every stop keeps the worktree. Commit only if the user asks.
-Never open or print the user's agent settings. Saved profiles and local models work only through
-`openplanr delegate` in a terminal: say so and stop, and never use a cloud model instead.
+On every route, only a clear yes to the question you asked counts. If the answer hesitates, adds a
+condition or is otherwise unclear, start, apply and remove nothing, and ask again. The agent's report
+is a claim: check the diff, the scope and the tests yourself. If a changed file is out of scope or a
+test is red, apply nothing. Once the agent has started, every stop keeps the worktree. Commit only if
+the user asks. Never open or print the user's agent settings. Saved profiles and local models work only
+through `openplanr delegate` in a terminal: say so and stop, and never use a cloud model instead.
 
 ## Codex or Cursor
 
@@ -23,12 +24,13 @@ need the `openplanr` package, version {{SKILL_CLI_MINIMUM}} or later: please ins
 and stop. Do not start them in another way.
 
 Each step is `openplanr delegate <action> --input <file> --json`, with one JSON object in a file
-outside the repository. If `ok` is false, show `problem` and `recovery`, and stop.
+outside the repository. If `ok` is false, show `problem` and `recovery`. Correct your input or stop.
 
-1. Run `prepare` with `repositoryRoot`, `engine` (`codex` or `cursor`), `request` (goal, expected
-   behavior with examples, tests to add), `scopePaths`, `selectedFiles` to read, `selectedPaths` for
-   uncommitted files it needs, `model` if the user named one, `checks` for the tests, `[]` if there
-   are none, and `preparation` for setup, both like `[{"executable":"npm","args":["test"],"cwd":"."}]`.
+1. Run `prepare` with `repositoryRoot`, `engine` (`codex` or `cursor`), `request` (one text with the
+   goal, expected behavior with examples and tests to add), `scopePaths`, `selectedFiles` to read,
+   `selectedPaths` for uncommitted files it needs, `model` if the user named one, `checks` for the tests,
+   `[]` if there are none, and `preparation` for setup, both like
+   `[{"executable":"npm","args":["test"],"cwd":"."}]`.
 2. Show `result.presentation.approval` word for word, ask for approval and end your turn. If the
    field is missing, stop: the package is too old.
 3. Then follow `next` in each answer. It names the command and input for a yes, a no, a correction,

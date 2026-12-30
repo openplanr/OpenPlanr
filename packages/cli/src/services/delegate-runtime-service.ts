@@ -147,10 +147,18 @@ const RECOVERY: Readonly<Record<string, string>> = {
   E_RUN_LOCKED: 'Another delegate action holds this run; wait for it, then retry.',
 };
 
-function recoveryFor(code: string, details: unknown): string {
+function recoveryFor(
+  action: DelegateAction,
+  code: string,
+  details: unknown,
+  runId?: string,
+): string {
   if (isRecord(details) && typeof details.nextAction === 'string') return details.nextAction;
   return (
     RECOVERY[code] ??
+    (action === 'prepare' && !runId
+      ? 'Correct the input and run `prepare` again. A setting that `problem` names is for the user to change.'
+      : undefined) ??
     'Run `openplanr delegate status --run <runId> --json` to inspect the run, then retry the action.'
   );
 }
@@ -210,7 +218,7 @@ function failureEnvelope(
     contract: DELEGATE_CONTRACT,
     code: failure.code,
     problem: failure.message,
-    recovery: failure.recovery ?? recoveryFor(failure.code, failure.details),
+    recovery: failure.recovery ?? recoveryFor(action, failure.code, failure.details, failure.runId),
     ...(failure.runId ? { runId: failure.runId } : {}),
     ...(failure.details !== undefined ? { details: failure.details } : {}),
   };

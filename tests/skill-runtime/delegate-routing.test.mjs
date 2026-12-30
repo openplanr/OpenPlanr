@@ -122,8 +122,13 @@ test('the Claude delegate text stays short, takes the CLI route and never launch
     /`result\.presentation\.approval` word for word, ask for approval and end your turn/u,
   );
   assert.match(cli, /follow `next` in each answer/u);
+  const rule =
+    /On every route, only a clear yes to the question you asked counts\. If the answer[^.]* unclear, start, apply\s+and remove nothing, and ask again\./u;
+  assert.match(skill.slice(0, skill.indexOf('## Codex or Cursor')), rule);
+  assert.match(cli, /`request` \(one text with the\s+goal,/u);
+  assert.match(cli, /show `problem` and `recovery`\. Correct your input or stop\./u);
   assert.doesNotMatch(cli, /--sandbox|git (?:worktree|apply)|\bcodex exec\b/u);
-  assert.match(cli, /`checks` for the tests, `\[\]` if there\s+are none/u);
+  assert.match(cli, /`checks` for the tests,\s+`\[\]` if there\s+are none/u);
   const place =
     /\*\*Before every start and every correction, also after a resumed session,\*\* run\s+`git rev-parse --show-toplevel`\. If it is not the worktree, call `EnterWorktree`/u;
   assert.match(skill, place);

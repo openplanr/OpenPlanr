@@ -114,6 +114,8 @@ After your yes: ${setup ? 'setup runs, ' : ''}${name} works${tests ? ', its diff
 A correction continues the same session with the same sandbox and scope, without a new question.`;
 }
 
+const unclear = (stop) => `If the answer is unclear, ${stop} nothing and ask again.`;
+
 const step = (action, input) =>
   `run \`openplanr delegate ${action} --input <file> --json\` with ${JSON.stringify(input)}`;
 
@@ -131,7 +133,7 @@ function closedNext(record) {
   const tests = record.checks.length
     ? `Run the approved tests again in ${record.repositoryRoot} and report each exit code: ${commandList(record.checks)}. `
     : '';
-  return `${integrated ? `The changes are in the checkout, without a commit. ${tests}` : 'Nothing was applied. '}Ask whether to remove the worktree ${record.worktreePath} and its branch. After a yes, ${step('cleanup', { runId, disposition: integrated ? 'accepted' : 'abandoned' })}.`;
+  return `${integrated ? `The changes are in the checkout, without a commit. ${tests}` : 'Nothing was applied. '}Ask whether to remove the worktree ${record.worktreePath} and its branch. After a clear yes, ${step('cleanup', { runId, disposition: integrated ? 'accepted' : 'abandoned' })}. ${unclear('remove')}`;
 }
 
 /** The exact next command of a run prepared with its tests; null when the general advice applies. */
@@ -143,8 +145,8 @@ export function approvedRunNext(record, { review, problem = record.diagnostic?.m
     const start = step('dispatch', { runId, reviewOnCompletion: true });
     const setup = record.preparationProvenance && 'Its approved setup has run or was stopped.';
     return problem || setup
-      ? `The agent has not started. ${problem ? `${problem} Once that is solved,` : `${setup} To go on after the yes,`} ${start}. ${rejection(runId)}`
-      : `Show ${record.sandbox ? 'presentation.approval word for word' : 'the preview'} and ask. After a yes, ${start}. After a no, ${step('abandon', { runId })}; it removes the worktree.`;
+      ? `The agent has not started. ${problem ? `${problem} Once that is solved,` : `${setup} To go on after the user's clear yes,`} ${start}. ${rejection(runId)}`
+      : `Show ${record.sandbox ? 'presentation.approval word for word' : 'the preview'} and ask. After a clear yes, ${start}. ${unclear('start')} After a no, ${step('abandon', { runId })}; it removes the worktree.`;
   }
   if (!['completed', 'blocked'].includes(record.status)) return null;
   if (review?.ready) {
@@ -156,7 +158,7 @@ export function approvedRunNext(record, { review, problem = record.diagnostic?.m
     return `Nothing was applied. The user's checkout has other changes in the way: ${visiblePaths(drift.map(({ path, reason }) => path ?? reason))}. Name these files and leave them as they are. Once the user has moved the changes away, ${step('integrate review', { runId })}. ${rejection(runId)}`;
   if (record.status === 'completed' && !review && !problem)
     return `The agent has finished. To review its diff, ${step('integrate review', { runId })}.`;
-  return `Nothing was applied. ${problem ?? 'Show the reported violations.'} ${record.backendSessionId ? `${correction(runId)} ` : ''}A wider scope needs a new prepare and a new yes. ${rejection(runId)}`;
+  return `Nothing was applied. ${problem ?? 'Show the reported violations.'} ${record.backendSessionId ? `${correction(runId)} ` : ''}A wider scope needs a new prepare and a new clear yes. ${rejection(runId)}`;
 }
 
 export function preparationPresentation(preview) {

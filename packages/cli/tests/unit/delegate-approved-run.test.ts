@@ -6,6 +6,7 @@ import {
   mkdtempSync,
   readFileSync,
   realpathSync,
+  renameSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
@@ -118,6 +119,7 @@ else process.stdin.resume().on('end', () => {
     });
   /** Runs one command exactly as `next` prints it. */
   const follow = ({ next }: Envelope, action: string, change: object = {}) => {
+    expect(next).not.toMatch(/(?<!clear )\byes\b/u);
     const command = [
       ...next.matchAll(/`openplanr delegate ([^`]+?) --input <file> --json` with /gu),
     ]
@@ -173,6 +175,9 @@ describe.each<Engine>(['codex', 'cursor'])('an approved %s run', (engine) => {
       expect(`${shown}\n`).toBe(readFileSync(join(SAMPLES, `${engine}.txt`), 'utf8'));
       expect(existsSync(join(f.home, '.config/openplanr/delegate/profiles'))).toBe(false);
 
+      expect(prepared.next).toMatch(
+        /After a clear yes, run .* If the answer is unclear, start nothing and ask again\. After a no,/su,
+      );
       const first = f.follow(prepared, 'dispatch');
       const [run] = f.calls();
       expect(run.setup).toBe(true);
@@ -195,6 +200,9 @@ describe.each<Engine>(['codex', 'cursor'])('an approved %s run', (engine) => {
       expect([f.source(), f.source('notes.txt')]).toEqual(['corrected\n', 'my own edit\n']);
       expect(existsSync(worktreePath)).toBe(true);
       expect(applied.next).toMatch(/Run the approved tests again in .*Ask whether to remove/su);
+      expect(applied.next).toMatch(
+        /After a clear yes, run .* If the answer is unclear, remove nothing and ask again\.$/su,
+      );
       f.follow(applied, 'cleanup');
       expect(existsSync(worktreePath)).toBe(false);
       expect(f.git('branch', '--list', 'planr-delegate/*')).toBe('');
@@ -350,6 +358,36 @@ describe('a prepared Codex run', () => {
       refused(f.follow(first, 'integrate apply', swapped), swapped);
       expect(f.calls()).toHaveLength(1);
       expect([f.source(), existsSync(marker)]).toEqual(['base\n', false]);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'says what to do with a refused `prepare`, when there is no run to inspect',
+    () => {
+      const refused = fixture('codex').prepare({ request: { goal: 'x' } });
+      expect(refused.ok).toBe(false);
+      expect(refused.recovery).toMatch(/^Correct the input and run `prepare` again/u);
+      expect(refused.recovery).not.toContain('<runId>');
+    },
+    TIMEOUT_MS,
+  );
+
+  it.each(['the user', 'the project'])(
+    'says so when the Cursor sandbox file of %s asks for no sandbox',
+    (owner) => {
+      const f = fixture('cursor');
+      const file = '.cursor/sandbox.json';
+      f.settings(file, '{"type":"insecure_none"}');
+      if (owner === 'the project') {
+        mkdirSync(join(f.root, '.cursor'));
+        renameSync(join(f.home, file), join(f.root, file));
+        f.git('add', '.');
+        f.git('commit', '-qm', 'sandbox file');
+      }
+      expect(f.prepare().result.presentation.approval).toContain(
+        "\nYour or the project's Cursor sandbox file asks for no sandbox, and this command turns it on. ",
+      );
     },
     TIMEOUT_MS,
   );
