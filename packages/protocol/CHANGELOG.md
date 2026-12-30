@@ -1,5 +1,11 @@
 # @openplanr/protocol
 
+## 0.20.0
+
+### Minor Changes
+
+- 78605db: Add preview contracts for specs that describe recurring work: `workflow-spec` and `workflow-definition`, both 1.26.0.
+
 ## 0.19.0
 
 ### Minor Changes

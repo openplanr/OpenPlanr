@@ -1,5 +1,27 @@
 # @openplanr/dashboard-app
 
+## 0.1.27
+
+### Patch Changes
+
+- 5b85291: In the dashboard's List rows, inspector, full detail, graph and search, an ADR now shows the decision it records, such as Accepted, Proposed or Superseded, instead of Outstanding. Status groups, filters, sorting and counts are unchanged: there, and on the Board and in Activity, an ADR still counts as Outstanding. An ADR without a decision says "No status recorded", and one with other wording says "Unknown status" next to that wording. What the record adds, such as a partial supersession, and an open dependency each show next to the decision instead of replacing it.
+  
+  `openplanr graph --json` also reads the decision from a `## Status` section when an ADR has no frontmatter and no `- Status:` line.
+  
+  `openplanr search --status` now filters ADRs without frontmatter by their recorded decision. Before, it listed every one of them for any status. For all ADRs it matches the decision the status starts with, so `--status accepted` also finds "Accepted; superseded in part by ADR-003".
+- 7eebf95: Pressing Escape while an input method is composing text no longer closes the dashboard dialog you are typing in. The dashboard's copy-link buttons show a redrawn link icon.
+- 5b85291: Commands copied from the dashboard no longer print an empty report. A task still copies `/planr:ship <id>`. A spec, epic, feature, story, backlog item, quick task or sprint copies its own command, for example `openplanr epic show EPIC-001`, which prints that item. An ADR, or a story inside a spec, offers no command, because none prints it. Tasks numbered `TASK-001`, the default for `openplanr task create`, now offer their command too.
+- 5b85291: In a long dashboard List, the table header now stays below the floating controls instead of behind them. You can use select-all and every sort heading at any scroll position, rows no longer show or take clicks above the header, and a row's checkbox no longer takes a click meant for select-all. When live updates pause, the notice now appears at the bottom left on wide screens instead of over the List's headings and filters.
+- 5b85291: On a phone, the dashboard's open More menu now stays above the selection bar and takes every tap and key. Choosing a destination at the bottom of the menu, or pressing `C` while it is open, no longer copies the selected item's command. Closing the menu brings the page and your selection back, and tapping the page you are on in the bottom bar, or going back to another item, closes it too.
+- ca854d6: Update React Router to 7.18.8. The published dashboard does not include it, so
+  its security advisories did not affect installed dashboards, and nothing changes
+  for users.
+- 5c82a17: Build the dashboard with Vite 8.4.5. Installing OpenPlanr does not install the
+  Vite development server, so the security advisory fixed in 8.3.7 did not affect
+  installed dashboards, and the Vite update changes nothing for users.
+- Updated dependencies [78605db]
+  - @openplanr/protocol@0.20.0
+
 ## 0.1.26
 
 ### Patch Changes
