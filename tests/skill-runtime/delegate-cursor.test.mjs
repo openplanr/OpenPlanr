@@ -3,7 +3,10 @@ import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promi
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { cursorAdapter } from '../../packages/pipeline/lib/delegate/adapters/cursor.mjs';
+import {
+  cursorAdapter,
+  requireCursorSandbox,
+} from '../../packages/pipeline/lib/delegate/adapters/cursor.mjs';
 import {
   enrollProfile,
   prepareProfile,
@@ -94,7 +97,7 @@ test('Cursor preview discloses native configuration and retains normal auth with
     origin: 'native-managed',
   });
   assert.equal(preview.executionPolicy.configuration, 'trusted-native');
-  assert.equal(preview.executionPolicy.permissions, 'native-managed');
+  assert.match(preview.executionPolicy.permissions, /^sandbox enabled/u);
   assert.match(preview.executionPolicy.extensions, /hooks, plugins and MCP/);
   assert.ok(!JSON.stringify(preview).includes('never-return'));
   const directory = join(f.root, 'profiles');
@@ -145,7 +148,7 @@ test('Cursor stdin dispatch and correction use the exact session, capsule root a
     '--stream-partial-output',
   ])
     assert.ok(!call.args.includes(flag));
-  assert.ok(!call.args.includes('--sandbox'));
+  assert.equal(call.args[call.args.indexOf('--sandbox') + 1], 'enabled');
   assert.equal(
     call.args[call.args.indexOf('--add-dir') + 1],
     await realpath(join(f.root, 'capsule')),
@@ -153,6 +156,45 @@ test('Cursor stdin dispatch and correction use the exact session, capsule root a
   assert.equal(call.args[call.args.indexOf('--resume') + 1], first.sessionId);
   assert.equal(call.args[call.args.indexOf('--model') + 1], 'chosen-model');
   assert.ok(!call.args.includes(call.input));
+});
+
+test('Cursor settings that leave or tighten the sandbox, or cannot be read, stop the run', async (t) => {
+  const f = await fixture(t);
+  const user = join(f.root, '.cursor');
+  const project = join(f.cwd, '.cursor');
+  await mkdir(user);
+  await mkdir(project);
+  const check = (env) => requireCursorSandbox({ ...f.env, ...env }, f.cwd);
+  const refused = async (path, value, message) => {
+    await writeFile(path, typeof value === 'string' ? value : JSON.stringify(value));
+    await assert.rejects(check(), { code: 'E_ADAPTER_SANDBOX', message });
+    await rm(path);
+  };
+  await check();
+  await writeFile(join(user, 'cli-config.json'), JSON.stringify({ approvalMode: 'allowlist' }));
+  await writeFile(join(user, 'sandbox.json'), JSON.stringify({ type: 'insecure_none' }));
+  await writeFile(join(project, 'sandbox.json'), JSON.stringify({ type: 'workspace_readwrite' }));
+  await check();
+  for (const mode of ['unrestricted', 'auto-review'])
+    await refused(
+      join(user, 'cli-config.json'),
+      { approvalMode: mode, authInfo: 'never-return' },
+      new RegExp(
+        `^Your Cursor configuration sets approvalMode to "${mode}"(?!.*never-return)`,
+        'u',
+      ),
+    );
+  await refused(join(user, 'cli-config.json'), '{ broken', /^Your Cursor configuration cannot be/u);
+  await refused(join(user, 'cli-config.json'), '[]', /^Your Cursor configuration cannot be/u);
+  const readOnly = { type: 'workspace_readonly' };
+  await refused(join(user, 'sandbox.json'), readOnly, /^Your Cursor sandbox file sets type/u);
+  await refused(join(project, 'sandbox.json'), readOnly, /^The project's Cursor sandbox file/u);
+  const moved = join(f.root, 'xdg', 'cursor');
+  await mkdir(moved, { recursive: true });
+  await writeFile(join(moved, 'cli-config.json'), '{"approvalMode":"unrestricted"}');
+  await assert.rejects(check({ XDG_CONFIG_HOME: join(f.root, 'xdg') }), {
+    code: 'E_ADAPTER_SANDBOX',
+  });
 });
 
 test('Cursor streams large progress without retaining it and handles a structured question', async (t) => {

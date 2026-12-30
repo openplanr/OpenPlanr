@@ -19,7 +19,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { claudeWriteFlags } from '../../packages/pipeline/lib/delegate/adapters/claude.mjs';
 import {
-  codexWriteFlags,
+  requireCodexSandbox,
   resolveCodexDestination,
 } from '../../packages/pipeline/lib/delegate/adapters/codex.mjs';
 import { terminateProcessGroup } from '../../packages/pipeline/lib/delegate/adapters/generic.mjs';
@@ -251,7 +251,11 @@ for (const kind of ['claude', 'codex', 'cursor']) {
     assert.match(prepared.preview.executionPolicy.extensions, /hooks, plugins and MCP/);
     assert.equal(
       prepared.preview.executionPolicy.permissions,
-      kind === 'cursor' ? 'native-managed' : 'native-managed; edit mode when none is configured',
+      {
+        claude: 'native-managed; edit mode when none is configured',
+        codex: 'workspace-write sandbox; edits and commands run without asking',
+        cursor: 'sandbox enabled; edits and commands run without asking',
+      }[kind],
     );
     const first = await dispatchDelegateRun(input);
     assert.equal(first.status, 'completed');
@@ -287,11 +291,11 @@ for (const kind of ['claude', 'codex', 'cursor']) {
     const writeFlags = {
       claude: ['--permission-mode', 'acceptEdits'],
       codex: ['--sandbox', 'workspace-write'],
-      cursor: [],
+      cursor: ['--sandbox', 'enabled'],
     }[kind];
     for (const call of calls) {
       const at = call.args.indexOf(writeFlags[0]);
-      if (writeFlags.length) assert.deepEqual(call.args.slice(at, at + 2), writeFlags);
+      assert.deepEqual(call.args.slice(at, at + 2), writeFlags);
       if (kind === 'codex') assert.ok(at < call.args.indexOf('--json'), 'exec-level flag');
       assert.equal(
         call.args.filter((arg) => /permission-mode|sandbox/u.test(arg)).length,
@@ -370,30 +374,48 @@ test('edit flags apply only when native settings choose no permission mode', asy
     JSON.stringify({ padding: 'x'.repeat(70 * 1024) }),
   );
   assert.deepEqual(await claudeWriteFlags(profile, env, cwd, options), []);
+});
 
-  const codex = join(base, '.codex', 'config.toml');
-  assert.deepEqual(await codexWriteFlags(profile, env, cwd), ['--sandbox', 'workspace-write']);
-  await writeFile(codex, 'profile = "ci"\n[profiles.other]\nsandbox_mode = "read-only"\n');
-  assert.equal((await codexWriteFlags(profile, env, cwd)).length, 2);
-  await writeFile(codex, 'profile = "ci"\n[profiles.ci]\nsandbox_mode = "danger-full-access"\n');
-  assert.deepEqual(await codexWriteFlags(profile, env, cwd), []);
-  await writeFile(codex, 'profiles.ci.sandbox_mode = "read-only"\n');
-  assert.deepEqual(await codexWriteFlags(profile, env, cwd), []);
-  await writeFile(codex, '[profiles]\nci = { sandbox_mode = "read-only" }\n');
-  assert.deepEqual(await codexWriteFlags(profile, env, cwd), []);
-  await writeFile(codex, '"sandbox_mode" = "read-only"\n');
-  assert.deepEqual(await codexWriteFlags(profile, env, cwd), []);
-  await writeFile(codex, '# sandbox_mode = "read-only"\n');
-  assert.equal((await codexWriteFlags(profile, env, cwd)).length, 2);
-  await writeFile(codex, `sandbox_mode = "danger-full-access"\n${'# padding\n'.repeat(8000)}`);
-  assert.deepEqual(await codexWriteFlags(profile, env, cwd), []);
-  await writeFile(codex, 'sandbox_mode = "danger-full-access"\n');
-  await chmod(codex, 0o000);
-  assert.deepEqual(await codexWriteFlags(profile, env, cwd), []);
-  await chmod(codex, 0o600);
-  await writeFile(codex, '');
-  await writeFile(join(cwd, '.codex', 'config.toml'), 'sandbox_mode = "read-only"\n');
-  assert.deepEqual(await codexWriteFlags(profile, env, cwd), []);
+test('Codex settings stricter than workspace-write, or not readable, stop the run', async (t) => {
+  const base = await realpath(await mkdtemp(join(tmpdir(), 'planr-codex-sandbox-')));
+  t.after(() => rm(base, { recursive: true, force: true }));
+  const cwd = join(base, 'worktree');
+  await mkdir(join(cwd, '.codex'), { recursive: true });
+  await mkdir(join(base, '.codex'));
+  const user = join(base, '.codex', 'config.toml');
+  const project = join(cwd, '.codex', 'config.toml');
+  const check = () => requireCodexSandbox({ argv: [] }, { HOME: base }, cwd);
+  const refused = (message) => assert.rejects(check(), { code: 'E_ADAPTER_SANDBOX', message });
+  await check();
+  for (const accepted of [
+    'sandbox_mode = "danger-full-access"\n',
+    'default_permissions = ":workspace"\n',
+    'profile = "ci"\n[profiles.other]\nsandbox_mode = "read-only"\n',
+    'profile = "ci"\n[profiles.ci]\nsandbox_mode = "workspace-write"\n',
+    '# sandbox_mode = "read-only"\n',
+  ]) {
+    await writeFile(user, accepted);
+    await check();
+  }
+  for (const [stricter, shown] of [
+    ['sandbox_mode = "read-only"\n', /^Your Codex configuration sets sandbox_mode to "read-only"/u],
+    ['profile = "ci"\n[profiles.ci]\nsandbox_mode = "read-only"\n', /"read-only"/u],
+    ['profiles.ci.sandbox_mode = "read-only"\n', /"read-only"/u],
+    ['[profiles]\nci = { note = "#", sandbox_mode = "read-only", a = 1 }\n', /"read-only"/u],
+    ['"sandbox_mode" = "read-only"\n', /"read-only"/u],
+    ['default_permissions = "my-profile"\n', /default_permissions to "my-profile"/u],
+    ['sandbox_mode = "a secret value"\n', /sandbox_mode to an unrecognized value/u],
+    [`model = "x"\n${'# padding\n'.repeat(8000)}`, /cannot be read/u],
+  ]) {
+    await writeFile(user, stricter);
+    await refused(shown);
+  }
+  await writeFile(user, '');
+  await chmod(user, 0o000);
+  await refused(/^Your Codex configuration cannot be read/u);
+  await chmod(user, 0o600);
+  await writeFile(project, 'sandbox_mode = "read-only"\n');
+  await refused(/^The project's Codex configuration sets sandbox_mode/u);
 });
 
 test('selection handles ambiguity, explicit model/configuration and saved native engine without enrollment', async (t) => {

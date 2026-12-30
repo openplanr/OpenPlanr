@@ -136,7 +136,7 @@ test('Codex probe checks the profile configuration and reports failures as not c
     t,
     'codex',
     [
-      "if (process.argv.includes('--help')) { console.log('--json resume --add-dir'); process.exit(0); }",
+      "if (process.argv.includes('--help')) { console.log('--json resume --add-dir --sandbox'); process.exit(0); }",
       "if (process.argv.slice(2, 4).join(' ') === 'login status') {",
       "  if (process.env.CODEX_HOME?.endsWith('broken')) process.exit(2);",
       "  process.stderr.write(process.env.CODEX_HOME?.endsWith('signed-in') ? 'Logged in using ChatGPT (person@example.test)\\n' : 'Not logged in\\n');",
@@ -165,7 +165,7 @@ test('a prepared profile carries the identity from its own configuration directo
     t,
     'codex',
     [
-      "if (process.argv.includes('--help')) { console.log('--json resume --add-dir'); process.exit(0); }",
+      "if (process.argv.includes('--help')) { console.log('--json resume --add-dir --sandbox'); process.exit(0); }",
       "if (process.argv.slice(2, 4).join(' ') === 'login status') {",
       "  console.log(process.env.CODEX_HOME?.endsWith('work') ? 'Logged in using ChatGPT' : 'Not logged in');",
       '  process.exit(0);',

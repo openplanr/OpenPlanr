@@ -74,7 +74,7 @@ test('changed routing is returned directly with before/after and does not launch
   const executable = join(base, 'codex');
   await writeFile(
     executable,
-    `#!${process.execPath}\nif (process.argv.includes('--help')) console.log('--json resume --add-dir'); else process.exit(91);\n`,
+    `#!${process.execPath}\nif (process.argv.includes('--help')) console.log('--json resume --add-dir --sandbox'); else process.exit(91);\n`,
     { mode: 0o700 },
   );
   const env = { PATH: '/usr/bin:/bin', HOME: base };

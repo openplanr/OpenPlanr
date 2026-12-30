@@ -126,6 +126,9 @@ async function boundedCall(call, { signal, timeoutMs, onActivity }) {
 }
 
 function executionDiagnostic(error) {
+  // Adapters build this message from fixed text and the one refused value.
+  if (error instanceof AdapterError && error.code === 'E_ADAPTER_SANDBOX')
+    return { code: error.code, message: error.message };
   if (
     (error instanceof DelegateRunError && error.code === 'E_DELEGATE_TIMEOUT') ||
     (error instanceof AdapterError && error.code === 'E_ADAPTER_TIMEOUT')
@@ -171,7 +174,9 @@ function eligibilityDiagnostic(error, record) {
     return {
       code: error.code,
       message:
-        SAFE_ADAPTER_DIAGNOSTICS[error.code] ??
+        (error.code === 'E_ADAPTER_SANDBOX'
+          ? error.message
+          : SAFE_ADAPTER_DIAGNOSTICS[error.code]) ??
         'The selected native configuration or routing could not be verified. Inspect the displayed sources and prepared selection before retrying.',
       details: safeAdapterDetails(error.details, record.destination),
     };

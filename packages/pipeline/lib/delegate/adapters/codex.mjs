@@ -1,17 +1,18 @@
-import { readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { capsuleDirectory } from './capsule.mjs';
 import { AdapterError, invokeProcess } from './generic.mjs';
 import { codexIdentity, identityForDestination, readNativeIdentity } from './identity.mjs';
 import {
   createNativeProgress,
-  EDIT_DEFAULT_EXECUTION_POLICY,
   knownDestination,
   NATIVE_CAPABILITIES,
   nativeFailure,
   nativeObserver,
   nativeTurn,
   readNativeConfig,
+  readSandboxSettings,
+  refuseSandboxSetting,
+  sandboxedExecutionPolicy,
 } from './native.mjs';
 
 // A bracket at the start of a line can also open a nested array.
@@ -72,37 +73,56 @@ export async function resolveCodexDestination(profile, env) {
   return knownDestination(endpoint);
 }
 
-// Any uncommented sandbox_mode key outside an inactive [profiles.<name>] table counts as set.
-function sandboxModeSet(config) {
+// Sandbox settings outside an inactive [profiles.<name>] table; quoted text and comments are skipped.
+function sandboxSettings(config) {
   const active = /^\s*profile\s*=\s*["']([^"']+)["']/mu.exec(config.split(/^\s*\[/mu)[0])?.[1];
+  const settings = [];
   let skipped = false;
   for (const line of config.split('\n')) {
     const header = /^\s*\[\s*profiles\.(?:"([^"]+)"|'([^']+)'|([A-Za-z0-9_-]+))\s*\]/u.exec(line);
     if (header) skipped = (header[1] ?? header[2] ?? header[3]) !== active;
     else if (/^\s*\[/u.test(line)) skipped = false;
-    if (!skipped && /^[^#]*\bsandbox_mode["']?\s*=/u.test(line)) return true;
+    if (skipped) continue;
+    const text = line.replace(/("[^"]*"|'[^']*')|#.*/gu, '$1');
+    for (const [, name, value = ''] of text.matchAll(
+      /\b(sandbox_mode|default_permissions)["']?\s*=\s*(?:["']([^"']*)["'])?/gu,
+    ))
+      settings.push([name, value]);
   }
-  return false;
+  return settings;
 }
 
-// Missing config means no sandbox choice; unreadable or oversized config counts as a choice.
-async function codexConfigChoosesSandbox(path) {
-  let config;
-  try {
-    if ((await stat(path)).size > 64 * 1024) return true;
-    config = await readFile(path, 'utf8');
-  } catch (error) {
-    return error.code !== 'ENOENT';
-  }
-  return sandboxModeSet(config);
-}
+const SANDBOX_VALUES = Object.freeze({
+  sandbox_mode: ['workspace-write', 'danger-full-access'],
+  default_permissions: [':workspace', ':danger-full-access'],
+});
 
-// Workspace writes only when neither the user nor the project config chooses a sandbox.
-export async function codexWriteFlags(profile, env, cwd) {
+/** Refuses a user or project setting that may be stricter than the sandbox every run starts with. */
+export async function requireCodexSandbox(profile, env, cwd) {
   const home = profile.configDir || env.CODEX_HOME || join(env.HOME ?? '', '.codex');
-  for (const path of [join(home, 'config.toml'), join(cwd, '.codex', 'config.toml')])
-    if (await codexConfigChoosesSandbox(path)) return [];
-  return ['--sandbox', 'workspace-write'];
+  const files = [['Your Codex configuration', join(home, 'config.toml')]];
+  if (cwd) files.push(["The project's Codex configuration", join(cwd, '.codex', 'config.toml')]);
+  for (const [label, path] of files) {
+    const config = await readSandboxSettings(label, path);
+    for (const [name, value] of sandboxSettings(config ?? ''))
+      if (!SANDBOX_VALUES[name].includes(value))
+        refuseSandboxSetting(label, name, value, 'the workspace-write sandbox');
+  }
+}
+
+function commandArguments({ profile, directory, sessionId }) {
+  return [
+    ...profile.argv,
+    'exec',
+    // `exec resume` takes no sandbox flag of its own; the parent `exec` flag applies.
+    '--sandbox',
+    'workspace-write',
+    ...(sessionId ? ['resume'] : []),
+    '--json',
+    ...(!sessionId ? ['--add-dir', directory] : []),
+    ...(sessionId ? [sessionId] : []),
+    '-',
+  ];
 }
 
 async function execute({
@@ -155,17 +175,7 @@ async function execute({
       ...(permission ? { code: 'E_ADAPTER_PERMISSION' } : {}),
     };
   });
-  const args = [
-    ...profile.argv,
-    'exec',
-    // `exec resume` takes no sandbox flag of its own; the parent `exec` flag applies.
-    ...(await codexWriteFlags(profile, env, cwd)),
-    ...(sessionId ? ['resume'] : []),
-    '--json',
-    ...(!sessionId ? ['--add-dir', directory] : []),
-    ...(sessionId ? [sessionId] : []),
-    '-',
-  ];
+  const args = commandArguments({ profile, directory, sessionId });
   const { exitCode, output } = await invokeProcess(profile.executable, args, {
     cwd,
     env,
@@ -200,20 +210,24 @@ async function execute({
   return result;
 }
 
+const CODEX_EXECUTION_POLICY = sandboxedExecutionPolicy('workspace-write sandbox');
+
 export const codexAdapter = Object.freeze({
   kind: 'codex',
-  async probe({ profile, env, signal, timeoutMs }) {
+  commandArguments,
+  async probe({ profile, cwd, env, signal, timeoutMs }) {
     const output = await invokeProcess(profile.executable, ['exec', '--help'], {
       env,
       signal,
       timeoutMs: Math.min(timeoutMs ?? 10000, 10000),
       maxOutputBytes: 128 * 1024,
     });
-    if (!['--json', 'resume', '--add-dir'].every((flag) => output.includes(flag)))
+    if (!['--json', 'resume', '--add-dir', '--sandbox'].every((flag) => output.includes(flag)))
       throw new AdapterError(
         'E_ADAPTER_INCOMPATIBLE',
-        'Codex CLI lacks native events, worktree access or exact resume. Update it.',
+        'Codex CLI lacks native events, worktree access, its sandbox or exact resume. Update it.',
       );
+    await requireCodexSandbox(profile, env, cwd);
     const destination = await resolveCodexDestination(profile, env);
     const identity = await readNativeIdentity(
       profile.executable,
@@ -225,7 +239,7 @@ export const codexAdapter = Object.freeze({
       capabilities: NATIVE_CAPABILITIES,
       destination,
       identity: identityForDestination('codex', identity, destination),
-      executionPolicy: EDIT_DEFAULT_EXECUTION_POLICY,
+      executionPolicy: CODEX_EXECUTION_POLICY,
     };
   },
   run: execute,
