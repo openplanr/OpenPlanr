@@ -2173,7 +2173,7 @@ export const CANONICAL_REGISTRIES = deepFreeze({
         "ownerPackage": "planr-pipeline",
         "source": {
           "path": "skills/planr-ship/SKILL.md",
-          "digest": "sha256:a2d4763a9a72065aa412295983bd9f41c0dcf9ba515318b248b4b21b5b27cd57"
+          "digest": "sha256:8f7f1f1796d8b0dbc189c13e99e0ac983be54732499b65dfd72e5cf0e227ede1"
         },
         "authorityClass": "compatibility-router",
         "machineJson": false,
@@ -3697,7 +3697,7 @@ export const CANONICAL_REGISTRIES = deepFreeze({
         "lifecycle": "active",
         "authorityClass": "implementation",
         "source": "skills/planr-delegate/openplanr.skill.json",
-        "sourceDigest": "sha256:b966f9e694e90d31202d9814290ab0d97efe6c0cafe495a4809230d5df3d6a8d",
+        "sourceDigest": "sha256:b0b534b3d6e13936892d1fd2e013235d4365779caea3f517ceba4807c5ff313b",
         "triggerPolicy": {
           "include": [
             "Delegate implementation to another coding agent",

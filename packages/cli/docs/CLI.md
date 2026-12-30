@@ -1038,7 +1038,8 @@ exits 1 for an unknown tier, a missing `--task` file or a directory outside git.
 Hand one scoped implementation to Claude Code, Codex or Cursor, then review and
 integrate its observed changes. The `delegate` skill runs the native CLIs directly by
 default and uses these commands when `openplanr` is installed and you want a recorded
-capsule, custody, checks and resume. Delegation needs the workflow package that installs with
+capsule, custody, checks and resume. In the Claude Code plugin the skill always uses these
+commands for Codex and Cursor. Delegation needs the workflow package that installs with
 `openplanr` (not with `--omit=optional`).
 
 ```bash
@@ -1058,6 +1059,21 @@ states return their usual diagnostics. The coordinator still selects independent
 checks and explicitly accepts with `integrate apply`, passing the inspected tip
 as `reviewedTip` to reject a different review recorded in the meantime.
 
+Pass `checks` (the test commands, `[]` for none) and optionally `preparation` (setup
+commands) to `prepare` to put the whole run up for one approval. For Codex and Cursor,
+`result.presentation.approval` then holds the text to show before `dispatch`. `dispatch`
+runs the setup first, `integrate apply` needs `reviewedTip` and runs the stored tests,
+`next` gives the exact command and input for each choice, the worktree stays until
+`cleanup`, and the saved engine choice is neither used nor changed. Such a run needs `engine`
+and accepts only the inputs that decide what the approval text shows and those that `next`
+names. Every other input, and `prepare-worktree`, fails with `E_DELEGATE_INPUT`. The text
+names each variable of yours that steers the agent, such as `CODEX_HOME` or `HTTPS_PROXY`; a
+start or correction with another one stops. A longer test limit needs a new `prepare`.
+
+Codex always runs with `--sandbox workspace-write` and Cursor with `--sandbox enabled`.
+`E_ADAPTER_SANDBOX` names a setting that may be stricter, switches Cursor's sandbox off or
+cannot be read. A run prepared before this rule fails with `E_DELEGATE_SANDBOX`.
+
 | Action | Does |
 | --- | --- |
 | `probe` | Finds Git, the installed `claude`, `codex` and Cursor `agent` CLIs, and saved profiles, with each one's destination and sign-in |
@@ -1076,7 +1092,7 @@ as `reviewedTip` to reject a different review recorded in the meantime.
 | `--json` | Print the result envelope | `false` |
 
 With `--json`, success prints `{ "ok": true, "action", "contract", "result", "next" }`
-and exits 0. `contract` is the integer JSON contract, `1` today. `result` holds the action's fields, and `next` is the command or decision
+and exits 0. `contract` is the integer JSON contract, `2` today. `result` holds the action's fields, and `next` is the command or decision
 that comes next. A run that stops for attention (`status: "blocked"` or `"question"`)
 is still a success. A failure prints
 `{ "ok": false, "action", "contract", "code", "problem", "recovery", "runId"?, "details"? }`

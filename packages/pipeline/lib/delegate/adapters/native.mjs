@@ -20,7 +20,15 @@ export const NATIVE_EXECUTION_POLICY = Object.freeze({
   extensions:
     'Trusted native hooks, plugins and MCP may execute code or contact additional services. OpenPlanr does not sandbox these extensions.',
 });
-// Claude Code and Codex start in their edit mode when native settings choose none.
+export function sandboxedExecutionPolicy(sandbox) {
+  return Object.freeze({
+    ...NATIVE_EXECUTION_POLICY,
+    permissions: `${sandbox}; edits and commands run without asking`,
+    extensions:
+      "Your own and the project's hooks, plugins and MCP servers for it load, may contact other services and can act outside the sandbox.",
+  });
+}
+// Claude Code starts in its edit mode when native settings choose none.
 export const EDIT_DEFAULT_EXECUTION_POLICY = Object.freeze({
   ...NATIVE_EXECUTION_POLICY,
   permissions: 'native-managed; edit mode when none is configured',
@@ -39,6 +47,39 @@ export async function readNativeConfig(path) {
     // Config diagnostics never replace the harness's own configuration loader.
     return null;
   }
+}
+
+const UNSTARTED = 'Nothing was started. Only the user may change it or choose another agent.';
+
+/** Reads a file that can decide a sandbox. A missing file is null; any other failure stops the run. */
+export async function readSandboxSettings(label, path, parse = (text) => text) {
+  try {
+    if ((await stat(path)).size > 64 * 1024) throw new Error('oversized');
+    return parse(await readFile(path, 'utf8'));
+  } catch (error) {
+    if (error.code === 'ENOENT') return null;
+    throw new AdapterError(
+      'E_ADAPTER_SANDBOX',
+      `${label} cannot be read, so its sandbox choice is unknown. ${UNSTARTED}`,
+    );
+  }
+}
+
+const STRICTER_MODES = Object.freeze([
+  'read-only',
+  ':read-only',
+  'workspace_readonly',
+  'auto-review',
+  'unrestricted',
+]);
+
+/** Names the refused value only when it is a known mode; any other text could be private. */
+export function refuseSandboxSetting(label, name, value, needed) {
+  const shown = STRICTER_MODES.includes(value) ? `"${value}"` : 'an unrecognized value';
+  throw new AdapterError(
+    'E_ADAPTER_SANDBOX',
+    `${label} sets ${name} to ${shown}, but a delegated run needs ${needed}. ${UNSTARTED}`,
+  );
 }
 
 export function knownDestination(endpoint) {

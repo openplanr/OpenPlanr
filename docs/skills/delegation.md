@@ -6,6 +6,10 @@ sandboxing, configuration, build/test and correction. OpenPlanr supplies complet
 context, tracks the exact run/session, independently reviews and verifies the candidate,
 and safely integrates accepted changes into the user's checkout.
 
+`openplanr delegate` always starts Codex with `--sandbox workspace-write` and Cursor with
+`--sandbox enabled`. A setting of the user or the project that may be stricter, Cursor's Run
+Everything, or a settings file that cannot be read stops the run before it starts or continues.
+
 Use normal signed-in CLI authentication. Fresh native runs need no named enrollment
 or renewal. Choose an engine explicitly, reuse a saved choice or use the sole available
 CLI. Optional profiles pin a model or alternate existing configuration. Hosted and
@@ -59,10 +63,29 @@ sessions and recovery work prevent removal. The record and evidence remain avail
 Private v3 run records describe this behavior. Existing profiles are unchanged and retained
 runs use their original pinned helpers. Generic adapters remain experimental under
 their existing versioned protocol. Ordinary `planr-ship` and frozen public contracts
-remain unchanged; there are no public delegation CLI commands.
+remain unchanged. The `openplanr delegate` commands prepare, run and integrate these runs.
+
+## In the Claude Code plugin
+
+The Claude Code plugin ships its own text for `delegate`, with three choices:
+
+- **A Claude helper** inside the session. It works in a Git worktree of the project, has Read,
+  Glob, Grep, Edit and Write, and has no shell. The session runs the tests.
+- **Codex** or **Cursor**, through the `openplanr delegate` commands described above, always with
+  an explicit engine.
+
+No agent starts before the user agrees. For Codex and Cursor, `prepare` reads their help, sign-in
+state and settings, makes the worktree and returns the approval text: the task, the files in
+scope, setup and test commands, the base commit, the exact command and what can run outside the
+sandbox. Such a run keeps its worktree until the user agrees to remove it.
+
+Without the `openplanr` package, or with a version below the one the skill names, Codex and Cursor
+are not available there and the helper still is. The plugin does not use saved profiles or local
+models; run `openplanr delegate` in a terminal for those.
 
 See the canonical [skill](../../skills/planr-delegate/SKILL.md),
 [onboarding](../../skills/planr-delegate/references/operator-guide.md) and
-[verification contract](../../skills/planr-delegate/references/integration-review.md).
+[verification contract](../../skills/planr-delegate/references/integration-review.md), and the
+[Claude Code text](../../skills/planr-delegate/claude-code/delegate.md).
 Live configurations are verified individually; unavailable or quota-blocked journeys
 are reported as such. Merge, publication and deployment require separate release decisions.

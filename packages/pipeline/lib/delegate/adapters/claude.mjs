@@ -116,7 +116,7 @@ async function readClaudeRoutingSettings(profile, env, cwd, options = {}) {
       if (error.code === 'ENOENT') continue;
       throw new AdapterError(
         'E_DESTINATION_UNKNOWN',
-        'Claude routing settings could not be safely inspected. Inspect the native configuration before dispatch.',
+        'Claude routing settings could not be safely inspected. Ask the user to check the native configuration before dispatch.',
         {
           source,
           cause: error.code ?? error.name,
@@ -189,7 +189,7 @@ export async function resolveClaudeRouting(profile, env, cwd, options) {
   )
     throw new AdapterError(
       'E_DESTINATION_UNKNOWN',
-      'Claude routing sources disagree. Native settings precedence can vary by session; inspect the conflicting sources before dispatch.',
+      'Claude routing sources disagree. Native settings precedence can vary by session; ask the user to reconcile the conflicting sources before dispatch.',
       {
         routing: { ...routing, state: 'ambiguous' },
         nextAction: 'Reconcile the named routing sources, then prepare a fresh preview.',
@@ -324,7 +324,7 @@ export const claudeAdapter = Object.freeze({
     )
       throw new AdapterError(
         'E_ADAPTER_INCOMPATIBLE',
-        'Claude CLI lacks native event streaming or exact resume. Update it.',
+        'Claude CLI lacks native event streaming or exact resume. Ask the user to update it.',
       );
     const routing = await resolveClaudeRouting(profile, env, cwd);
     const identity = await readNativeIdentity(

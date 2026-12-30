@@ -102,7 +102,7 @@ test('guided actions require their exact confirmation digest', () => {
   );
 });
 
-test('generated host packages expose every canonical skill and nine Claude agents', () => {
+test('generated host packages expose every canonical skill and ten Claude agents', () => {
   const canonical = JSON.parse(readFileSync(join(workspaceRoot, 'skills/registry.json'), 'utf8'))
     .skills.map(({ skillId }) => skillId)
     .sort();
@@ -116,7 +116,7 @@ test('generated host packages expose every canonical skill and nine Claude agent
     ok: true,
     protocolVersion: '1.8.0',
     skills: canonical.length,
-    claudeAgents: 9,
+    claudeAgents: 10,
     hosts: ['openai', 'claude', 'cursor'],
     aliases: 0,
     generatedCommands: 0,

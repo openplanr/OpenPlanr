@@ -1,0 +1,28 @@
+Cursor will do this task. It has not started.
+
+Task: Change source.txt.
+  May change: everything.
+May change: draft.txt, source.txt. If any other file changes, nothing is applied.
+Setup, before Cursor starts: node -e 'require('\''fs'\'').writeFileSync('\''setup-ran'\'','\'''\'')'
+Tests, after it ends: node -e 'require('\''assert'\'').equal(require('\''fs'\'').readFileSync('\''source.txt'\'','\''utf8'\''),'\''corrected\n'\'')'
+Setup and tests run in the worktree as ordinary commands, outside Cursor's sandbox. They can have side effects.
+Base commit: <commit>. Uncommitted files copied and committed there without your Git hooks: other.txt. Changed files in scope that are not copied: draft.txt
+Files given to read: source.txt, other.txt
+Worktree: <base>/home/.openplanr/delegate/worktrees/planr-delegate-<run folder>/worktree, branch planr-delegate/<run>
+Model: your Cursor default. Goes to: Cursor, or wherever your Cursor settings send it.
+Sign-in: your account. Usage counts there.
+Command, run in the worktree with the task as input:
+  <base>/bin/agent --print --output-format stream-json --trust --sandbox enabled --workspace <base>/home/.openplanr/delegate/worktrees/planr-delegate-<run folder>/worktree --add-dir <base>/home/.openplanr/delegate/runs/<run>/capsule
+
+It edits files and runs commands without asking you, and can read files outside the worktree.
+Its sandbox allows writes in the worktree, the project's Git data, the --add-dir folder, temporary folders and the extra write folders in your or the project's sandbox file.
+This replaces the sandbox setting in your or the project's Cursor configuration. Run Everything is off and neither sandbox file is read-only. Team settings were not checked.
+Network is off for its commands, except where Cursor or the settings allow it.
+Commands and file writes allowed in Cursor's or in Claude Code's settings, yours or the project's, are not held by the sandbox. Your yes confirms that no rule there allows every command or every file.
+--trust accepts the worktree as a trusted folder.
+Your own and the project's hooks, plugins and MCP servers for it load, may contact other services and can act outside the sandbox.
+The worktree keeps its edits apart from your checkout. It is not a sandbox.
+
+Until now, only Cursor's help, its sign-in state, and your and the project's approval and sandbox settings were read, and the worktree was prepared, which runs the Git filters you have set up.
+After your yes: setup runs, Cursor works, its diff is reviewed and the tests run. If all is well, the changes are applied to your checkout without a commit and the tests run again there. You are asked before the worktree and its branch are removed.
+A correction continues the same session with the same sandbox and scope, without a new question.

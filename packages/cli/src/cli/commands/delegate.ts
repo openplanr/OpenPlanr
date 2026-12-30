@@ -177,6 +177,8 @@ function render(envelope: DelegateSuccess | DelegateFailure): void {
   if (Array.isArray(result.changedPaths))
     display.line(`  Changed: ${result.changedPaths.length} file(s)`);
   for (const line of probeLines(result)) display.line(`  ${line}`);
+  const approval = field(presentation, 'approval');
+  if (approval) display.line(`\n${approval}\n`);
   display.line(`Next: ${envelope.next}`);
 }
 

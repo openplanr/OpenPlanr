@@ -318,7 +318,7 @@
         },
         {
           "path": "skills/delegate/openplanr.skill.json",
-          "digest": "sha256:b966f9e694e90d31202d9814290ab0d97efe6c0cafe495a4809230d5df3d6a8d"
+          "digest": "sha256:b0b534b3d6e13936892d1fd2e013235d4365779caea3f517ceba4807c5ff313b"
         },
         {
           "path": "skills/delegate/agents/openai.yaml",
@@ -342,19 +342,19 @@
         },
         {
           "path": "skills/delegate/references/openplanr-cli.md",
-          "digest": "sha256:71a49a5f86526124fd901c74677b0c0f5526fbaf92b6ff1c67a16b1d9002027f"
+          "digest": "sha256:5abd23a92bf9142d4d0b4ee3b165a22d1374b70ccda0ce1b7a0c0aa65aa3bc67"
         },
         {
           "path": "skills/delegate/references/operator-guide.md",
-          "digest": "sha256:52bcd96b681968b1dc790c06b40ab0b134e22b4aac6e7cddacd9a3eef255e5f7"
+          "digest": "sha256:690271e33bc02a3a5e0acd6c7c9812141cceb74f17f0ac234873cd5f3e0f9d41"
         },
         {
           "path": "skills/delegate/references/run-handoff.md",
-          "digest": "sha256:f4cb980e48c82e32e6669be224ca3ac51a8071d72e05f48c010f83abc73aaf66"
+          "digest": "sha256:249103cb1b60038053d65d6ef9776914cdfdc815154cf04fb479d8976aa77197"
         },
         {
           "path": "skills/delegate/references/worktree-custody.md",
-          "digest": "sha256:3b2cef2df3dd7586b755902795541176e338e64ea2b5ca0aba02731fe12d6687"
+          "digest": "sha256:1f5e97d937af57fb970cb9ebcb8eb12744c2869ef0f82f6b3110eb5c6502c090"
         }
       ]
     },
@@ -888,7 +888,7 @@
       "assets": [
         {
           "path": "skills/ship/SKILL.md",
-          "digest": "sha256:f351cc3c9ddd6326915b97521580d4649de7d405d7e0f4e79f63424ace27c854"
+          "digest": "sha256:88cfb5a9a6310e87806f648de8063373d0c51ba2f3ff117dd1dcd4d24f5e9a29"
         },
         {
           "path": "skills/ship/openplanr.skill.json",

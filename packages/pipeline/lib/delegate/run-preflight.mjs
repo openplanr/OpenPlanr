@@ -191,7 +191,7 @@ export async function eligible(record, { runDirectory, profileDirectory, env, si
     if (error?.code === 'E_DESTINATION_CHANGED') {
       throw new DelegateRunError(
         'E_DELEGATE_DESTINATION_CHANGED',
-        'Effective destination changed; inspect routing and prepare a new preview. The prepared run and any recorded session remain retained.',
+        'Effective destination changed. Ask the user to check the routing, then prepare a new preview. The prepared run and any recorded session remain retained.',
         record.runId,
         details,
       );
@@ -290,6 +290,7 @@ function profileChanges(record, prepared) {
     ['profile', record.profileName, current.name],
     ['engine', record.backend, current.kind],
     ['destination', record.destination, prepared.destination],
+    ['environment', record.environment ?? prepared.environment, prepared.environment],
     ...(previous
       ? [
           ['model', previous.argv?.[1] ?? null, current.argv?.[1] ?? null],
@@ -342,7 +343,9 @@ export async function contextCapacity(record, prepared, env) {
         }
       : {}),
   };
-  if (prepared.destination.class !== 'local' || prepared.profile.argv.length !== 2)
+  // A run put up for approval asks the model server only after the yes.
+  const unasked = record.checks && record.status === 'preparing';
+  if (unasked || prepared.destination.class !== 'local' || prepared.profile.argv.length !== 2)
     return { state: 'unverified', ...metrics, modelContextTokens: null };
   const backend = await inspectEnrolledBackend(prepared.profile, {
     env,

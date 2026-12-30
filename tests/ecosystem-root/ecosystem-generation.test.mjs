@@ -149,7 +149,7 @@ test('catalog, schema, role, skill, and adapter membership is exact', () => {
   );
 });
 
-test('the local marketplace points at one registry-complete Claude package with nine agents', () => {
+test('the local marketplace points at one registry-complete Claude package with ten agents', () => {
   const plugin = json('.claude-plugin/plugin.json');
   const marketplace = json('.claude-plugin/marketplace.json');
   assert.equal(marketplace.plugins.length, 1);
@@ -171,7 +171,7 @@ test('the local marketplace points at one registry-complete Claude package with 
     readdirSync(resolve(root, 'dist/plugins/claude/openplanr/agents'), {
       withFileTypes: true,
     }).filter((entry) => entry.isFile() && entry.name.endsWith('.md')).length,
-    9,
+    10,
   );
 });
 

@@ -27,6 +27,7 @@ Successful native integration removes only the owned worktree by checking its
 ownership token and Git registration, then deletes its run branch. Retention can be requested before dispatch.
 Failures/interruption retain custody. The private run keeps context, accepted patch,
 verification evidence, report and exact native session reference after cleanup.
-Old runs continue through the runtime copy that prepared them; never broaden their
-policy or migrate their records automatically. Runs prepared before the run branch use
+Old runs use the runtime copy that prepared them, except that a Codex or Cursor run without
+a recorded sandbox cannot start or continue; never broaden their policy or migrate their
+records automatically. Runs prepared before the run branch use
 detached worktrees and their own integration.

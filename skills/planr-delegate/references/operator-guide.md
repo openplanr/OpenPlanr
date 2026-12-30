@@ -105,7 +105,7 @@ The profile's explicit model stays pinned; an empty model selection preserves th
 native default/automatic routing. Observed models are reported when events expose them.
 
 Existing v1 profile files remain unchanged. They can supply an explicit selection
-for a new native v2 run; retained runs keep their original runtime copy and policy. Saving over a legacy native profile is refused; use a new optional name.
+for a new native v2 run; retained runs keep their original runtime copy, but Codex and Cursor runs also need a recorded sandbox to start or continue. Saving over a legacy native profile is refused; use a new optional name.
 Experimental generic adapters retain their versioned enrollment/protocol.
 
 Local server/model probes are diagnostic and send no task content and no
@@ -122,16 +122,20 @@ a GGUF filename or display label is not automatically its request ID. Apply an
 explicit model override only to this run through the existing native options;
 rewrite or enroll a saved profile only when the user requests it.
 
-When the CLI's own settings choose no permission mode, dispatch and resume start
-Claude Code with `--permission-mode acceptEdits` and Codex with `--sandbox
-workspace-write`, so a stock install can edit files in its worktree. In
-`acceptEdits`, Claude also runs `mkdir`, `touch`, `rm`, `rmdir`, `mv`, `cp` and `sed`
-without asking, for paths in the worktree and the added context directory. A
-permission or sandbox mode the user configured for that engine, including a project
-one, always wins; the CLI detects it from the engine's settings and rechecks it on each
-`resume`. System or device-managed policies are not detected. Cursor runs with
-`--trust`. Other shell commands still follow the CLI's allowlist and approval
-settings, and no bypass flag is passed.
+Codex always runs with `--sandbox workspace-write` and Cursor with `--sandbox enabled
+--trust`, on dispatch and on each resume, whatever the user's or the project's settings
+say. The CLI reads those settings before every start. It stops, names the refused setting
+and starts nothing when one may be stricter (a read-only sandbox, an own Codex permission
+profile), when Cursor's approval mode is not its allowlist, or when a file cannot be read.
+A Codex or Cursor run prepared before this rule cannot start or continue.
+
+When Claude Code's own settings choose no permission mode, it starts with
+`--permission-mode acceptEdits`, so a stock install can edit files in its worktree. It
+then also runs `mkdir`, `touch`, `rm`, `rmdir`, `mv`, `cp` and `sed` without asking, for
+paths in the worktree and the added context directory. A mode the user or the project
+configured for Claude Code wins and is read again on each `resume`. System or
+device-managed policies are not detected for any engine. Other shell commands still
+follow each CLI's allowlist and approval settings, and no bypass flag is passed.
 
 If the CLI still denies an action, delegation
 reports attention rather than widening access. Resolve access in that CLI’s own configuration or explicitly authorized exact-session invocation, then continue the recorded session. Model summaries are never sufficient evidence of implementation.
@@ -160,5 +164,5 @@ scan unrelated native transcripts.
 It closes the private record and removes only an owned, unchanged worktree. Active
 processes, retained sessions, setup/verification work, changed custody and unknown
 or modified files require inspection and remain retained. Repeating a successful
-abandon is safe. Existing runs continue through the runtime copy that prepared them;
-a CLI upgrade never replaces it.
+abandon is safe. Existing runs use the runtime copy that prepared them, and a CLI upgrade
+never replaces it.

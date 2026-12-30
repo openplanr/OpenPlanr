@@ -5,7 +5,10 @@ import { delimiter, isAbsolute, join, resolve } from 'node:path';
 import { invokeProcess } from './adapters/generic.mjs';
 import { buildContextCapsule, previewContextCapsule, writeContextCapsule } from './context.mjs';
 import { createWorktreeCustody } from './custody.mjs';
+import { uncommittedFiles } from './handoff.mjs';
 import { snapshotHelper } from './helper-snapshot.mjs';
+import { resolveSelectedChecks } from './integration-checks.mjs';
+import { approvalText } from './presentation.mjs';
 import { prepareProfile, saveEngineChoice } from './profiles.mjs';
 import {
   blocked,
@@ -33,7 +36,7 @@ async function optionalFile(path) {
   }
 }
 
-async function inspectWorktreeDependencies(worktreePath) {
+async function inspectWorktreeDependencies(worktreePath, approved) {
   const manifest = await optionalFile(join(worktreePath, 'package.json'));
   if (!manifest?.isFile()) return { state: 'not-applicable' };
   const lock = [];
@@ -53,7 +56,9 @@ async function inspectWorktreeDependencies(worktreePath) {
       ? modules.isDirectory() && !modules.isSymbolicLink()
         ? undefined
         : 'Inspect and remove the unsafe worktree dependency path before dispatch; do not link the source checkout node_modules.'
-      : 'If tests require dependencies, install them inside the detached worktree with its lockfile before dispatch; do not link the source checkout node_modules.',
+      : approved
+        ? 'If tests require dependencies, `preparation` has to install them after the user approves it; do not link the source checkout node_modules.'
+        : 'If tests require dependencies, install them inside the detached worktree with its lockfile before dispatch; do not link the source checkout node_modules.',
   };
 }
 
@@ -152,6 +157,8 @@ export async function prepareDelegateRun({
   model,
   configDir,
   retainWorktree = false,
+  checks,
+  preparation,
   profileDirectory,
   runDirectory = defaultRunDirectory(),
   worktreeParent,
@@ -171,6 +178,14 @@ export async function prepareDelegateRun({
       null,
       host,
     );
+  if (preparation !== undefined && checks === undefined)
+    throw new DelegateRunError('E_DELEGATE_INPUT', 'Setup in `preparation` needs `checks` too.');
+  // Checks at preparation put the whole run up for one approval, so they are fixed here.
+  const approved = checks === undefined ? null : { checks, preparation: preparation ?? [] };
+  const commands = {
+    checks: await resolveSelectedChecks(root, approved?.checks),
+    preparation: await resolveSelectedChecks(root, approved?.preparation),
+  };
   const requestedDirectory = resolve(runDirectory);
   await mkdir(requestedDirectory, { recursive: true, mode: 0o700 });
   const privateDirectory = await realpath(requestedDirectory);
@@ -197,7 +212,7 @@ export async function prepareDelegateRun({
     repositoryRoot: root,
     taskSelector,
     request,
-    selectedFiles,
+    selectedFiles: approved ? [...selectedFiles, ...(selectedPaths ?? [])] : selectedFiles,
     optionalFiles,
     readOnlyRepositories,
     credentialResolutions,
@@ -210,7 +225,9 @@ export async function prepareDelegateRun({
     {
       runId,
       nativeSelection: prepared.profile.kind !== 'generic' ? prepared.profile : null,
-      retainWorktree,
+      retainWorktree: retainWorktree || Boolean(approved),
+      ...(approved && { ...approved, environment: prepared.environment }),
+      ...(prepared.commandLine ? { sandbox: prepared.executionPolicy.permissions } : {}),
       status: 'preparing',
       createdAt: new Date(preparationStartedAt).toISOString(),
       mode: capsule.mode,
@@ -315,7 +332,7 @@ export async function prepareDelegateRun({
     ) {
       throw new DelegateRunError(
         'E_DELEGATE_DESTINATION_CHANGED',
-        'Native routing differs in the owned worktree. Inspect its configuration and prepare a new preview.',
+        'Native routing differs in the owned worktree. Ask the user to check its configuration, then prepare a new preview.',
         runId,
       );
     }
@@ -330,19 +347,20 @@ export async function prepareDelegateRun({
       },
       { directory: privateDirectory },
     );
-    const worktreeDependencies = await inspectWorktreeDependencies(custody.worktreePath);
+    const worktreeDependencies = await inspectWorktreeDependencies(custody.worktreePath, approved);
     if (worktreeDependencies.state === 'unsafe-link-or-path')
       throw new DelegateRunError(
         'E_DELEGATE_DEPENDENCIES',
         'Worktree dependency path is not a private real directory.',
         runId,
       );
-    await saveEngineChoice(worktreeProfile.profile.kind, {
-      directory: profileDirectory,
-      ...(typeof profile === 'string' ? { profile } : {}),
-      model: worktreeProfile.profile.argv[1],
-      configDir: worktreeProfile.profile.configDir,
-    });
+    if (!approved)
+      await saveEngineChoice(worktreeProfile.profile.kind, {
+        directory: profileDirectory,
+        ...(typeof profile === 'string' ? { profile } : {}),
+        model: worktreeProfile.profile.argv[1],
+        configDir: worktreeProfile.profile.configDir,
+      });
     const ready = await updateRunRecord(
       runId,
       {
@@ -380,7 +398,20 @@ export async function prepareDelegateRun({
       preparationTiming: ready.preparationTiming,
       helper,
     };
-    return { runId, preview, record: ready };
+    const command =
+      approved && (await worktreeProfile.commandLine?.(custody.worktreePath, capsulePath));
+    const approval = command
+      ? approvalText({
+          commands,
+          capsule,
+          custody,
+          preview,
+          command,
+          agent: worktreeProfile,
+          files: await uncommittedFiles(custody, integrationScopePaths ?? []),
+        })
+      : null;
+    return { runId, preview, record: ready, approval };
   } catch (error) {
     const destinationChanged = ['E_DESTINATION_CHANGED', 'E_DELEGATE_DESTINATION_CHANGED'].includes(
       error?.code,

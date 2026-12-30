@@ -51,9 +51,21 @@ The same skills ship for Codex and Cursor through the `openplanr` package.
 - While a local design studio page for a shared design is visible, it asks the CLI to sync the
   review every 15 seconds. This pulls published team feedback and finishes delivering
   previously queued review metadata; it never publishes local design changes.
-- When you ask `delegate` to run another coding agent, that agent's own CLI runs with its normal
-  sign-in, model routing, and trusted hooks or plugins. Saved profiles, sign-in checks and
-  local model checks run in the `openplanr` CLI.
+- `delegate` starts no agent before you say yes, and it starts no second Claude Code.
+  - For Claude, it starts one helper agent inside your session, in a Git worktree of your
+    project. The helper has Read, Glob, Grep, Edit and Write and no shell. Your own permission
+    settings apply: depending on them, it may edit without asking and may also write outside the
+    project.
+  - For Codex or Cursor, it uses the `openplanr` CLI, their own command line on your computer and
+    your normal sign-in there. Before you say yes, the CLI reads their help, your sign-in state and
+    their settings, and prepares a separate worktree. Codex always runs in its workspace-write
+    sandbox and Cursor with its sandbox enabled. A stricter setting, or one that cannot be read,
+    stops the run.
+  - They edit files and run commands without asking each time. The approval text shows the exact
+    command and what the sandbox does not hold, such as your own and the project's hooks, plugins
+    and MCP servers.
+  - Saved profiles and local models are not part of this plugin. Run `openplanr delegate --help`
+    in a terminal to find them.
 - Only when you ask:
   - `sync`, `sprint` and `status` reach GitHub and Linear through your coding agent's own
     GitHub or Linear connection.

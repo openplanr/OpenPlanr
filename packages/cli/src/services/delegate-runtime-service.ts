@@ -3,7 +3,7 @@ import { pathToFileURL } from 'node:url';
 import { resolvePipelinePackage } from './pipeline-package-service.js';
 
 /** The `openplanr delegate` JSON contract; `scripts/skills/skill-cli-contracts.json` records its first CLI version. */
-export const DELEGATE_CONTRACT = 1;
+export const DELEGATE_CONTRACT = 2;
 
 export const DELEGATE_RUN_ACTIONS = [
   'probe',
@@ -87,7 +87,7 @@ function exportedFunction(module: unknown, name: string, file: string) {
     throw new DelegateCommandError(
       'E_DELEGATE_RUNTIME_INCOMPATIBLE',
       `The installed workflow package's ${file} does not export ${name}.`,
-      { recovery: 'Reinstall openplanr so its workflow package matches this CLI.' },
+      { recovery: 'Ask the user to reinstall openplanr so its workflow package matches this CLI.' },
     );
   return value;
 }
@@ -99,7 +99,7 @@ export async function loadDelegateRuntime(): Promise<DelegateRuntime> {
     throw new DelegateCommandError(
       'E_DELEGATE_RUNTIME_MISSING',
       'Delegation needs the OpenPlanr workflow package, which is not installed.',
-      { recovery: 'Reinstall openplanr without --omit=optional.' },
+      { recovery: 'Ask the user to reinstall openplanr without --omit=optional.' },
     );
   const root = path.join(pipeline.root, 'lib', 'delegate');
   const [runner, integration] = await Promise.all([
@@ -137,8 +137,10 @@ const RECOVERY: Readonly<Record<string, string>> = {
   E_DELEGATE_SCOPE: 'List literal path prefixes in scopePaths, such as "src/app".',
   E_CAPSULE_SECRET:
     "Show the masked findings. Resolve one only after the user confirms it is not a credential, by preparing again with credentialResolutions naming the finding's id and contentDigest.",
-  E_DESTINATION_CHANGED: 'Inspect the new destination, then preview and enroll the profile again.',
-  E_DESTINATION_UNKNOWN: 'Inspect the named configuration source, then prepare a fresh preview.',
+  E_DESTINATION_CHANGED:
+    'Ask the user to check the new destination, then prepare again; a saved profile first needs a new preview and enrollment.',
+  E_DESTINATION_UNKNOWN:
+    'Ask the user to check the named configuration source, then prepare a fresh preview.',
   E_DELEGATE_HELPER_DRIFT:
     "The run's pinned copy changed after preparation; inspect it with status and prepare a new run.",
   E_RUN_NOT_FOUND: 'Use the runId that prepare returned, or prepare a new run.',
@@ -147,10 +149,18 @@ const RECOVERY: Readonly<Record<string, string>> = {
   E_RUN_LOCKED: 'Another delegate action holds this run; wait for it, then retry.',
 };
 
-function recoveryFor(code: string, details: unknown): string {
+function recoveryFor(
+  action: DelegateAction,
+  code: string,
+  details: unknown,
+  runId?: string,
+): string {
   if (isRecord(details) && typeof details.nextAction === 'string') return details.nextAction;
   return (
     RECOVERY[code] ??
+    (action === 'prepare' && !runId
+      ? 'Correct the input and run `prepare` again. A setting that `problem` names is for the user to change.'
+      : undefined) ??
     'Run `openplanr delegate status --run <runId> --json` to inspect the run, then retry the action.'
   );
 }
@@ -191,7 +201,7 @@ function defaultNext(action: DelegateAction, result: Record<string, unknown>): s
 export function delegateNext(action: DelegateAction, result: Record<string, unknown>): string {
   const presentation = isRecord(result.presentation) ? result.presentation : {};
   const readiness = isRecord(result.readiness) ? result.readiness : {};
-  if (action === 'prepare') return defaultNext(action, result);
+  if (action === 'prepare') return stringField(result, 'nextAction') ?? defaultNext(action, result);
   return (
     stringField(result, 'nextAction') ??
     stringField(presentation, 'nextAction') ??
@@ -210,7 +220,7 @@ function failureEnvelope(
     contract: DELEGATE_CONTRACT,
     code: failure.code,
     problem: failure.message,
-    recovery: failure.recovery ?? recoveryFor(failure.code, failure.details),
+    recovery: failure.recovery ?? recoveryFor(action, failure.code, failure.details, failure.runId),
     ...(failure.runId ? { runId: failure.runId } : {}),
     ...(failure.details !== undefined ? { details: failure.details } : {}),
   };

@@ -9,6 +9,7 @@ import {
 } from 'node:fs';
 import { basename, extname, join, resolve } from 'node:path';
 import { TextDecoder } from 'node:util';
+import { agentLaunchFindings } from './agent-launch-policy.mjs';
 
 export const PLUGIN_CHECKLIST_URL = 'https://claude.com/docs/plugins/pre-submission-checklist';
 export const PLUGIN_ARTIFACT_LIMITS = Object.freeze({
@@ -707,6 +708,13 @@ export function inspectHostBundle(entries, { host } = {}) {
       fail('pre-approved-tools', path, 'allowed-tools frontmatter makes the plugin privileged.');
     if (/^hooks\s*:/mu.test(frontmatter(text) ?? ''))
       fail('privileged-frontmatter', path, 'hooks frontmatter makes the plugin privileged.');
+    if (host === 'claude')
+      for (const { code, reason } of agentLaunchFindings({
+        path,
+        text,
+        frontmatter: frontmatter(text),
+      }))
+        fail(code, path, reason);
     if (host === 'claude' && path === '.claude-plugin/plugin.json') {
       let manifest;
       try {

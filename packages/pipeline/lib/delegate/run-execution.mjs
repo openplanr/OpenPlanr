@@ -25,7 +25,7 @@ import {
 
 const SAFE_ADAPTER_DIAGNOSTICS = Object.freeze({
   E_DESTINATION_UNKNOWN:
-    'Native routing could not be confirmed. Inspect the displayed sources and prepare a fresh preview before dispatch.',
+    'Native routing could not be confirmed. Ask the user to check the displayed sources, then prepare a fresh preview before dispatch.',
   E_DESTINATION_CHANGED:
     'Native routing changed. Compare the displayed destinations and prepare a fresh preview before dispatch.',
   E_ADAPTER_BACKEND_UNAVAILABLE:
@@ -40,19 +40,19 @@ const SAFE_ADAPTER_DIAGNOSTICS = Object.freeze({
   E_ADAPTER_OUTPUT_LIMIT:
     'Adapter output exceeded its private size limit; inspect the retained worktree.',
   E_ADAPTER_PROCESS_IDENTITY:
-    'Process identity inspection is unavailable. Restore normal host process inspection before retrying; native permissions were not changed.',
+    'Process identity inspection is unavailable. Ask the user to restore normal host process inspection before a retry; native permissions were not changed.',
   E_ADAPTER_PERMISSION:
-    'Native permission needs attention. Resolve it in the native configuration, then continue this exact session; permissions are never bypassed automatically.',
+    'The agent was refused a command or a file. Tell the user and stop: only the user may change a setting.',
   E_ADAPTER_RESULT:
     'Native execution ended without terminal evidence; inspect the exact session and retained worktree.',
   E_ADAPTER_MODEL_TEMPLATE:
-    'The local backend rejected its chat template. Fix the backend configuration and continue the same session; OpenPlanr does not rewrite messages or templates.',
+    'The local backend rejected its chat template. Ask the user to fix the backend configuration before this session continues; OpenPlanr does not rewrite messages or templates.',
   E_ADAPTER_AUTHENTICATION:
-    'The native CLI reported an authentication failure. Confirm the displayed destination and selected configuration before signing in or continuing this exact session.',
+    'The native CLI reported an authentication failure. Ask the user to check the displayed destination and to sign in before this exact session continues.',
   E_ADAPTER_QUOTA:
     'The native provider reported a quota or rate limit. Retry this exact session when capacity is available.',
   E_ADAPTER_MODEL_UNAVAILABLE:
-    'The explicitly selected model is unavailable. Make it available before continuing; no fallback was selected.',
+    'The explicitly selected model is unavailable. Ask the user to make it available before the run continues; no fallback was selected.',
 });
 
 const STRUCTURED_RESULT_INSTRUCTIONS = [
@@ -126,6 +126,9 @@ async function boundedCall(call, { signal, timeoutMs, onActivity }) {
 }
 
 function executionDiagnostic(error) {
+  // Adapters build this message from fixed text and the one refused value.
+  if (error instanceof AdapterError && error.code === 'E_ADAPTER_SANDBOX')
+    return { code: error.code, message: error.message };
   if (
     (error instanceof DelegateRunError && error.code === 'E_DELEGATE_TIMEOUT') ||
     (error instanceof AdapterError && error.code === 'E_ADAPTER_TIMEOUT')
@@ -171,8 +174,10 @@ function eligibilityDiagnostic(error, record) {
     return {
       code: error.code,
       message:
-        SAFE_ADAPTER_DIAGNOSTICS[error.code] ??
-        'The selected native configuration or routing could not be verified. Inspect the displayed sources and prepared selection before retrying.',
+        (error.code === 'E_ADAPTER_SANDBOX'
+          ? error.message
+          : SAFE_ADAPTER_DIAGNOSTICS[error.code]) ??
+        'The selected native configuration or routing could not be verified. Ask the user to check the displayed sources and prepared selection before a retry.',
       details: safeAdapterDetails(error.details, record.destination),
     };
   }

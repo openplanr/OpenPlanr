@@ -1,5 +1,5 @@
 import { realpath } from 'node:fs/promises';
-import { resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import { capsuleDirectory } from './capsule.mjs';
 import { AdapterError, invokeProcess, parseJson } from './generic.mjs';
 import { cursorIdentity } from './identity.mjs';
@@ -7,12 +7,61 @@ import {
   createNativeProgress,
   knownDestination,
   NATIVE_CAPABILITIES,
-  NATIVE_EXECUTION_POLICY,
   nativeFailure,
   nativeTurn,
+  readSandboxSettings,
+  refuseSandboxSetting,
+  sandboxedExecutionPolicy,
 } from './native.mjs';
 
-export const CURSOR_EXECUTION_POLICY = NATIVE_EXECUTION_POLICY;
+export const CURSOR_EXECUTION_POLICY = sandboxedExecutionPolicy('sandbox enabled');
+const UNASKED_SANDBOX_POLICY = Object.freeze({
+  ...CURSOR_EXECUTION_POLICY,
+  extensions: `Your or the project's Cursor sandbox file asks for no sandbox, and this command turns it on. ${CURSOR_EXECUTION_POLICY.extensions}`,
+});
+
+/** Refuses settings that may beat or tighten the sandbox; tells whether a sandbox file asks for none. */
+export async function requireCursorSandbox(env, cwd) {
+  const home = join(env.HOME ?? '', '.cursor');
+  const config =
+    env.CURSOR_CONFIG_DIR || (env.XDG_CONFIG_HOME ? join(env.XDG_CONFIG_HOME, 'cursor') : home);
+  const project = cwd && join(cwd, '.cursor', 'sandbox.json');
+  const sandboxTypes = ['workspace_readwrite', 'insecure_none'];
+  const parse = (text) => {
+    const value = JSON.parse(text);
+    if (value?.constructor !== Object) throw new Error('not an object');
+    return value;
+  };
+  let none = false;
+  for (const [label, path, name, accepted] of [
+    ['Your Cursor configuration', join(config, 'cli-config.json'), 'approvalMode', ['allowlist']],
+    ['Your Cursor sandbox file', join(home, 'sandbox.json'), 'type', sandboxTypes],
+    ["The project's Cursor sandbox file", project, 'type', sandboxTypes],
+  ].filter(([, path]) => path)) {
+    const value = (await readSandboxSettings(label, path, parse))?.[name];
+    if (value !== undefined && !accepted.includes(value))
+      refuseSandboxSetting(label, name, value, `"${accepted[0]}"`);
+    none ||= value === 'insecure_none';
+  }
+  return none;
+}
+
+function commandArguments({ profile, cwd, directory, sessionId }) {
+  return [
+    ...(profile.argv.length ? ['--model', profile.argv[1]] : []),
+    '--print',
+    '--output-format',
+    'stream-json',
+    '--trust',
+    '--sandbox',
+    'enabled',
+    '--workspace',
+    cwd,
+    '--add-dir',
+    directory,
+    ...(sessionId ? ['--resume', sessionId] : []),
+  ];
+}
 
 function executionConfiguration(env) {
   return { destination: knownDestination(env.CURSOR_API_ENDPOINT) };
@@ -153,18 +202,7 @@ async function execute({
   const observer = streamObserver(cwd, sessionId, onSessionId, onActivity, directory);
   const { exitCode, output } = await invokeProcess(
     profile.executable,
-    [
-      ...(profile.argv.length ? ['--model', profile.argv[1]] : []),
-      '--print',
-      '--output-format',
-      'stream-json',
-      '--trust',
-      '--workspace',
-      cwd,
-      '--add-dir',
-      directory,
-      ...(sessionId ? ['--resume', sessionId] : []),
-    ],
+    commandArguments({ profile, cwd, directory, sessionId }),
     {
       cwd,
       env,
@@ -183,6 +221,7 @@ async function execute({
 
 export const cursorAdapter = Object.freeze({
   kind: 'cursor',
+  commandArguments,
   async probe({ profile, cwd, env, signal, timeoutMs }) {
     const { destination } = executionConfiguration(env);
     const options = {
@@ -194,14 +233,16 @@ export const cursorAdapter = Object.freeze({
     };
     const help = await invokeProcess(profile.executable, ['--help'], options);
     if (
+      !help.includes('--sandbox') ||
       !['--print', '--output-format', 'stream-json', '--resume', '--workspace', '--add-dir'].every(
         (flag) => help.includes(flag),
       )
     )
       throw new AdapterError(
         'E_ADAPTER_INCOMPATIBLE',
-        'Cursor CLI lacks structured print, exact resume or capsule access; update the native agent CLI.',
+        'Cursor CLI lacks structured print, exact resume, capsule access or its sandbox. Ask the user to update it.',
       );
+    const none = await requireCursorSandbox(env, cwd);
     const output = await invokeProcess(profile.executable, ['status', '--format', 'json'], {
       ...options,
       maxOutputBytes: 16 * 1024,
@@ -210,13 +251,13 @@ export const cursorAdapter = Object.freeze({
     if (auth.isAuthenticated !== true)
       throw new AdapterError(
         'E_ADAPTER_AUTHENTICATION',
-        'Run agent login in your normal terminal, then preview the same Cursor profile again.',
+        'Cursor is signed out. Ask the user to run `agent login` in a terminal, then try again.',
       );
     return {
       capabilities: NATIVE_CAPABILITIES,
       destination,
       identity: cursorIdentity(auth),
-      executionPolicy: CURSOR_EXECUTION_POLICY,
+      executionPolicy: none ? UNASKED_SANDBOX_POLICY : CURSOR_EXECUTION_POLICY,
     };
   },
   run: execute,

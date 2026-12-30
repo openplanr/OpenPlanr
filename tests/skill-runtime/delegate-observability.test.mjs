@@ -262,7 +262,7 @@ async function syntheticAdapter(t, engine, mode) {
   await writeFile(
     executable,
     `#!${process.execPath}
-if(process.argv.includes('--help')) { if(require('node:fs').existsSync(require('node:path').join(process.env.HOME,'probe-failure'))) { console.log('Not logged in sk-'+ 'xY'.repeat(15)); process.exit(1); } console.log('--print --output-format stream-json --resume --session-id --add-dir --json resume'); process.exit(0); }
+if(process.argv.includes('--help')) { if(require('node:fs').existsSync(require('node:path').join(process.env.HOME,'probe-failure'))) { console.log('Not logged in sk-'+ 'xY'.repeat(15)); process.exit(1); } console.log('--print --output-format stream-json --resume --session-id --add-dir --json resume --sandbox'); process.exit(0); }
 const emit = event => console.log(JSON.stringify(event));
 process.stdin.resume(); process.stdin.on('end', () => {
 const engine = ${JSON.stringify(engine)}, mode = ${JSON.stringify(mode)};

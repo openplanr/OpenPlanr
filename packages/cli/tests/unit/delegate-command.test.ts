@@ -46,7 +46,7 @@ describe('openplanr delegate', () => {
       expect(envelope).toMatchObject({
         ok: true,
         action: 'probe',
-        contract: 1,
+        contract: 2,
         result: { localExecutable: true, profiles: [] },
       });
       expect(envelope).not.toHaveProperty('contractVersion');
@@ -161,6 +161,18 @@ describe('delegate runtime envelope', () => {
     });
   });
 
+  it.each([
+    ['E_DESTINATION_CHANGED', 'Ask the user to check the new destination'],
+    ['E_DESTINATION_UNKNOWN', 'Ask the user to check the named configuration source'],
+  ])('leaves the settings behind %s to the user', async (code, sentence) => {
+    const runtime = {
+      ...failing(new Error('blocked')),
+      failure: () => ({ code, message: 'Routing.' }),
+    };
+    const envelope = await runDelegateAction('prepare', {}, { runtime });
+    expect(envelope).toMatchObject({ ok: false, recovery: expect.stringContaining(sentence) });
+  });
+
   it('names the recovery for a missing run store', async () => {
     const runtime = {
       ...failing(new Error('blocked')),
@@ -200,6 +212,7 @@ describe('delegate runtime envelope', () => {
     expect(delegateNext('status', { nextAction: 'Answer the question and resume.' })).toBe(
       'Answer the question and resume.',
     );
+    expect(delegateNext('prepare', { nextAction: 'Show it.' })).toBe('Show it.');
     expect(delegateNext('prepare', { runId: 'run-1' })).toContain(
       'openplanr delegate dispatch --run run-1 --json',
     );

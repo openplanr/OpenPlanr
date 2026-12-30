@@ -7,7 +7,8 @@ import { integrateBranchDelta, recoverBranchApply, reviewBranchDelta } from './h
 import { verifiedHelper } from './helper-snapshot.mjs';
 import { resolveSelectedChecks } from './integration-checks.mjs';
 import { covers, git, IntegrationError } from './integration-files.mjs';
-import { implementationReport, reviewPresentation } from './presentation.mjs';
+import { approvedRunNext, implementationReport, reviewPresentation } from './presentation.mjs';
+import { requireApprovedInputs } from './run-contract.mjs';
 import { cleanupAcceptedWorktree, recoverOwnedProcesses } from './run-lifecycle.mjs';
 import { readDelegateCustody, validateDelegateCapsule } from './run-preflight.mjs';
 import {
@@ -61,6 +62,7 @@ export async function delegateIntegrationCommand(action, input = {}) {
     throw new IntegrationError('E_INTEGRATION_COMMAND', 'Unknown integration action.');
   }
   const record = await readRunRecord(input.runId, { directory: input.runDirectory });
+  if (record.checks) requireApprovedInputs(`integrate ${action}`, input);
   const pinned = await verifiedHelper(record);
   if (pinned && resolve(fileURLToPath(import.meta.url)) !== pinned.integrationPath) {
     const module = await import(pathToFileURL(pinned.integrationPath).href);
@@ -234,8 +236,23 @@ async function integrationCommandLocked(action, input, record) {
         ? { diff: { cwd: custody.worktreePath, base: observed.base, tip: observed.tip } }
         : {}),
     };
-    return { ...review, presentation: reviewPresentation(review) };
+    return {
+      ...review,
+      presentation: reviewPresentation(review),
+      ...(record.checks ? { nextAction: approvedRunNext(record, { review }) } : {}),
+    };
   }
+  if (record.checks && input.reviewedTip === undefined)
+    throw new IntegrationError(
+      'E_INTEGRATION_REVIEW_REQUIRED',
+      'Pass reviewedTip: the tip of the diff that was read and accepted.',
+    );
+  if (record.checks)
+    input = {
+      ...input,
+      checks: record.checks,
+      ...(record.checks.length ? {} : { reviewOnlyReason: 'Approved without tests.' }),
+    };
   if (!record.reviewedPatch?.digest)
     throw new IntegrationError(
       'E_INTEGRATION_REVIEW_REQUIRED',
@@ -247,6 +264,7 @@ async function integrationCommandLocked(action, input, record) {
       'The latest reviewed tip differs from the one accepted by the caller. Inspect the current review before applying.',
     );
   if (
+    !record.checks &&
     record.verification?.status === 'blocked' &&
     Array.isArray(input.checks) &&
     input.checks.length === 0
@@ -374,6 +392,12 @@ async function integrationCommandLocked(action, input, record) {
         message: 'Integration succeeded; owned worktree cleanup needs attention.',
       });
   }
+  if (record.checks)
+    output.nextAction =
+      approvedRunNext(await readRunRecord(record.runId, { directory: input.runDirectory }), {
+        review: { violations: output.violations },
+        problem: output.nextAction,
+      }) ?? output.nextAction;
   return {
     ...output,
     nativeWarnings: record.nativeWarnings ?? [],

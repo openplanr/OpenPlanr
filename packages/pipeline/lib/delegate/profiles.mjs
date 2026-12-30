@@ -15,6 +15,7 @@ import {
 } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { delimiter, dirname, isAbsolute, join } from 'node:path';
+import { capsuleDirectory } from './adapters/capsule.mjs';
 import { claudeAdapter } from './adapters/claude.mjs';
 import { codexAdapter } from './adapters/codex.mjs';
 import { cursorAdapter } from './adapters/cursor.mjs';
@@ -25,7 +26,7 @@ import {
   validateDestination,
 } from './adapters/generic.mjs';
 import { inspectLocalBackend, profileReadiness } from './backend-diagnostics.mjs';
-import { agentEnvironment, ENV_NAME } from './child-environment.mjs';
+import { agentEnvironment, ENV_NAME, steeringNames } from './child-environment.mjs';
 
 export { inspectLocalBackend, profileReadiness } from './backend-diagnostics.mjs';
 
@@ -177,8 +178,8 @@ function assertDestination(profile, found) {
       ? 'E_DESTINATION_UNKNOWN'
       : 'E_DESTINATION_CHANGED',
     found.destination.class === 'native-managed'
-      ? 'The declared destination cannot be confirmed from native routing. Inspect configuration before dispatch.'
-      : 'The declared destination differs from observed native routing. Inspect configuration before dispatch.',
+      ? 'The declared destination cannot be confirmed from native routing. Ask the user to check the configuration before dispatch.'
+      : 'The declared destination differs from observed native routing. Ask the user to check the configuration before dispatch.',
     {
       declaredDestination: declared,
       effectiveDestination: found.destination,
@@ -568,7 +569,7 @@ export async function prepareProfile(choice, options = {}) {
       throw new AdapterError(
         available.length ? 'E_ENGINE_AMBIGUOUS' : 'E_ENGINE_UNAVAILABLE',
         selected
-          ? 'The selected native CLI is unavailable. Install or select it explicitly.'
+          ? 'The selected agent is not installed. Ask the user to install it or to choose another agent.'
           : 'Select one installed native engine.',
         { engines: available.map((item) => item.kind) },
       );
@@ -649,9 +650,19 @@ export async function prepareProfile(choice, options = {}) {
   });
   return {
     profile,
+    environment: steeringNames(effectiveEnv),
     destination: found.destination,
     capabilities: found.capabilities,
     adapter,
+    ...(raw.commandArguments
+      ? {
+          commandLine: async (cwd, capsulePath) => {
+            const directory = await capsuleDirectory(capsulePath);
+            const args = raw.commandArguments({ profile, cwd, directory });
+            return { executable: profile.executable, args };
+          },
+        }
+      : {}),
     ...(found.executionPolicy ? { executionPolicy: found.executionPolicy } : {}),
     ...(found.routing ? { routing: found.routing } : {}),
     ...(found.identity ? { identity: found.identity } : {}),

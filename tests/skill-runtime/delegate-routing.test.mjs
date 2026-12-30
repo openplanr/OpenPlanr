@@ -3,6 +3,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import test from 'node:test';
 import { matchSkillRequest } from '../../packages/skill-runtime/src/matching/index.mjs';
+import { SKILL_CLI_CONTRACTS } from '../../scripts/skills/skill-cli.mjs';
 
 const root = resolve(import.meta.dirname, '..', '..');
 const read = (path) => readFileSync(resolve(root, path), 'utf8');
@@ -59,7 +60,9 @@ test('Claude and Codex installed routers and Ship expose only the opt-in handoff
     const base = `dist/plugins/${host}/openplanr/skills`;
     const router = read(`${base}/openplanr/SKILL.md`);
     const ship = read(`${base}/ship/SKILL.md`);
-    const delegate = read(`${base}/delegate/SKILL.md`);
+    // Claude Code has its own delegate text; the other hosts share this one.
+    const shared = 'dist/plugins/openai/openplanr/skills/delegate';
+    const delegate = read(`${shared}/SKILL.md`);
     assert.match(router, /Ask another coding agent to implement[^\n]*`planr-delegate`/u);
     assert.match(ship, /plain Ship never launches its helper/u);
     assert.match(delegate, /git worktree add -b planr-delegate\/<slug>/u);
@@ -74,14 +77,14 @@ test('Claude and Codex installed routers and Ship expose only the opt-in handoff
     );
     assert.match(delegate, /\| Not local \|[^\n]*`openplanr` is not on `PATH`/u);
     assert.match(delegate, /openplanr delegate probe --input - --json/u);
-    const references = readdirSync(resolve(root, base, 'delegate/references'));
+    const references = readdirSync(resolve(root, shared, 'references'));
     for (const path of ['SKILL.md', ...references.map((name) => `references/${name}`)])
       assert.doesNotMatch(
-        read(`${base}/delegate/${path}`),
+        read(`${shared}/${path}`),
         /CODEX_HOME|CLAUDE_CONFIG_DIR|auth status|login status|agent status|keychain|config\.toml|settings\.json|cli-config\.json|\.claude\/|\.codex\/|\.cursor\//u,
       );
     assert.match(
-      read(`${base}/delegate/references/native-commands.md`),
+      read(`${shared}/references/native-commands.md`),
       /ask the user before adding either flag/u,
     );
     assert.match(delegate, /openplanr delegate probe --json/u);
@@ -100,10 +103,78 @@ test('Claude and Codex installed routers and Ship expose only the opt-in handoff
       /environment-token/u,
     );
     assert.doesNotMatch(read(`${base}/browser-qa/SKILL.md`), /credentials cannot be\s+inferred/u);
-    const cli = read(`${base}/delegate/references/openplanr-cli.md`);
+    const cli = read(`${shared}/references/openplanr-cli.md`);
     assert.match(cli, /context inventory once before `dispatch`/u);
     assert.doesNotMatch(cli, /npx -y|npx openplanr/u);
   }
+});
+
+test('the Claude delegate text stays short, takes the CLI route and never launches by hand', () => {
+  const base = 'dist/plugins/claude/openplanr';
+  const skill = read(`${base}/skills/delegate/SKILL.md`);
+  const helper = read(`${base}/agents/planr-delegate-worker.md`);
+  assert.ok(`${skill}${helper}`.trimEnd().split('\n').length <= 80);
+  const [, minimum] = /or below (\d+\.\d+\.\d+), say/u.exec(skill);
+  assert.equal(minimum, SKILL_CLI_CONTRACTS.delegate.since);
+  const cli = skill.slice(skill.indexOf('## Codex or Cursor'), skill.indexOf('## Claude helper'));
+  assert.match(
+    cli,
+    /`result\.presentation\.approval` word for word, ask for approval and end your turn/u,
+  );
+  assert.match(cli, /follow `next` in each answer/u);
+  const rule =
+    /On every route, only a clear yes to the question you asked counts\. If the answer[^.]* unclear, start, apply\s+and remove nothing, and ask again\./u;
+  assert.match(skill.slice(0, skill.indexOf('## Codex or Cursor')), rule);
+  assert.match(cli, /`request` \(one text with the\s+goal,/u);
+  assert.match(cli, /show `problem` and `recovery`\. Correct your input or stop\./u);
+  assert.doesNotMatch(cli, /--sandbox|git (?:worktree|apply)|\bcodex exec\b/u);
+  assert.match(cli, /`checks` for the tests,\s+`\[\]` if there\s+are none/u);
+  const place =
+    /\*\*Before every start and every correction, also after a resumed session,\*\* run\s+`git rev-parse --show-toplevel`\. If it is not the worktree, call `EnterWorktree`/u;
+  assert.match(skill, place);
+  assert.match(skill, /without a name or `isolation`/u);
+  assert.match(
+    skill,
+    /may not be asked before the worker edits a file\. The worker may then also write/u,
+  );
+  assert.match(helper, /^tools: Read, Glob, Grep, Edit, Write$/mu);
+  assert.doesNotMatch(skill, /settings\.json|config\.toml|cli-config|login status|agent status/u);
+});
+
+test('sentences for failures that are hard to provoke leave the setting or the install to the user', () => {
+  const engine = 'packages/pipeline/lib/delegate';
+  for (const [path, sentences] of [
+    [
+      `${engine}/run-execution.mjs`,
+      [
+        'Ask the user to restore normal host process inspection',
+        'could not be confirmed. Ask the user to check the displayed sources',
+        'could not be verified. Ask the user to check the displayed sources',
+      ],
+    ],
+    [
+      `${engine}/profiles.mjs`,
+      ['differs from observed native routing. Ask the user to check the configuration'],
+    ],
+    [`${engine}/run-preparation.mjs`, ['Ask the user to check its configuration']],
+    [`${engine}/context.mjs`, ['only the user may put it in the native configuration']],
+    [
+      `${engine}/adapters/claude.mjs`,
+      [
+        'Ask the user to check the native configuration',
+        'ask the user to reconcile the conflicting sources',
+        'exact resume. Ask the user to update it.',
+      ],
+    ],
+    [
+      'packages/cli/src/services/delegate-runtime-service.ts',
+      [
+        'Ask the user to reinstall openplanr without --omit=optional.',
+        'Ask the user to reinstall openplanr so',
+      ],
+    ],
+  ])
+    for (const sentence of sentences) assert.ok(read(path).includes(sentence), sentence);
 });
 
 test('neither Ship nor delegate ships a runner script; delegate runs through the CLI', () => {

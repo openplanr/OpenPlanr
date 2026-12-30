@@ -4,6 +4,8 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import test from 'node:test';
+import { EXPECTED_ROLE_IDS } from '../../packages/skill-runtime/src/catalog.mjs';
+import { ROLE_AGENTS } from '../../scripts/skills/agent-launch-policy.mjs';
 import * as validation from '../../scripts/skills/plugin-artifact-validation.mjs';
 import {
   CLAUDE_PLUGIN_ICON,
@@ -259,6 +261,63 @@ test('shipped text names no share or Figma host and forwards no credential varia
     'Set `$AUTHOR` and `${TOKENIZER}` in the template.\n',
   ])
     assert.deepEqual(codes('skills/x/SKILL.md', text), [], text);
+});
+
+test('the Claude build names no way to start an agent outside the approved routes', () => {
+  const codes = (text, host = 'claude') =>
+    inspectHostBundle([{ path: 'skills/x/SKILL.md', bytes: Buffer.from(text), mode: 0o644 }], {
+      host,
+    }).findings.map(({ code }) => code);
+  for (const [code, text] of [
+    ['permission-bypass', 'tool --permission-mode acceptEdits'],
+    ['permission-bypass', 'tool --dangerously-skip-permissions'],
+    ['permission-bypass', 'codex -a never "x"'],
+    ['permission-bypass', '---\nname: x\npermissionMode: plan\n---'],
+    ['claude-process', 'claude --model x -p < <brief>'],
+    ['claude-process', '{"engine":"claude"}'],
+    ['direct-launch', 'codex -m x exec --sandbox workspace-write -'],
+    ['direct-launch', 'agent --trust --print "x"'],
+    ['direct-launch', 'codex \\\n  exec --json -'],
+    ['permission-bypass', 'agent --force "x"'],
+    ['permission-bypass', 'cursor-agent -f "x"'],
+    ['permission-bypass', 'agent \\\n  --force x'],
+    ['permission-bypass', 'agent --model x --trust "do it" --force'],
+    ['claude-process', 'claude \\\n  -p x'],
+    ['saved-profile', 'openplanr delegate probe --json'],
+  ]) {
+    assert.deepEqual(codes(`Run:\n\n${text}\n`), [code], text);
+    assert.deepEqual(codes(`Run:\n\n${text}\n`, 'codex'), [], text);
+  }
+  for (const text of [
+    'Run `openplanr delegate dispatch --input <file> --json`.\n',
+    'No second `claude` process replaces it. The agent makes a folder with `mkdir -p x`.\n',
+    'Pass `engine` (`codex` or `cursor`).\n',
+    'The agent never runs git push --force.\n',
+    'If the agent left a lock, remove it with rm -f lock.\n',
+    'The user agent string, tail -f log.\n',
+  ])
+    assert.deepEqual(codes(text), [], text);
+});
+
+test('an agent of the Claude build is a listed role or has only file tools', () => {
+  const codes = (name, tools, folder = 'agents') =>
+    inspectHostBundle(
+      [
+        {
+          path: `${folder}/${name}.md`,
+          bytes: Buffer.from(`---\nname: ${name}\n${tools}---\nBody.\n`),
+          mode: 0o644,
+        },
+      ],
+      { host: 'claude' },
+    ).findings.map(({ code }) => code);
+  assert.deepEqual([...ROLE_AGENTS].sort(), [...EXPECTED_ROLE_IDS].sort());
+  assert.deepEqual(codes('planr-backend', ''), []);
+  assert.deepEqual(codes('planr-delegate-worker', 'tools: Read, Glob, Grep, Edit, Write\n'), []);
+  for (const tools of ['', 'tools: Read, Bash\n', 'tools: "*"\n', 'tools: Read\ntools: Bash\n'])
+    assert.deepEqual(codes('planr-delegate-worker', tools), ['agent-tools'], tools);
+  assert.deepEqual(codes('planr-backend', '', 'agents/sub'), ['agent-tools']);
+  assert.deepEqual(codes('planr-backend', 'mcpServers: [x]\n'), ['agent-tools']);
 });
 
 test('each reintroduced offender under skills/ fails the boundary check on its own', (t) => {

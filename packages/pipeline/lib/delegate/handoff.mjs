@@ -79,7 +79,7 @@ const RUN_RECOVERY = {
   question:
     'The delegate is waiting for an answer: run resume with this runId and an answer, then review once it completes.',
   blocked:
-    'The delegate stopped for attention: inspect status, resolve the cause, run resume with this runId and an answer or correction, then review once it completes.',
+    'The delegate stopped for attention: show the user the cause that status names; once it is solved, run resume with this runId and an answer or correction, then review once it completes.',
   running: ACTIVE_RECOVERY,
   resuming: ACTIVE_RECOVERY,
   prepared: 'The run has not been dispatched: dispatch it, then review once it completes.',
@@ -289,6 +289,17 @@ async function statusPaths(root) {
     .split('\0')
     .filter(Boolean);
   return tokens.map((row) => ({ code: row.slice(0, 2), path: row.slice(3) }));
+}
+
+/** The user's uncommitted files: those copied into the run's base, and those in scope left out. */
+export async function uncommittedFiles({ repositoryRoot, worktreePath, initialHead, base }, scope) {
+  const compare = ['diff-tree', '-r', '-z', '--name-only', '--no-renames', initialHead, base];
+  const { stdout } = await git(worktreePath, compare);
+  const copied = stdout.toString('utf8').split('\0').filter(Boolean);
+  const left = (await statusPaths(repositoryRoot))
+    .map(({ path }) => path)
+    .filter((path) => !copied.includes(path) && scope.some((rule) => covers(rule, path)));
+  return { copied, left };
 }
 
 const STATUS_CHANGE = { '??': 'extra', ' D': 'missing', D: 'missing' };
@@ -891,8 +902,8 @@ export async function integrateBranchDelta({
         : failureCode === 'E_INTEGRATION_PROCESS'
           ? 'Recover the recorded owned parent command before checks, continuation or cleanup.'
           : failureCode === 'E_INTEGRATION_CHECK_TIMEOUT'
-            ? 'Retry apply with a measured timeoutMs.'
-            : `Send the findings to the same delegate session for correction; the worktree remains available.${missingToolchain([...results, ...verification.preparation, ...(error.details?.results ?? [])]) ? ` ${CHECK_ENVIRONMENT_RECOVERY}` : ''}`,
+            ? `${run.checks ? 'A test ran over its limit. A longer limit needs a new prepare with `timeoutMs` in that check' : 'Retry apply with a measured timeoutMs'}.`
+            : `Send the findings to the same delegate session for correction; the worktree remains available.${missingToolchain([...results, ...verification.preparation, ...(error.details?.results ?? [])]) ? ` ${run.checks ? "A test that misses a variable (such as JAVA_HOME) needs a new prepare with its name in that check's `env`." : CHECK_ENVIRONMENT_RECOVERY}` : ''}`,
     };
   } finally {
     process.removeListener('SIGINT', interrupt);

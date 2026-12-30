@@ -27,6 +27,54 @@ export class DelegateRunError extends Error {
   }
 }
 
+const RUN = Object.freeze(['runId']);
+const APPROVED_INPUTS = Object.freeze({
+  prepare: [
+    'repositoryRoot',
+    'engine',
+    'model',
+    'request',
+    'scopePaths',
+    'selectedFiles',
+    'selectedPaths',
+    'checks',
+    'preparation',
+  ],
+  dispatch: [...RUN, 'reviewOnCompletion'],
+  resume: [...RUN, 'answer', 'correction', 'reviewOnCompletion'],
+  status: RUN,
+  wait: RUN,
+  recover: RUN,
+  abandon: RUN,
+  close: [...RUN, 'disposition'],
+  cleanup: [...RUN, 'disposition'],
+  'integrate review': RUN,
+  'integrate apply': [...RUN, 'reviewedTip'],
+  'integrate recover': [...RUN, 'resolution'],
+});
+
+/** Refuses every input that could change what the user approves, or approved, without saying so. */
+export function requireApprovedInputs(action, input) {
+  const allowed = APPROVED_INPUTS[action];
+  if (action === 'prepare' && !input.engine)
+    throw new DelegateRunError('E_DELEGATE_INPUT', 'A run prepared with `checks` needs `engine`.');
+  // The CLI adds its own AbortSignal; JSON input cannot carry one.
+  const { signal, ...named } = input;
+  if (signal !== undefined && !(signal instanceof AbortSignal)) named.signal = signal;
+  const refused = Object.keys(named).filter(
+    (name) => named[name] !== undefined && !allowed?.includes(name),
+  );
+  if (allowed && !refused.length) return;
+  throw new DelegateRunError(
+    'E_DELEGATE_INPUT',
+    allowed
+      ? `A run prepared with \`checks\` does not take \`${refused.join('`, `')}\` at \`${action}\`.`
+      : `A run prepared with \`checks\` does not take \`${action}\`.`,
+    input.runId,
+    { nextAction: allowed ? `Pass only ${allowed.join(', ')}.` : 'Follow `next` of the run.' },
+  );
+}
+
 export function within(root, path) {
   return path === root || path.startsWith(`${root}${sep}`);
 }
@@ -146,6 +194,7 @@ export function profileIdentity(prepared) {
 export function profileMatches(record, prepared) {
   const identity = profileIdentity(prepared);
   return (
+    prepared.environment.every((name) => record.environment?.includes(name) ?? true) &&
     identity.name === record.profileName &&
     identity.backend === record.backend &&
     identity.enrollmentId === record.profileEnrollmentId &&
