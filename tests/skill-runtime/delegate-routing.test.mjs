@@ -123,6 +123,15 @@ test('the Claude delegate text stays short, takes the CLI route and never launch
   );
   assert.match(cli, /follow `next` in each answer/u);
   assert.doesNotMatch(cli, /--sandbox|git (?:worktree|apply)|\bcodex exec\b/u);
+  assert.match(cli, /`checks` for the tests, `\[\]` if there\s+are none/u);
+  const place =
+    /\*\*Before every start and every correction, also after a resumed session,\*\* run\s+`git rev-parse --show-toplevel`\. If it is not the worktree, call `EnterWorktree`/u;
+  assert.match(skill, place);
+  assert.match(skill, /without a name or `isolation`/u);
+  assert.match(
+    skill,
+    /may not be asked before the worker edits a file\. The worker may then also write/u,
+  );
   assert.match(helper, /^tools: Read, Glob, Grep, Edit, Write$/mu);
   assert.doesNotMatch(skill, /settings\.json|config\.toml|cli-config|login status|agent status/u);
 });

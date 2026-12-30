@@ -22,7 +22,7 @@ const BANS = [
   [
     'permission-bypass',
     'The Claude plugin names no flag or mode that skips approvals or widens access.',
-    /--permission-mode(?![=\s]+["'`]?plan\b)|\b(?:acceptEdits|bypassPermissions|danger-full-access)\b|--(?:[\w-]*dangerously|full-auto\b|yolo\b|approve-(?:for-me|mcps)\b|auto-review\b|allowed-?tools\b)|\s(?:-a|--ask-for-approval)[=\s]+["']?never\b|^\s*permissionMode\s*:/imu,
+    /--permission-mode(?![=\s]+["'`]?plan\b)|\b(?:acceptEdits|bypassPermissions|danger-full-access)\b|--(?:[\w-]*dangerously|full-auto\b|yolo\b|approve-(?:for-me|mcps)\b|auto-review\b|allowed-?tools\b)|\s(?:-a|--ask-for-approval)[=\s]+["']?never\b|\b(?:cursor-)?agent\b[^\n`]*\s(?:--force|-f)\b|^\s*permissionMode\s*:/imu,
   ],
   [
     'claude-process',
@@ -32,7 +32,7 @@ const BANS = [
   [
     'direct-launch',
     'The Claude plugin starts Codex and Cursor only through openplanr delegate.',
-    /\bcodex\b[^\n`]*\sexec\b|\b(?:cursor-)?agent\b[^\n`]*\s(?:-p|--print)\b/u,
+    /\bcodex\b(?:\\\n|[^\n`])*\sexec\b|\b(?:cursor-)?agent\b(?:\\\n|[^\n`])*\s(?:-p|--print)\b/u,
   ],
   [
     'saved-profile',

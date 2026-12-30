@@ -5,6 +5,7 @@ import { delimiter, isAbsolute, join, resolve } from 'node:path';
 import { invokeProcess } from './adapters/generic.mjs';
 import { buildContextCapsule, previewContextCapsule, writeContextCapsule } from './context.mjs';
 import { createWorktreeCustody } from './custody.mjs';
+import { uncommittedFiles } from './handoff.mjs';
 import { snapshotHelper } from './helper-snapshot.mjs';
 import { resolveSelectedChecks } from './integration-checks.mjs';
 import { approvalText } from './presentation.mjs';
@@ -209,7 +210,7 @@ export async function prepareDelegateRun({
     repositoryRoot: root,
     taskSelector,
     request,
-    selectedFiles,
+    selectedFiles: approved ? [...selectedFiles, ...(selectedPaths ?? [])] : selectedFiles,
     optionalFiles,
     readOnlyRepositories,
     credentialResolutions,
@@ -398,7 +399,15 @@ export async function prepareDelegateRun({
     const command =
       approved && (await worktreeProfile.commandLine?.(custody.worktreePath, capsulePath));
     const approval = command
-      ? approvalText({ commands, capsule, custody, preview, command, agent: worktreeProfile })
+      ? approvalText({
+          commands,
+          capsule,
+          custody,
+          preview,
+          command,
+          agent: worktreeProfile,
+          files: await uncommittedFiles(custody, integrationScopePaths ?? []),
+        })
       : null;
     return { runId, preview, record: ready, approval };
   } catch (error) {

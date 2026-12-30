@@ -23,7 +23,12 @@ import {
   profileReadiness,
   removeProfile,
 } from './profiles.mjs';
-import { DelegateRunError, integrationPaths, within } from './run-contract.mjs';
+import {
+  DelegateRunError,
+  integrationPaths,
+  requireApprovedInputs,
+  within,
+} from './run-contract.mjs';
 import { dispatchDelegateRun, resumeDelegateRun } from './run-execution.mjs';
 import {
   abandonDelegateRun,
@@ -451,6 +456,7 @@ export async function delegateRunnerCommand(action, input = {}) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) {
     throw new DelegateRunError('E_DELEGATE_INPUT', 'Command input must be one JSON object.');
   }
+  if (action === 'prepare' && input.checks !== undefined) requireApprovedInputs(action, input);
   let record;
   if (
     [
@@ -467,6 +473,7 @@ export async function delegateRunnerCommand(action, input = {}) {
     input.runId
   ) {
     record = await readRunRecord(input.runId, { directory: input.runDirectory });
+    if (record.checks) requireApprovedInputs(action, input);
     // The pinned copy of an older run would start the agent without its sandbox.
     if (
       ['dispatch', 'resume'].includes(action) &&
@@ -496,7 +503,8 @@ export async function delegateRunnerCommand(action, input = {}) {
   const result = await handler(input);
   if (!record?.checks) return result;
   const current = await readRunRecord(input.runId, { directory: input.runDirectory });
-  const nextAction = approvedRunNext(current, { review: result.review, problem: result.problem });
+  const { review, problem } = result;
+  const nextAction = approvedRunNext(current, { review, problem });
   return nextAction ? { ...result, nextAction } : result;
 }
 

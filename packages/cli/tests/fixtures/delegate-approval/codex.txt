@@ -1,0 +1,27 @@
+Codex will do this task. It has not started.
+
+Task: Change source.txt.
+  May change: everything.
+May change: draft.txt, source.txt. If any other file changes, nothing is applied.
+Setup, before Codex starts: node -e 'require('\''fs'\'').writeFileSync('\''setup-ran'\'','\'''\'')'
+Tests, after it ends: node -e 'require('\''assert'\'').equal(require('\''fs'\'').readFileSync('\''source.txt'\'','\''utf8'\''),'\''corrected\n'\'')'
+Setup and tests run in the worktree as ordinary commands, outside Codex's sandbox. They can have side effects.
+Base commit: <commit>. Uncommitted files copied and committed there without your Git hooks: other.txt. Changed files in scope that are not copied: draft.txt
+Files given to read: source.txt, other.txt
+Worktree: <base>/home/.openplanr/delegate/worktrees/planr-delegate-<run folder>/worktree, branch planr-delegate/<run>
+Model: your Codex default. Goes to: OpenAI, or wherever your Codex settings send it.
+Sign-in: API key. This run is billed to it.
+Command, run in the worktree with the task as input:
+  <base>/bin/codex exec --sandbox workspace-write --json --add-dir <base>/home/.openplanr/delegate/runs/<run>/capsule -
+
+It edits files and runs commands without asking you, and can read files outside the worktree.
+Its sandbox allows writes in the worktree, the --add-dir folder, temporary folders and the extra write folders in your or the project's Codex settings.
+This replaces the sandbox setting in your or the project's Codex configuration. Neither asks for a stricter one. Settings managed by an organization were not checked.
+Network is off unless your or the project's settings turn it on.
+Commands that your or the project's Codex rules allow run outside the sandbox.
+Your own and the project's hooks, plugins and MCP servers for it load, may contact other services and can act outside the sandbox.
+The worktree keeps its edits apart from your checkout. It is not a sandbox.
+
+Until now, only Codex's help, its sign-in state and your and the project's Codex settings were read, and the worktree was prepared, which runs the Git filters you have set up.
+After your yes: setup runs, Codex works, its diff is reviewed and the tests run. If all is well, the changes are applied to your checkout without a commit and the tests run again there. You are asked before the worktree and its branch are removed.
+A correction continues the same session with the same sandbox and scope, without a new question.

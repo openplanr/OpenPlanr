@@ -291,6 +291,17 @@ async function statusPaths(root) {
   return tokens.map((row) => ({ code: row.slice(0, 2), path: row.slice(3) }));
 }
 
+/** The user's uncommitted files: those copied into the run's base, and those in scope left out. */
+export async function uncommittedFiles({ repositoryRoot, worktreePath, initialHead, base }, scope) {
+  const compare = ['diff-tree', '-r', '-z', '--name-only', '--no-renames', initialHead, base];
+  const { stdout } = await git(worktreePath, compare);
+  const copied = stdout.toString('utf8').split('\0').filter(Boolean);
+  const left = (await statusPaths(repositoryRoot))
+    .map(({ path }) => path)
+    .filter((path) => !copied.includes(path) && scope.some((rule) => covers(rule, path)));
+  return { copied, left };
+}
+
 const STATUS_CHANGE = { '??': 'extra', ' D': 'missing', D: 'missing' };
 
 /** Lists how the run worktree differs from the reviewed tip. */

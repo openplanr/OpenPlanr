@@ -27,8 +27,8 @@ outside the repository. If `ok` is false, show `problem` and `recovery`, and sto
 
 1. Run `prepare` with `repositoryRoot`, `engine` (`codex` or `cursor`), `request` (goal, expected
    behavior with examples, tests to add), `scopePaths`, `selectedFiles` to read, `selectedPaths` for
-   uncommitted files it needs, `model` if the user named one, `checks` for the tests and
-   `preparation` for setup, both like `[{"executable":"npm","args":["test"],"cwd":"."}]`.
+   uncommitted files it needs, `model` if the user named one, `checks` for the tests, `[]` if there
+   are none, and `preparation` for setup, both like `[{"executable":"npm","args":["test"],"cwd":"."}]`.
 2. Show `result.presentation.approval` word for word, ask for approval and end your turn. If the
    field is missing, stop: the package is too old.
 3. Then follow `next` in each answer. It names the command and input for a yes, a no, a correction,

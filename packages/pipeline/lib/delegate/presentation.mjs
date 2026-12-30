@@ -76,7 +76,7 @@ Commands and file writes allowed in Cursor's or in Claude Code's settings, yours
 });
 
 /** The question a caller shows unchanged before a Codex or Cursor run starts. */
-export function approvalText({ commands, capsule, custody, preview, command, agent }) {
+export function approvalText({ commands, capsule, custody, files, preview, command, agent }) {
   const { name, provider, limits, read } = ENGINE_APPROVAL[agent.profile.kind];
   const { destination, integrationScopePaths, inventory } = preview;
   const setup = commands.preparation.length > 0;
@@ -88,11 +88,11 @@ export function approvalText({ commands, capsule, custody, preview, command, age
       : destination.origin;
   return `${name} will do this task. It has not started.
 
-Task: ${capsule.request ?? taskLabel(capsule.selector)}
+Task: ${(capsule.request ?? taskLabel(capsule.selector)).replaceAll(/\r\n?|[\n\v\f\u2028\u2029]/gu, '\n  ')}
 May change: ${(integrationScopePaths ?? []).join(', ')}. If any other file changes, nothing is applied.
 Setup, before ${name} starts: ${commandList(commands.preparation)}
 ${tests ? `Tests, after it ends: ${commandList(commands.checks)}` : 'Tests: none'}
-${setup || tests ? outside : ''}Base commit: ${custody.initialHead.slice(0, 10)}. Uncommitted files copied and committed there without your Git hooks: ${custody.selectedPaths.join(', ') || 'none'}
+${setup || tests ? outside : ''}Base commit: ${custody.initialHead.slice(0, 10)}. Uncommitted files copied and committed there without your Git hooks: ${files.copied.join(', ') || 'none'}${files.left.length ? `. Changed files in scope that are not copied: ${files.left.join(', ')}` : ''}
 Files given to read: ${inventory.map(({ path }) => path).join(', ') || 'none'}
 Worktree: ${custody.worktreePath}, branch ${custody.branch}
 Model: ${agent.profile.argv[1] ?? `your ${name} default`}. Goes to: ${place}.
@@ -105,7 +105,7 @@ ${limits}
 ${agent.executionPolicy.extensions}
 The worktree keeps its edits apart from your checkout. It is not a sandbox.
 
-Until now, only ${read} were read, and the worktree was prepared.
+Until now, only ${read} were read, and the worktree was prepared, which runs the Git filters you have set up.
 After your yes: ${setup ? 'setup runs, ' : ''}${name} works${tests ? ', its diff is reviewed and the tests run' : ' and its diff is reviewed'}. If all is well, the changes are applied to your checkout without a commit${tests ? ' and the tests run again there' : ''}. You are asked before the worktree and its branch are removed.
 A correction continues the same session with the same sandbox and scope, without a new question.`;
 }
@@ -137,8 +137,9 @@ export function approvedRunNext(record, { review, problem = record.diagnostic?.m
   if (record.status === 'closed') return closedNext(record);
   if (record.status === 'prepared') {
     const start = step('dispatch', { runId, reviewOnCompletion: true });
-    return problem
-      ? `The agent has not started. ${problem} Once that is solved, ${start}. ${rejection(runId)}`
+    const setup = record.preparationProvenance && 'Its approved setup has run or was stopped.';
+    return problem || setup
+      ? `The agent has not started. ${problem ? `${problem} Once that is solved,` : `${setup} To go on after the yes,`} ${start}. ${rejection(runId)}`
       : `Show ${record.sandbox ? 'presentation.approval word for word' : 'the preview'} and ask. After a yes, ${start}. After a no, ${step('abandon', { runId })}; it removes the worktree.`;
   }
   if (!['completed', 'blocked'].includes(record.status)) return null;
@@ -146,6 +147,9 @@ export function approvedRunNext(record, { review, problem = record.diagnostic?.m
     const { cwd, base, tip } = review.diff;
     return `Read the whole diff: \`git -C ${shellWord(cwd)} diff --no-ext-diff --no-textconv ${base} ${tip}\`. To accept it, ${step('integrate apply', { runId, reviewedTip: tip })}; it runs the approved tests and applies nothing if one fails. ${correction(runId)} ${rejection(runId)}`;
   }
+  const drift = review?.violations?.filter(({ code }) => code === 'E_INTEGRATION_SOURCE_DRIFT');
+  if (drift?.length)
+    return `Nothing was applied. The user's checkout has other changes in the way: ${visiblePaths(drift.map(({ path, reason }) => path ?? reason))}. Name these files and leave them as they are. Once the user has moved the changes away, ${step('integrate review', { runId })}. ${rejection(runId)}`;
   if (record.status === 'completed' && !review && !problem)
     return `The agent has finished. To review its diff, ${step('integrate review', { runId })}.`;
   return `Nothing was applied. ${problem ?? 'Show the reported violations.'} ${record.backendSessionId ? `${correction(runId)} ` : ''}A wider scope needs a new prepare and a new yes. ${rejection(runId)}`;

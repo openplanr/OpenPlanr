@@ -6,9 +6,9 @@ sandboxing, configuration, build/test and correction. OpenPlanr supplies complet
 context, tracks the exact run/session, independently reviews and verifies the candidate,
 and safely integrates accepted changes into the user's checkout.
 
-Codex always runs with `--sandbox workspace-write` and Cursor with `--sandbox enabled`. A setting
-of the user or the project that may be stricter, Cursor's Run Everything, or a settings file that
-cannot be read stops the run before it starts or continues.
+`openplanr delegate` always starts Codex with `--sandbox workspace-write` and Cursor with
+`--sandbox enabled`. A setting of the user or the project that may be stricter, Cursor's Run
+Everything, or a settings file that cannot be read stops the run before it starts or continues.
 
 Use normal signed-in CLI authentication. Fresh native runs need no named enrollment
 or renewal. Choose an engine explicitly, reuse a saved choice or use the sole available

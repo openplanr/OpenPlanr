@@ -181,6 +181,8 @@ test('Cursor settings that leave or tighten the sandbox, or cannot be read, stop
       { approvalMode: mode },
       new RegExp(`^Your Cursor configuration sets approvalMode to "${mode}", but`, 'u'),
     );
+  const list = { approvalMode: ['allowlist'] };
+  await refused(join(user, 'cli-config.json'), list, /approvalMode to an unrecognized value/u);
   for (const text of ['{ broken', '[]'])
     await refused(join(user, 'cli-config.json'), text, /^Your Cursor configuration cannot be/u);
   const readOnly = { type: 'workspace_readonly' };
@@ -189,9 +191,8 @@ test('Cursor settings that leave or tighten the sandbox, or cannot be read, stop
   const moved = join(f.root, 'xdg', 'cursor');
   await mkdir(moved, { recursive: true });
   await writeFile(join(moved, 'cli-config.json'), '{"approvalMode":"unrestricted"}');
-  await assert.rejects(check({ XDG_CONFIG_HOME: join(f.root, 'xdg') }), {
-    code: 'E_ADAPTER_SANDBOX',
-  });
+  for (const env of [{ XDG_CONFIG_HOME: join(f.root, 'xdg') }, { CURSOR_CONFIG_DIR: moved }])
+    await assert.rejects(check(env), { code: 'E_ADAPTER_SANDBOX' });
 });
 
 test('Cursor streams large progress without retaining it and handles a structured question', async (t) => {

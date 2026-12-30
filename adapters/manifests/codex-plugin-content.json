@@ -346,15 +346,15 @@
         },
         {
           "path": "skills/delegate/references/operator-guide.md",
-          "digest": "sha256:9400a011cbdc5a8484cef655770bdbecd0884f6504dc76fa3dc79edf05ddde13"
+          "digest": "sha256:690271e33bc02a3a5e0acd6c7c9812141cceb74f17f0ac234873cd5f3e0f9d41"
         },
         {
           "path": "skills/delegate/references/run-handoff.md",
-          "digest": "sha256:f4cb980e48c82e32e6669be224ca3ac51a8071d72e05f48c010f83abc73aaf66"
+          "digest": "sha256:249103cb1b60038053d65d6ef9776914cdfdc815154cf04fb479d8976aa77197"
         },
         {
           "path": "skills/delegate/references/worktree-custody.md",
-          "digest": "sha256:3b2cef2df3dd7586b755902795541176e338e64ea2b5ca0aba02731fe12d6687"
+          "digest": "sha256:1f5e97d937af57fb970cb9ebcb8eb12744c2869ef0f82f6b3110eb5c6502c090"
         }
       ]
     },

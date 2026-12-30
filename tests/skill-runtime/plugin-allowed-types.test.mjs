@@ -277,6 +277,9 @@ test('the Claude build names no way to start an agent outside the approved route
     ['claude-process', '{"engine":"claude"}'],
     ['direct-launch', 'codex -m x exec --sandbox workspace-write -'],
     ['direct-launch', 'agent --trust --print "x"'],
+    ['direct-launch', 'codex \\\n  exec --json -'],
+    ['permission-bypass', 'agent --force "x"'],
+    ['permission-bypass', 'cursor-agent -f "x"'],
     ['saved-profile', 'openplanr delegate probe --json'],
   ]) {
     assert.deepEqual(codes(`Run:\n\n${text}\n`), [code], text);

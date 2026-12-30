@@ -65,8 +65,17 @@ export async function readSandboxSettings(label, path, parse = (text) => text) {
   }
 }
 
+const STRICTER_MODES = Object.freeze([
+  'read-only',
+  ':read-only',
+  'workspace_readonly',
+  'auto-review',
+  'unrestricted',
+]);
+
+/** Names the refused value only when it is a known mode; any other text could be private. */
 export function refuseSandboxSetting(label, name, value, needed) {
-  const shown = /^[\w:.-]{1,64}$/u.test(value) ? `"${value}"` : 'an unrecognized value';
+  const shown = STRICTER_MODES.includes(value) ? `"${value}"` : 'an unrecognized value';
   throw new AdapterError(
     'E_ADAPTER_SANDBOX',
     `${label} sets ${name} to ${shown}, but a delegated run needs ${needed}. ${UNSTARTED}`,

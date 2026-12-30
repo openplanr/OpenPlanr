@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { SKILL_CLI_CONTRACTS } from './skill-cli.mjs';
+import { fillSkillCliTokens } from './skill-cli.mjs';
 
 /** Helper agents of the Claude build that are not workflow roles. */
 export const CLAUDE_HELPER_AGENTS = Object.freeze(['planr-delegate-worker']);
@@ -10,9 +10,7 @@ export function readClaudeSkillSource({ repoRoot, skillId }) {
   if (skillId !== 'planr-delegate') return null;
   const load = (name, path) => {
     const text = readFileSync(resolve(repoRoot, 'skills', skillId, 'claude-code', name), 'utf8');
-    const minimum = SKILL_CLI_CONTRACTS.delegate.since;
-    const bytes = text.replace(/\r\n/gu, '\n').replaceAll('{{SKILL_CLI_MINIMUM}}', minimum);
-    return { path, bytes };
+    return { path, bytes: fillSkillCliTokens(text.replace(/\r\n/gu, '\n'), '', 'delegate') };
   };
   return {
     primary: load('delegate.md', 'SKILL.md'),

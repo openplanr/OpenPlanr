@@ -73,23 +73,13 @@ export async function resolveCodexDestination(profile, env) {
   return knownDestination(endpoint);
 }
 
-// Every sandbox setting outside an inactive [profiles.<name>] table and outside a comment.
+// Every sandbox setting outside a comment counts, also in a profile or table that is not in use.
 function sandboxSettings(config) {
-  const active = /^\s*profile\s*=\s*["']([^"']+)["']/mu.exec(config.split(/^\s*\[/mu)[0])?.[1];
-  const settings = [];
-  let skipped = false;
-  for (const line of config.split('\n')) {
-    const header = /^\s*\[\s*profiles\.(?:"([^"]+)"|'([^']+)'|([A-Za-z0-9_-]+))\s*\]/u.exec(line);
-    if (header) skipped = (header[1] ?? header[2] ?? header[3]) !== active;
-    else if (/^\s*\[/u.test(line)) skipped = false;
-    if (skipped) continue;
+  const setting = /\b(sandbox_mode|default_permissions)["']?\s*=\s*(?:["']([^"']*)["'])?/gu;
+  return config.split('\n').flatMap((line) => {
     const text = line.replace(/("[^"]*"|'[^']*')|#.*/gu, '$1');
-    for (const [, name, value = ''] of text.matchAll(
-      /\b(sandbox_mode|default_permissions)["']?\s*=\s*(?:["']([^"']*)["'])?/gu,
-    ))
-      settings.push([name, value]);
-  }
-  return settings;
+    return [...text.matchAll(setting)].map(([, name, value = '']) => [name, value]);
+  });
 }
 
 const SANDBOX_VALUES = Object.freeze({

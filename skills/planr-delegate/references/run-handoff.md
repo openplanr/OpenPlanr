@@ -3,7 +3,8 @@
 Each new run has private v3 records, a complete readable capsule, one owned worktree
 on its run branch and a private copy of the runtime that prepared it. Records contain
 configuration references, not credential values. The CLI routes an old run's actions to
-its unchanged copy; there is no automatic migration or permission expansion.
+its unchanged copy, but refuses to start or continue a Codex or Cursor run without a recorded
+sandbox; there is no automatic migration or permission expansion.
 
 `dispatch` starts the native implementation loop. Native session identifiers and
 terminal events establish execution completion. Plain native summaries are saved;

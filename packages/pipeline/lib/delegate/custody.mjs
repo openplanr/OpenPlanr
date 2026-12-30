@@ -105,10 +105,11 @@ function gitInput(root, args, input) {
 }
 
 export const RUN_BRANCH_PREFIX = 'planr-delegate/';
+const HOOKLESS = ['-c', 'core.hooksPath=/dev/null'];
+const HOOKLESS_ADD = [...HOOKLESS, 'worktree', 'add'];
 // Repository hooks, signing and the user's identity never apply to run commits.
 export const HOOKLESS_COMMIT = [
-  '-c',
-  'core.hooksPath=/dev/null',
+  ...HOOKLESS,
   '-c',
   'commit.gpgSign=false',
   '-c',
@@ -653,9 +654,9 @@ export async function createWorktreeCustody({
     );
     const branchName = `${RUN_BRANCH_PREFIX}${runId}`;
     if (branch) {
-      await git(root, ['worktree', 'add', '-b', branchName, '--', worktreePath, initialHead]);
+      await git(root, [...HOOKLESS_ADD, '-b', branchName, '--', worktreePath, initialHead]);
       await git(root, ['worktree', 'lock', '--reason', `planr-delegate ${runId}`, worktreePath]);
-    } else await git(root, ['worktree', 'add', '--detach', '--', worktreePath, initialHead]);
+    } else await git(root, [...HOOKLESS_ADD, '--detach', '--', worktreePath, initialHead]);
     const checkoutFiles = native
       ? await initialCheckoutFiles(worktreePath, initialHead, paths)
       : {};

@@ -342,7 +342,9 @@ export async function contextCapacity(record, prepared, env) {
         }
       : {}),
   };
-  if (prepared.destination.class !== 'local' || prepared.profile.argv.length !== 2)
+  // A run put up for approval asks the model server only after the yes.
+  const unasked = record.checks && record.status === 'preparing';
+  if (unasked || prepared.destination.class !== 'local' || prepared.profile.argv.length !== 2)
     return { state: 'unverified', ...metrics, modelContextTokens: null };
   const backend = await inspectEnrolledBackend(prepared.profile, {
     env,

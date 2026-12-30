@@ -105,7 +105,7 @@ The profile's explicit model stays pinned; an empty model selection preserves th
 native default/automatic routing. Observed models are reported when events expose them.
 
 Existing v1 profile files remain unchanged. They can supply an explicit selection
-for a new native v2 run; retained runs keep their original runtime copy and policy. Saving over a legacy native profile is refused; use a new optional name.
+for a new native v2 run; retained runs keep their original runtime copy, but Codex and Cursor runs also need a recorded sandbox to start or continue. Saving over a legacy native profile is refused; use a new optional name.
 Experimental generic adapters retain their versioned enrollment/protocol.
 
 Local server/model probes are diagnostic and send no task content and no
@@ -124,7 +124,7 @@ rewrite or enroll a saved profile only when the user requests it.
 
 Codex always runs with `--sandbox workspace-write` and Cursor with `--sandbox enabled
 --trust`, on dispatch and on each resume, whatever the user's or the project's settings
-say. The CLI reads those settings before every start. It stops, names the refused value
+say. The CLI reads those settings before every start. It stops, names the refused setting
 and starts nothing when one may be stricter (a read-only sandbox, an own Codex permission
 profile), when Cursor's approval mode is not its allowlist, or when a file cannot be read.
 A Codex or Cursor run prepared before this rule cannot start or continue.
@@ -164,5 +164,5 @@ scan unrelated native transcripts.
 It closes the private record and removes only an owned, unchanged worktree. Active
 processes, retained sessions, setup/verification work, changed custody and unknown
 or modified files require inspection and remain retained. Repeating a successful
-abandon is safe. Existing runs continue through the runtime copy that prepared them;
-a CLI upgrade never replaces it.
+abandon is safe. Existing runs use the runtime copy that prepared them, and a CLI upgrade
+never replaces it.
