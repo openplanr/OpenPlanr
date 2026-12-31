@@ -287,7 +287,7 @@
     "parse5": "8.1.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "radix-ui": "1.9.1"
+    "radix-ui": "1.10.1"
   },
   "optionalDependencies": {
     "@expo-google-fonts/inter": "0.4.3",
